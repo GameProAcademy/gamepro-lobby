@@ -54,3 +54,5 @@ assert.equal(login.searchParams.get('code_challenge_method'), 'S256');
 const id = await fetch(login, { redirect: 'manual' });
 assert.ok(id.status < 400, `GamePro ID recusou o app (HTTP ${id.status}): conferir o cadastro do client`);
 console.log('smoke aprovado');
+// Conexões mantidas abertas pelo fetch seguravam o processo por 7 minutos.
+process.exit(0);

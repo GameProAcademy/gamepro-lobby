@@ -10,6 +10,8 @@ globalThis.startCheck = () => {
     size: 'flexible',
     language: new URLSearchParams(location.search).get('lang') || 'auto',
     callback: (token) => tell({ human: token }),
+    // Nova tentativa pronta para a pessoa: some o aviso da anterior.
+    'before-interactive-callback': () => tell({ humanError: false }),
     'error-callback': () => tell({ humanError: true }),
   });
 };

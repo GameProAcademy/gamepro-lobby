@@ -24,7 +24,7 @@ const page = (sitekey: string) => `<!doctype html>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GamePro Lobby</title>
-    <style>html{color-scheme:dark;background:#1a201b}body{margin:0;display:grid;place-items:center;min-height:100vh}</style>
+    <style>html{color-scheme:dark;background:#1a201b}body{margin:0;display:grid;place-items:center;min-height:100vh}#check{width:300px;min-height:65px;border-radius:4px;background:#242c25;animation:p 2s ease-in-out infinite}@keyframes p{50%{background:#303a32}}@media (prefers-reduced-motion:reduce){#check{animation:none}}</style>
   </head>
   <body>
     <div id="check" data-sitekey="${sitekey}" data-action="${ACTION}"></div>
