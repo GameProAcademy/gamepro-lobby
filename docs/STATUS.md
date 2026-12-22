@@ -7,6 +7,8 @@ No ar em https://lobby.gamepro.gg, só para contas de teste liberadas no GamePro
 
 Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo nos dois sentidos, tópico, resposta com aviso ao vivo, mensagem direta, XP, conquista, subida de nível e entrada do super admin (`hyMYI9`) na Administração, com o produto ainda `reserved` (gamepro-core #101).
 
+GamePro AI com o modelo real: resumo, pergunta com fonte, rascunho e opinião sobre denúncia; ignorou instrução plantada numa resposta.
+
 Só testado fora de produção: logout global, LFG, eventos, moderação, banimento e exclusão de conta.
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.

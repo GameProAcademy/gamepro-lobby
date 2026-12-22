@@ -125,7 +125,7 @@ export function aiRoutes(app: Hono<App>) {
     const p = await body(c, input.aiDraft);
     const d = DRAFT[p.kind];
     const r = await generate(c, user, 'draft', '{"title": string, "text": string, "tags": string[]}', draft, {
-      task: `turn the user's notes into ${d.what}, written in the same language as the notes, in the user's own voice (first person), clear and natural, without exaggeration. Keep every fact and do not add dates, ranks, names, prices or promises that are not in the notes. "title": specific, at most ${d.title} characters. "text": at most ${d.text / 4} words, plain paragraphs. "tags": up to 5 single-word lowercase tags about the subject.`,
+      task: `turn the user's notes into ${d.what}, written in the same language as the notes, in the user's own voice (first person), clear and natural, without exaggeration. Fix spelling and always use the correct accents of that language, even when the notes have none. Keep every fact and do not add dates, ranks, names, prices or promises that are not in the notes. "title": specific, at most ${d.title} characters. "text": at most ${d.text / 4} words, plain paragraphs. "tags": up to 5 single-word lowercase tags about the subject.`,
       content: wrap(p.notes),
       maxTokens: 1100,
     });
