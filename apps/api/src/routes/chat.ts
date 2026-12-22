@@ -140,7 +140,7 @@ export function chatRoutes(app: Hono<App>) {
   app.get('/api/conversations/:id/messages', async (c) => {
     const user = me(c);
     const db = c.get('db');
-    const { conv, access } = await conversationAccess(db, uuid(c.req.param('id')), user);
+    const { conv, access, moderator, closed } = await conversationAccess(db, uuid(c.req.param('id')), user);
     const before = Number(c.req.query('before')) || null;
     const since = Number(c.req.query('after')) || null;
     const q = (c.req.query('q') ?? '')
@@ -164,8 +164,8 @@ export function chatRoutes(app: Hono<App>) {
         name: conv.name,
         slowMode: conv.slow_mode_seconds,
         community: access?.community.slug ?? null,
-        canSend: access ? access.can('reply') && !access.muted : true,
-        canModerate: access?.can('moderate') ?? false,
+        canSend: access ? access.can('reply') && !access.muted : !closed,
+        canModerate: moderator,
         others: conv.community_id
           ? []
           : (
@@ -185,8 +185,9 @@ export function chatRoutes(app: Hono<App>) {
     const p = await body(c, input.message);
     const id = uuid(c.req.param('id'));
     const out = await c.get('db').tx(async (db) => {
-      const { conv, access } = await conversationAccess(db, id, user);
+      const { conv, access, moderator, closed } = await conversationAccess(db, id, user);
       if (access) mustCan(access, 'reply');
+      if (closed) throw new ApiError(409, 'event_over');
       // Reenvio com o mesmo clientId devolve a mensagem já gravada (sem duplicar).
       const again = await db.one<{ id: number }>(
         'select id from messages where conversation_id = $1 and author_id = $2 and client_id = $3',
@@ -205,7 +206,7 @@ export function chatRoutes(app: Hono<App>) {
       if (conv.kind === 'dm' && members[0]) await canDm(db, user.id, members[0]);
       if (
         conv.slow_mode_seconds > 0 &&
-        !access?.can('moderate') &&
+        !moderator &&
         (await db.one(
           `select 1 as ok from messages where conversation_id = $1 and author_id = $2 and created_at > now() - $3 * interval '1 second' limit 1`,
           [id, user.id, conv.slow_mode_seconds],
@@ -228,7 +229,11 @@ export function chatRoutes(app: Hono<App>) {
       if (!row) throw new ApiError(409, 'retry');
       await attach(db, user, p.images, 'message', row.id);
       await db.q('update conversations set last_message_at = now() where id = $1', [id]);
-      const link = access ? `/c/${access.community.slug}/chat/${id}` : `/messages/${id}`;
+      const link = access
+        ? `/c/${access.community.slug}/chat/${id}`
+        : conv.event_id
+          ? `/watch/${conv.event_id}`
+          : `/messages/${id}`;
       if (access) {
         for (const m of await mentioned(db, p.body, access.community.id))
           await notify(c, db, m, 'mention', user.id, link, { channel: conv.name });
@@ -272,7 +277,7 @@ export function chatRoutes(app: Hono<App>) {
         [int(c.req.param('id'))],
       );
       if (!m) throw notFound();
-      const { access } = await conversationAccess(db, m.conversation_id, user);
+      const { conv, access, moderator } = await conversationAccess(db, m.conversation_id, user);
       if (p.body !== undefined) {
         if (m.author_id !== user.id) throw forbidden();
         if (access) mustCan(access, 'reply');
@@ -284,6 +289,7 @@ export function chatRoutes(app: Hono<App>) {
       }
       if (p.pinned !== undefined) {
         if (access) mustCan(access, 'moderate');
+        else if (conv.kind === 'event' && !moderator) throw forbidden();
         await db.q('update messages set pinned = $2 where id = $1', [m.id, p.pinned]);
       }
       return db.one<{ conversation_id: string }>(`${MESSAGE} where m.id = $1`, [m.id]);
@@ -299,10 +305,10 @@ export function chatRoutes(app: Hono<App>) {
         [int(c.req.param('id'))],
       );
       if (!m) throw notFound();
-      const { access } = await conversationAccess(db, m.conversation_id, user);
-      if (m.author_id !== user.id) {
-        if (!access) throw forbidden();
-        mustCan(access, 'moderate');
+      const { access, moderator } = await conversationAccess(db, m.conversation_id, user);
+      if (m.author_id !== user.id && !moderator) {
+        if (access) mustCan(access, 'moderate');
+        throw forbidden();
       }
       await db.q('update messages set deleted_at = now() where id = $1', [m.id]);
       return m;

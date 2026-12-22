@@ -8,6 +8,7 @@ import { createApp } from '../src/app';
 import { safeReturn } from '../src/auth';
 import type { Env } from '../src/env';
 import { purgeImages } from '../src/routes/images';
+import { remind } from '../src/reminders';
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!DATABASE_URL || !/localhost|127\.0\.0\.1/.test(DATABASE_URL))
@@ -19,6 +20,7 @@ let oidc: Awaited<ReturnType<typeof startOidc>>;
 let env: Env;
 const events: { room: string; event: { t: string } }[] = [];
 const kicks: string[] = [];
+const alarms = new Map<string, number>();
 const files = new Map<string, Uint8Array>();
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- respostas variadas, só em teste
@@ -100,6 +102,9 @@ beforeAll(async () => {
     SUPER_ADMIN_SUBS: 'sub-carla',
     FOUNDER_UNTIL: '2099-01-01T00:00:00Z',
     ROOMS: { getByName: stub } as unknown as NonNullable<Env['ROOMS']>,
+    CLOCKS: {
+      getByName: () => ({ wake: async (id: string, at: number) => void alarms.set(id, at) }),
+    } as unknown as NonNullable<Env['CLOCKS']>,
     IMAGES: {
       put: async (k: string, v: Uint8Array) => void files.set(k, v),
       get: async (k: string) => {
@@ -522,14 +527,163 @@ describe('amigos, LFG e eventos', () => {
       await call(alice, 'POST', '/api/events', {
         kind: 'training',
         title: 'Treino de utilitárias',
-        startsAt: at(1),
-        endsAt: at(2),
+        dates: [{ startsAt: at(1), endsAt: at(2) }],
         capacity: 2,
       })
     ).body.id;
     const r = await Promise.all([bruno, carla].map((c) => call(c, 'PUT', `/api/events/${id}/join`, {})));
     expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
     expect((await call(alice, 'GET', `/api/events/${id}`)).body.event.participant_count).toBe(2);
+  });
+});
+
+describe('sala de vídeo, lembretes e calendário', () => {
+  const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const video = 'https://youtu.be/dQw4w9WgXcQ?t=5';
+  const make = (who: string, more: object = {}) =>
+    call(who, 'POST', '/api/events', {
+      kind: 'watch_party',
+      title: 'Final do Major',
+      media: video,
+      dates: [{ startsAt: at(0), endsAt: at(3) }],
+      ...more,
+    });
+  let id = '',
+    room = '';
+
+  it('cria a sala com chat próprio; exige vídeo de provedor aceito e datas válidas', async () => {
+    for (const media of [null, 'https://golpe.example/watch?v=dQw4w9WgXcQ', 'javascript:alert(1)'])
+      expect((await make(alice, { media })).body.error).toBe('media_invalid');
+    expect((await make(alice, { dates: [{ startsAt: at(-1), endsAt: at(1) }] })).body.error).toBe(
+      'invalid_date',
+    );
+    id = (await make(alice)).body.id;
+    const e = (await call('', 'GET', `/api/events/${id}`)).body;
+    expect(e.watch).toMatchObject({ provider: 'youtube', id: 'dQw4w9WgXcQ', synced: true, playing: false });
+    room = e.watch.room;
+  });
+  it('chat só para quem confirmou; o anfitrião modera; participante não apaga nem fixa dos outros', async () => {
+    const say = (c: string, body: string) =>
+      call(c, 'POST', `/api/conversations/${room}/messages`, { clientId: randomUUID(), body });
+    expect((await say(bruno, 'oi')).body.error).toBe('join_event');
+    expect((await call(bruno, 'GET', `/api/conversations/${room}/messages`)).status).toBe(403);
+    await call(bruno, 'PUT', `/api/events/${id}/join`, {});
+    const mine = (await say(alice, 'bem-vindos')).body.message.id;
+    const his = (await say(bruno, 'cheguei')).body.message.id;
+    // Mensagem na sala não vira aviso para cada participante.
+    const seen = await sql.query(
+      `select 1 from notifications where user_id = $1 and category = 'message' and link like '/watch/%'`,
+      [B.id],
+    );
+    expect(seen.rowCount).toBe(0);
+    expect((await call(bruno, 'DELETE', `/api/messages/${mine}`, {})).status).toBe(403);
+    expect((await call(bruno, 'PATCH', `/api/messages/${mine}`, { pinned: true })).status).toBe(403);
+    expect((await call(alice, 'DELETE', `/api/messages/${his}`, {})).status).toBe(200);
+    // Sair do evento derruba da sala.
+    kicks.length = 0;
+    await call(bruno, 'PUT', `/api/events/${id}/join`, {});
+    expect(kicks).toEqual([B.id]);
+    expect((await say(bruno, 'ainda aqui?')).body.error).toBe('join_event');
+    await call(bruno, 'PUT', `/api/events/${id}/join`, {});
+  });
+  it('só o anfitrião controla; o estado é distribuído e quem chega depois recebe o ponto certo', async () => {
+    const play = (c: string, playing: boolean, position: number) =>
+      call(c, 'PUT', `/api/events/${id}/playback`, { playing, position });
+    expect((await play(bruno, true, 10)).status).toBe(403);
+    events.length = 0;
+    expect((await play(alice, true, 120)).status).toBe(200);
+    expect(events).toContainEqual({ room, event: { t: 'playback', playing: true, position: 120 } });
+    await sql.query(
+      `update watch_parties set changed_at = now() - interval '30 seconds' where event_id = $1`,
+      [id],
+    );
+    const w = (await call(bruno, 'GET', `/api/events/${id}`)).body.watch;
+    expect(Math.round(w.position + w.age)).toBe(150);
+    expect((await play(alice, true, -1)).status).toBe(422);
+    expect((await call(bruno, 'PUT', `/api/events/${id}/media`, { url: video })).status).toBe(403);
+    await call(alice, 'PUT', `/api/events/${id}/media`, { url: 'https://kick.com/gaules' });
+    expect((await call(bruno, 'GET', `/api/events/${id}`)).body.watch).toMatchObject({
+      provider: 'kick',
+      synced: false,
+      playing: false,
+    });
+    expect((await play(alice, true, 5)).body.error).toBe('not_synced');
+  });
+  it('convite só para amigos e uma vez; encerrada, a sala fica só para leitura', async () => {
+    await sql.query(`delete from friendships`);
+    const invite = () => call(alice, 'POST', `/api/events/${id}/invite`, { userId: C.id });
+    expect((await invite()).status).toBe(403);
+    await sql.query(
+      `insert into friendships (user_a, user_b, requested_by, status) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $1, 'accepted')`,
+      [A.id, C.id],
+    );
+    await invite();
+    await invite();
+    const got = await sql.query(
+      `select 1 from notifications where user_id = $1 and data ->> 'invited' = 'true'`,
+      [C.id],
+    );
+    expect(got.rowCount).toBe(1);
+    await sql.query(
+      `update events set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 minute' where id = $1`,
+      [id],
+    );
+    const page = await call(alice, 'GET', `/api/conversations/${room}/messages`);
+    expect([page.status, page.body.conversation.canSend]).toEqual([200, false]);
+    expect(
+      (
+        await call(alice, 'POST', `/api/conversations/${room}/messages`, {
+          clientId: randomUUID(),
+          body: 'acabou?',
+        })
+      ).body.error,
+    ).toBe('event_over');
+  });
+  it('lembrete: 15 min antes, só para quem confirmou, sem repetir, e nada se cancelado', async () => {
+    alarms.clear();
+    const r = await make(alice, {
+      kind: 'training',
+      media: null,
+      dates: [1, 2, 3].map((w) => ({ startsAt: at(w * 168), endsAt: at(w * 168 + 1) })),
+    });
+    expect(r.body.ids).toHaveLength(3);
+    const [first, second] = r.body.ids as [string, string];
+    expect(Math.round(((alarms.get(first) ?? 0) - Date.now()) / 60_000)).toBe(168 * 60 - 15);
+    await call(bruno, 'PUT', `/api/events/${first}/join`, {});
+    await call(carla, 'PUT', `/api/events/${first}/join`, {});
+    await call(carla, 'PUT', '/api/notifications/prefs', { category: 'event', enabled: false });
+    events.length = 0;
+    expect(await remind(env, first)).toBe(2);
+    expect(events.map((e) => e.room).sort()).toEqual([A.id, B.id].sort());
+    expect(await remind(env, first)).toBe(0);
+    await call(carla, 'PUT', '/api/notifications/prefs', { category: 'event', enabled: true });
+    await call(alice, 'DELETE', `/api/events/${second}`, {});
+    expect(await remind(env, second)).toBe(0);
+  });
+  it('arquivo de calendário: texto escapado, sem injeção de linhas, e segue a visibilidade', async () => {
+    const e = (
+      await make(alice, {
+        kind: 'training',
+        media: null,
+        title: 'Treino; smokes, flashes',
+        description: `linha 1\nATTACH:https://golpe.example\n${'é'.repeat(80)}`,
+        dates: [{ startsAt: '2027-03-01T22:00:00Z', endsAt: '2027-03-01T23:00:00Z' }],
+      })
+    ).body.id;
+    const res = await app.request(`${ORIGIN}/api/events/${e}/calendar.ics`, {}, env, ctx);
+    const file = await res.text();
+    expect(res.headers.get('content-type')).toMatch(/text\/calendar/);
+    expect(file).toContain('DTSTART:20270301T220000Z');
+    expect(file).toContain('SUMMARY:Treino\\; smokes\\, flashes');
+    expect(file.split('\r\n').some((l) => l.startsWith('ATTACH'))).toBe(false);
+    for (const line of file.split('\r\n')) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+    await sql.query(`update communities set visibility = 'private' where slug = $1`, [slug]);
+    await sql.query(
+      `update events set community_id = (select id from communities where slug = $2) where id = $1`,
+      [e, slug],
+    );
+    expect((await call('', 'GET', `/api/events/${e}/calendar.ics`)).status).toBe(404);
+    await sql.query(`update communities set visibility = 'public' where slug = $1`, [slug]);
   });
 });
 

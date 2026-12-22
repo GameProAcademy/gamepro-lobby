@@ -1,10 +1,11 @@
 import { EVENT_KINDS, LOCALES } from '@lobby/shared';
-import { Mic, Plus, Users } from 'lucide-react';
+import { CalendarPlus, Link2, Mic, MonitorPlay, Plus, UserPlus, Users } from 'lucide-react';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   api,
   useApi,
+  useFriends,
   useGames,
   useMe,
   useSend,
@@ -30,9 +31,11 @@ import {
   Report,
   spine,
   str,
+  ToastContext,
   useAct,
   useGame,
 } from '../ui';
+import type { EventPage } from './watch';
 
 const soon = (h: number) => {
   const d = new Date(Date.now() + h * 3_600_000);
@@ -445,93 +448,90 @@ export function EventRow({ e }: { e: EventCard }) {
     </li>
   );
 }
-export function Events() {
+function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
   const t = useT();
-  const me = useMe();
   const act = useAct();
   const go = useNavigate();
-  const [game, setGame] = useState('');
-  const [open, setOpen] = useState(false);
-  const q = useApi<{ events: EventCard[] }>(`/api/events?game=${game}`);
-  const mine = useApi<{ communities: CommunityCard[] }>(open ? '/api/communities?mine=1' : null);
+  const mine = useApi<{ communities: CommunityCard[] }>('/api/communities?mine=1');
+  const [kind, setKind] = useState<string>(now ? 'watch_party' : 'community');
+  const watch = kind === 'watch_party';
+  const title = t(now ? 'watchNow' : 'newEvent');
   return (
-    <>
-      <PageHead title={t('events')}>
-        {me && (
-          <button className="btn-main" onClick={() => setOpen(true)}>
-            <Plus size={18} />
-            {t('newEvent')}
-          </button>
-        )}
-      </PageHead>
-      <div className="mb-5 max-w-xs">
-        <GameSelect value={game} onChange={setGame} />
-      </div>
-      <Load q={q}>
-        {(d) =>
-          d.events.length ? (
-            <ul className="panel divide-y divide-line/70 overflow-hidden">
-              {d.events.map((e) => (
-                <EventRow key={e.id} e={e} />
-              ))}
-            </ul>
-          ) : (
-            <Empty text={t('noEvents')} />
-          )
-        }
-      </Load>
-      {open && (
-        <Modal title={t('newEvent')} onClose={() => setOpen(false)}>
-          <Form
-            action={t('newEvent')}
-            onSubmit={async (f) => {
-              let id = '';
-              if (
-                await act(async () => {
-                  id = (
-                    await api<{ id: string }>('/api/events', 'POST', {
-                      title: str(f, 'title'),
-                      description: str(f, 'description'),
-                      kind: str(f, 'kind'),
-                      gameId: orNull(f, 'game'),
-                      communityId: orNull(f, 'community'),
-                      startsAt: iso(f, 'starts'),
-                      endsAt: iso(f, 'ends'),
-                      capacity: Number(str(f, 'capacity')) || null,
-                    })
-                  ).id;
+    <Modal title={title} onClose={onClose}>
+      <Form
+        action={title}
+        onSubmit={async (f) => {
+          const first = now
+            ? [new Date(), new Date(Date.now() + 6 * 3_600_000)]
+            : [new Date(str(f, 'starts')), new Date(str(f, 'ends'))];
+          // Soma semanas no calendário da pessoa: o horário local se mantém mesmo com horário de verão.
+          const dates = Array.from({ length: Number(str(f, 'repeat')) || 1 }, (_, w) => {
+            const [startsAt, endsAt] = first.map((d) => {
+              const x = new Date(d);
+              x.setDate(x.getDate() + w * 7);
+              return Number.isNaN(x.getTime()) ? '' : x.toISOString();
+            });
+            return { startsAt, endsAt };
+          });
+          let id = '';
+          if (
+            await act(async () => {
+              id = (
+                await api<{ id: string }>('/api/events', 'POST', {
+                  title: str(f, 'title'),
+                  description: str(f, 'description'),
+                  kind,
+                  gameId: orNull(f, 'game'),
+                  communityId: orNull(f, 'community'),
+                  dates,
+                  media: watch ? str(f, 'media') : null,
+                  capacity: Number(str(f, 'capacity')) || null,
                 })
-              )
-                void go(`/events/${id}`);
-            }}
-          >
-            <Field label={t('title')}>
-              <input name="title" className="field" required minLength={3} maxLength={100} autoFocus />
+              ).id;
+            })
+          )
+            void go(`/${now ? 'watch' : 'events'}/${id}`);
+        }}
+      >
+        <Field label={t('title')}>
+          <input name="title" className="field" required minLength={3} maxLength={100} />
+        </Field>
+        <div className={`grid gap-4 ${now ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+          {!now && (
+            <Field label={t('kind')}>
+              <select className="field" value={kind} onChange={(e) => setKind(e.target.value)}>
+                {EVENT_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {t(`e_${k}`)}
+                  </option>
+                ))}
+              </select>
             </Field>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label={t('kind')}>
-                <select name="kind" className="field">
-                  {EVENT_KINDS.map((k) => (
-                    <option key={k} value={k}>
-                      {t(`e_${k}`)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('game')}>
-                <GameSelect />
-              </Field>
-              <Field label={t('community')}>
-                <select name="community" className="field">
-                  <option value="">–</option>
-                  {mine.data?.communities.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
+          )}
+          <Field label={t('game')}>
+            <GameSelect />
+          </Field>
+          <Field label={t('community')}>
+            <select name="community" className="field">
+              <option value="">–</option>
+              {mine.data?.communities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        {watch && (
+          <>
+            <Field label={t('mediaUrl')}>
+              <input name="media" className="field" required maxLength={300} inputMode="url" />
+            </Field>
+            <p className="-mt-2 text-sm text-dim">{t('mediaHelp')}</p>
+          </>
+        )}
+        {!now && (
+          <>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('startsAt')}>
                 <input
@@ -546,18 +546,234 @@ export function Events() {
                 <input name="ends" type="datetime-local" className="field" defaultValue={soon(26)} required />
               </Field>
             </div>
-            <Field label={t('capacity')}>
-              <input name="capacity" type="number" min={2} max={10000} className="field" />
-            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t('repeat')}>
+                <select name="repeat" className="field">
+                  <option value="1">{t('repeatNever')}</option>
+                  {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {t('repeatWeekly')} {n} {t('repeatTimes')}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t('capacity')}>
+                <input name="capacity" type="number" min={2} max={10000} className="field" />
+              </Field>
+            </div>
             <Field label={t('description')}>
               <textarea name="description" rows={3} maxLength={4000} className="field" />
             </Field>
-          </Form>
+          </>
+        )}
+      </Form>
+    </Modal>
+  );
+}
+
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+/** Mês em grade; escolher um dia mostra os eventos dele embaixo, com espaço de sobra no celular. */
+function MonthView({ events }: { events: EventCard[] }) {
+  const t = useT();
+  const { locale } = use(LocaleContext);
+  const today = new Date();
+  const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [day, setDay] = useState(dayKey(today));
+  const byDay = new Map<string, EventCard[]>();
+  for (const e of events) {
+    const k = dayKey(new Date(e.starts_at));
+    byDay.set(k, [...(byDay.get(k) ?? []), e]);
+  }
+  // Brasil e países de língua inglesa costumam começar no domingo; os demais, na segunda.
+  const start = locale === 'pt-BR' || locale === 'en' ? 0 : 1;
+  const lead = (month.getDay() - start + 7) % 7;
+  const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const cells = Array.from({ length: Math.ceil((lead + total) / 7) * 7 }, (_, i) => i - lead + 1);
+  const fmt = (o: Intl.DateTimeFormatOptions, d: Date) => new Intl.DateTimeFormat(locale, o).format(d);
+  const move = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const chosen = byDay.get(day) ?? [];
+  const isNow = month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <button className="btn-soft" disabled={isNow} onClick={() => move(-1)}>
+          {t('prevPage')}
+        </button>
+        <h2 className="text-xl first-letter:uppercase" aria-live="polite">
+          {fmt({ month: 'long', year: 'numeric' }, month)}
+        </h2>
+        <button className="btn-soft" onClick={() => move(1)}>
+          {t('nextPage')}
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+        {Array.from({ length: 7 }, (_, i) => (
+          <span key={i} className="pb-1 text-center text-sm text-dim">
+            {fmt({ weekday: 'short' }, new Date(2026, 1, 1 + start + i))}
+          </span>
+        ))}
+        {cells.map((n) => {
+          if (n < 1 || n > total) return <span key={n} />;
+          const date = new Date(month.getFullYear(), month.getMonth(), n);
+          const k = dayKey(date);
+          const list = byDay.get(k) ?? [];
+          return (
+            <button
+              key={n}
+              aria-pressed={k === day}
+              aria-label={`${fmt({ day: 'numeric', month: 'long' }, date)}, ${list.length} ${t('events').toLowerCase()}`}
+              onClick={() => setDay(k)}
+              className={`flex min-h-14 min-w-0 flex-col items-start rounded-lg border p-1.5 text-left transition-colors duration-300 sm:min-h-24 sm:p-2 ${k === day ? 'border-lime/70 bg-lime/10' : 'border-line/70 hover:border-dim/60'}`}
+            >
+              <span className={`text-sm tabular-nums ${k === dayKey(today) ? 'font-bold text-lime' : ''}`}>
+                {n}
+              </span>
+              {list.length > 0 && <span className="mt-1 size-2 rounded-full bg-lime sm:hidden" />}
+              {list.slice(0, 2).map((e) => (
+                <span key={e.id} className="mt-1 w-full truncate text-xs text-dim max-sm:hidden">
+                  {e.title}
+                </span>
+              ))}
+              {list.length > 2 && <span className="text-xs text-dim max-sm:hidden">+{list.length - 2}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-5">
+        {chosen.length ? (
+          <ul className="panel divide-y divide-line/70 overflow-hidden">
+            {chosen.map((e) => (
+              <EventRow key={e.id} e={e} />
+            ))}
+          </ul>
+        ) : (
+          <Empty text={t('noEventsDay')} />
+        )}
+      </div>
+    </>
+  );
+}
+
+export function Events() {
+  const t = useT();
+  const me = useMe();
+  const [game, setGame] = useState('');
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [open, setOpen] = useState<'event' | 'now' | null>(null);
+  const q = useApi<{ events: EventCard[] }>(`/api/events?game=${game}`);
+  return (
+    <>
+      <PageHead title={t('events')}>
+        {me && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-soft" onClick={() => setOpen('now')}>
+              <MonitorPlay size={18} />
+              {t('watchNow')}
+            </button>
+            <button className="btn-main" onClick={() => setOpen('event')}>
+              <Plus size={18} />
+              {t('newEvent')}
+            </button>
+          </div>
+        )}
+      </PageHead>
+      <div className="mb-5 flex flex-wrap gap-3">
+        <div className="flex rounded-lg border border-line p-1">
+          {(['list', 'calendar'] as const).map((v) => (
+            <button
+              key={v}
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={`min-h-9 rounded-md px-3 font-medium transition-colors duration-300 ${view === v ? 'bg-raise text-lime' : 'text-dim'}`}
+            >
+              {t(v)}
+            </button>
+          ))}
+        </div>
+        <div className="min-w-48">
+          <GameSelect value={game} onChange={setGame} />
+        </div>
+      </div>
+      <Load q={q}>
+        {(d) =>
+          view === 'calendar' ? (
+            <MonthView events={d.events} />
+          ) : d.events.length ? (
+            <ul className="panel divide-y divide-line/70 overflow-hidden">
+              {d.events.map((e) => (
+                <EventRow key={e.id} e={e} />
+              ))}
+            </ul>
+          ) : (
+            <Empty text={t('noEvents')} />
+          )
+        }
+      </Load>
+      {open && <NewEvent now={open === 'now'} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+export function ShareLink({ path }: { path: string }) {
+  const t = useT();
+  const toast = use(ToastContext);
+  return (
+    <button
+      className="icon-btn"
+      aria-label={t('share')}
+      title={t('share')}
+      onClick={() =>
+        void navigator.clipboard.writeText(location.origin + path).then(() => toast(t('linkCopied')))
+      }
+    >
+      <Link2 size={18} />
+    </button>
+  );
+}
+export function InviteFriends({ id }: { id: string }) {
+  const t = useT();
+  const act = useAct();
+  const friends = useFriends();
+  const [open, setOpen] = useState(false);
+  const [sent, setSent] = useState<string[]>([]);
+  return (
+    <>
+      <button className="btn-soft" onClick={() => setOpen(true)}>
+        <UserPlus size={18} />
+        {t('inviteFriends')}
+      </button>
+      {open && (
+        <Modal title={t('inviteFriends')} onClose={() => setOpen(false)}>
+          {friends.length ? (
+            <ul className="grid gap-3">
+              {friends.map((f) => (
+                <li key={f.card.id} className="flex items-center justify-between gap-3">
+                  <Person user={f.card} size={38} />
+                  <button
+                    className="btn-soft"
+                    disabled={sent.includes(f.card.id)}
+                    onClick={() =>
+                      void act(() =>
+                        api(`/api/events/${id}/invite`, 'POST', { userId: f.card.id }).then(() =>
+                          setSent((s) => [...s, f.card.id]),
+                        ),
+                      )
+                    }
+                  >
+                    {t(sent.includes(f.card.id) ? 'invited' : 'inviteOne')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty text={t('noFriends')} />
+          )}
         </Modal>
       )}
     </>
   );
 }
+
 export function EventDetail() {
   const { id = '' } = useParams();
   const t = useT();
@@ -565,11 +781,11 @@ export function EventDetail() {
   const act = useAct();
   const { when, num } = useDates();
   const [cancel, setCancel] = useState(false);
-  const q = useApi<{ event: EventCard; canManage: boolean; participants: Card[] }>(`/api/events/${id}`);
+  const q = useApi<EventPage>(`/api/events/${id}`);
   const send = useSend((v: [string, string]) => api(`/api/events/${id}${v[0]}`, v[1]), ['/api/events']);
   return (
     <Load q={q}>
-      {({ event: e, canManage, participants }) => (
+      {({ event: e, canManage, participants, watch }) => (
         <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <section>
             <p className="mb-2 flex flex-wrap gap-4 text-dim">
@@ -583,9 +799,15 @@ export function EventDetail() {
             </p>
             <PageHead title={e.title}>
               {me && !e.canceled_at && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {watch && Date.parse(e.ends_at) > Date.now() && (
+                    <a className="btn-main" href={`/watch/${id}`}>
+                      <MonitorPlay size={18} />
+                      {t('enterRoom')}
+                    </a>
+                  )}
                   <button
-                    className={e.joined ? 'btn-soft' : 'btn-main'}
+                    className={e.joined || watch ? 'btn-soft' : 'btn-main'}
                     onClick={() => void act(() => send.mutateAsync(['/join', 'PUT']))}
                   >
                     {t(e.joined ? 'notGoing' : 'going')}
@@ -613,6 +835,16 @@ export function EventDetail() {
                 <dd className="font-medium">{when(e.ends_at)}</dd>
               </div>
             </dl>
+            {!e.canceled_at && (
+              <div className="mb-6 flex flex-wrap items-center gap-2">
+                {me && <InviteFriends id={id} />}
+                <a className="btn-soft" href={`/api/events/${id}/calendar.ics`} download>
+                  <CalendarPlus size={18} />
+                  {t('addToCalendar')}
+                </a>
+                <ShareLink path={`/events/${id}`} />
+              </div>
+            )}
             <Prose text={e.description} />
             <div className="mt-6">
               <Person user={e.host} size={44} sub={`@${e.host.handle}`} />

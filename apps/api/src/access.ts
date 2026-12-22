@@ -71,12 +71,13 @@ export const ALL_PERMISSIONS: readonly string[] = PERMISSIONS;
 export async function conversationAccess(db: Db, id: string, user: User) {
   const conv = await db.one<{
     id: string;
-    kind: 'channel' | 'dm' | 'group';
+    kind: 'channel' | 'dm' | 'group' | 'event';
     community_id: string | null;
+    event_id: string | null;
     name: string | null;
     slow_mode_seconds: number;
   }>(
-    `select id, kind, community_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`,
+    `select id, kind, community_id, event_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`,
     [id],
   );
   if (!conv) throw notFound();
@@ -85,7 +86,27 @@ export async function conversationAccess(db: Db, id: string, user: User) {
     if (access.status === 'banned') throw forbidden('banned');
     if (access.status !== 'active' && !user.staff_role)
       throw access.community.visibility === 'public' ? forbidden('join_first') : notFound();
-    return { conv, access };
+    return { conv, access, moderator: access.can('moderate'), closed: false };
+  }
+  if (conv.event_id) {
+    // Sala de evento: quem confirmou presença, enquanto puder ver o evento. O anfitrião modera.
+    const e = await db.one<{
+      host_id: string;
+      community_id: string | null;
+      joined: boolean;
+      closed: boolean;
+    }>(
+      `select host_id, community_id, (canceled_at is not null or ends_at < now()) as closed,
+              exists (select 1 from event_participants p where p.event_id = events.id and p.user_id = $2) as joined
+         from events where id = $1`,
+      [conv.event_id, user.id],
+    );
+    if (!e) throw notFound();
+    const a = e.community_id ? await communityAccess(db, { id: e.community_id }, user) : null;
+    if (a) mustRead(a, user);
+    const host = e.host_id === user.id;
+    if (!e.joined && !host) throw forbidden('join_event');
+    return { conv, access: null, moderator: host || (a?.can('moderate') ?? false), closed: e.closed };
   }
   // DMs e grupos: só participantes. Nem a equipe lê.
   if (
@@ -95,7 +116,7 @@ export async function conversationAccess(db: Db, id: string, user: User) {
     ]))
   )
     throw notFound();
-  return { conv, access: null };
+  return { conv, access: null, moderator: false, closed: false };
 }
 
 export const blockedBetween = async (db: Db, a: string, b: string) =>

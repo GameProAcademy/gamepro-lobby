@@ -275,6 +275,10 @@ export function useSend<V = void, R = unknown>(fn: (v: V) => Promise<R>, refresh
   });
 }
 export const useMe = () => useApi<{ user: Me | null }>('/api/me').data?.user ?? null;
+export const useFriends = () =>
+  useApi<{ friends: { card: Card; status: string }[] }>('/api/friends').data?.friends.filter(
+    (f) => f.status === 'accepted',
+  ) ?? [];
 export const useGames = () => useApi<{ games: Game[] }>('/api/games').data?.games ?? [];
 export const signIn = (locale: string) => {
   location.href = `/auth/login?lang=${locale}&to=${encodeURIComponent(location.pathname + location.search)}`;

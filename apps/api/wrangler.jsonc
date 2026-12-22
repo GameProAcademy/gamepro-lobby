@@ -21,9 +21,13 @@
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "HUBS", "class_name": "UserHub" },
+      { "name": "CLOCKS", "class_name": "Clock" },
     ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "UserHub"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room", "UserHub"] },
+    { "tag": "v2", "new_sqlite_classes": ["Clock"] },
+  ],
   // Bucket privado, só do Lobby: as imagens saem por /media/:id, que confere o acesso.
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "gamepro-lobby-images" }],
   // 05:17 de Brasília: apaga imagens soltas e de conteúdo removido.

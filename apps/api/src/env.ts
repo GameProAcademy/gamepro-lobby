@@ -1,4 +1,4 @@
-import type { Room, UserHub } from './realtime';
+import type { Clock, Room, UserHub } from './realtime';
 
 export interface Env {
   DATABASE_URL: string;
@@ -13,6 +13,7 @@ export interface Env {
   VERSION?: string;
   ASSETS?: Fetcher;
   ROOMS?: DurableObjectNamespace<Room>;
+  CLOCKS?: DurableObjectNamespace<Clock>;
   HUBS?: DurableObjectNamespace<UserHub>;
   IMAGES?: R2Bucket;
   RL_WRITE?: RateLimit;

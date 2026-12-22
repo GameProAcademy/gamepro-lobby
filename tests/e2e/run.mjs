@@ -405,6 +405,136 @@ try {
     await alice.screenshot({ path: `${SHOTS}/cargos-360.png` });
     await alice.setViewportSize({ width: 1440, height: 900 });
   });
+  await it('assistir juntos: o anfitrião comanda, quem chega depois cai no ponto certo, e quem pausa sai do ritmo', async () => {
+    // Dublê do player do YouTube, no endereço oficial: prova a nossa sincronia e a CSP, não o serviço deles.
+    const fake = `
+      window.YT = { Player: class {
+        constructor(el, o) { this.o = o; this.t = 0; this.on = false; this.at = Date.now(); window.fake = this;
+          el.textContent = 'video ' + o.videoId; setTimeout(() => o.events.onReady(), 50); }
+        getCurrentTime() { return this.t + (this.on ? (Date.now() - this.at) / 1000 : 0); }
+        getPlayerState() { return this.on ? 1 : 2; }
+        set(on, t = this.getCurrentTime()) { this.t = t; this.at = Date.now(); this.on = on; setTimeout(() => this.o.events.onStateChange({ data: on ? 1 : 2 })); }
+        playVideo() { this.set(true); } pauseVideo() { this.set(false); }
+        seekTo(t) { this.set(this.on, t); } destroy() {}
+      } };
+      setTimeout(() => window.onYouTubeIframeAPIReady());`;
+    for (const page of [alice, bruno])
+      await page.route('https://www.youtube.com/iframe_api', (r) =>
+        r.fulfill({ contentType: 'text/javascript', body: fake }),
+      );
+    const time = (page) => page.evaluate(() => window.fake.getCurrentTime());
+    const until = async (page, fn, what) => {
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(fn)) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error(`não aconteceu: ${what}`);
+    };
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await alice.goto(`${ORIGIN}/events`);
+    // Fora da sala, a CSP continua barrando script de terceiros.
+    const loose = await alice.evaluate(
+      () =>
+        new Promise((done) => {
+          const s = Object.assign(document.createElement('script'), {
+            src: 'https://www.youtube.com/iframe_api',
+          });
+          s.onload = () => done('carregou');
+          s.onerror = () => done('barrado');
+          document.head.append(s);
+        }),
+    );
+    assert.equal(loose, 'barrado');
+    await alice.getByRole('button', { name: 'Assistir juntos agora' }).click();
+    const dlg = alice.getByRole('dialog');
+    await field(dlg, 'Título').fill('Revendo a final');
+    await field(dlg, 'Link do vídeo ou canal').fill('https://golpe.example/x');
+    await dlg.getByRole('button', { name: 'Assistir juntos agora' }).click();
+    await alice.getByText('Use o link de um vídeo do YouTube').waitFor();
+    await field(dlg, 'Link do vídeo ou canal').fill('https://youtu.be/dQw4w9WgXcQ');
+    await dlg.getByRole('button', { name: 'Assistir juntos agora' }).click();
+    await alice.waitForURL(/\/watch\//);
+    const url = alice.url();
+    await alice.getByRole('button', { name: 'Carregar o vídeo' }).click();
+    await alice.getByText('Você controla').waitFor();
+    await until(alice, () => Boolean(window.fake), 'player da anfitriã');
+    await alice.evaluate(() => window.fake.set(true, 100));
+
+    await bruno.goto(url);
+    await bruno.getByRole('button', { name: 'Participar' }).click();
+    await bruno.getByRole('button', { name: 'Carregar o vídeo' }).click();
+    await until(
+      bruno,
+      () => window.fake?.on && window.fake.getCurrentTime() > 99,
+      'Bruno chega no ponto certo',
+    );
+    assert.ok(Math.abs((await time(alice)) - (await time(bruno))) < 3, 'mesmo ponto');
+    await alice.evaluate(() => window.fake.set(true, 900));
+    await until(bruno, () => window.fake.getCurrentTime() > 899, 'avanço chega');
+    await alice.evaluate(() => window.fake.set(false));
+    await until(bruno, () => !window.fake.on, 'pausa chega');
+    await alice.evaluate(() => window.fake.set(true));
+    await until(bruno, () => window.fake.on, 'volta a tocar');
+    // Bruno pausa por conta própria: a sala não o obriga a voltar; ele escolhe.
+    await bruno.waitForTimeout(1600);
+    await bruno.evaluate(() => window.fake.set(false));
+    await bruno.getByRole('button', { name: 'Voltar a acompanhar' }).waitFor();
+    await alice.evaluate(() => window.fake.set(true, 1500));
+    await bruno.waitForTimeout(600);
+    assert.equal(await bruno.evaluate(() => window.fake.on), false);
+    await bruno.getByRole('button', { name: 'Voltar a acompanhar' }).click();
+    await until(bruno, () => window.fake.on && window.fake.getCurrentTime() > 1499, 'volta ao ritmo');
+    // Chat e reação ao vivo na mesma sala
+    await bruno.locator('#msg').fill('que virada!');
+    await bruno.keyboard.press('Enter');
+    await alice.getByRole('log').getByText('que virada!').waitFor();
+    await bruno.getByRole('button', { name: '🔥' }).first().click();
+    await alice.locator('.cheer').first().waitFor({ state: 'attached' });
+    await alice.screenshot({ path: `${SHOTS}/sala-1440.png` });
+    await bruno.evaluate(() => window.scrollTo(0, 0));
+    await bruno.screenshot({ path: `${SHOTS}/sala-390.png` });
+    assert.ok((await overflow(bruno)) <= 0 && (await overflow(alice)) <= 0, 'rolagem lateral na sala');
+    // As duas recusas que este teste provoca de propósito, uma vez cada.
+    for (const text of ['violates the following Content Security Policy', 'status of 422']) {
+      const i = problems.findIndex((x) => x.startsWith('alice:') && x.includes(text));
+      assert.ok(i >= 0, `faltou a recusa: ${text}`);
+      problems.splice(i, 1);
+    }
+    // Calendário e arquivo
+    await alice.goto(`${ORIGIN}/events`);
+    await alice.getByRole('button', { name: 'Calendário' }).click();
+    await alice.getByRole('link', { name: /Revendo a final/ }).waitFor();
+    await alice.screenshot({ path: `${SHOTS}/calendario-1440.png` });
+    await alice.setViewportSize({ width: 360, height: 800 });
+    assert.ok((await overflow(alice)) <= 0, 'rolagem lateral no calendário');
+    await alice.screenshot({ path: `${SHOTS}/calendario-360.png` });
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await alice.getByRole('link', { name: /Revendo a final/ }).click();
+    const file = alice.waitForEvent('download');
+    await alice.getByRole('link', { name: 'Pôr no calendário' }).click();
+    assert.match(readFileSync(await (await file).path(), 'utf8'), /SUMMARY:Revendo a final/);
+    // Alarme de verdade no Durable Object: evento que começa em instantes avisa quem confirmou.
+    await alice.evaluate(async () => {
+      const t = (s) => new Date(Date.now() + s * 1000).toISOString();
+      await fetch('/api/events', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'training',
+          title: 'Aquecimento relâmpago',
+          dates: [{ startsAt: t(4), endsAt: t(600) }],
+        }),
+      });
+    });
+    for (let i = 0; ; i++) {
+      const n = await sql.query(
+        `select 1 from notifications where data ->> 'title' = 'Aquecimento relâmpago' and data ->> 'soon' = 'true'`,
+      );
+      if (n.rowCount) break;
+      assert.ok(i < 40, 'lembrete não chegou');
+      await alice.waitForTimeout(300);
+    }
+  });
   await it('administração: suspende e restaura pela tela; quem não é da equipe não vê', async () => {
     const carla = await person('carla', { width: 1440, height: 900 }, 'reduce');
     await carla.goto(`${ORIGIN}/admin`);

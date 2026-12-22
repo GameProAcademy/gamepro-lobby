@@ -13,9 +13,19 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, openSocket, useApi, useMe, type Card, type ChatPage, type Message, type Picture } from '../api';
+import {
+  api,
+  openSocket,
+  useApi,
+  useFriends,
+  useMe,
+  type Card,
+  type ChatPage,
+  type Message,
+  type Picture,
+} from '../api';
 import { useDates, useT } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
 import {
@@ -47,7 +57,18 @@ export function Chat() {
   return <Room key={id} id={id} />;
 }
 
-function Room({ id }: { id: string }) {
+export function Room({
+  id,
+  embedded = false,
+  onEvent,
+  socket,
+}: {
+  id: string;
+  /** Ao lado do vídeo: sem cabeçalho de navegação e com altura própria. */
+  embedded?: boolean;
+  onEvent?: (e: Record<string, unknown>) => void;
+  socket?: RefObject<((raw: string) => void) | undefined>;
+}) {
   const t = useT();
   const { clock } = useDates();
   const me = useMe();
@@ -109,9 +130,11 @@ function Room({ id }: { id: string }) {
     const s = openSocket(`/ws/rooms/${id}`, {
       state: (open) => {
         setOnline(open);
+        if (open) onEvent?.({ t: 'open' });
         if (open) void catchUp().catch(() => {});
       },
       event: (e) => {
+        onEvent?.(e);
         if (e.t === 'message' || e.t === 'update') {
           const m = e.message as Message;
           merge([m]);
@@ -130,8 +153,9 @@ function Room({ id }: { id: string }) {
       },
     });
     sock.current = s;
+    if (socket) socket.current = s.send;
     return () => s.close();
-  }, [id, base, loaded, merge]);
+  }, [id, base, loaded, merge, onEvent, socket]);
   useEffect(() => {
     const i = setInterval(
       () =>
@@ -237,19 +261,25 @@ function Room({ id }: { id: string }) {
         const shown = find !== null && found.data ? found.data.messages : list;
         return (
           <section
-            className="panel -mx-2 -mb-20 flex h-[calc(100dvh-10.5rem)] flex-col overflow-hidden lg:mx-0 lg:-mb-4 lg:h-[calc(100dvh-7rem)]"
+            className={`panel flex flex-col overflow-hidden ${embedded ? 'h-[70dvh] xl:h-[calc(100dvh-7rem)]' : '-mx-2 -mb-20 h-[calc(100dvh-10.5rem)] lg:mx-0 lg:-mb-4 lg:h-[calc(100dvh-7rem)]'}`}
             aria-label={title}
           >
             <header className="flex min-h-15 items-center gap-2 border-b border-line px-2 sm:px-4">
-              <Link
-                to={c.community ? `/c/${c.community}` : '/messages'}
-                className="icon-btn"
-                aria-label={t(c.community ? 'community' : 'messages')}
-              >
-                <ArrowLeft size={20} />
-              </Link>
-              <div className="min-w-0 flex-1">
-                <h1 className="truncate text-lg">{title}</h1>
+              {!embedded && (
+                <Link
+                  to={c.community ? `/c/${c.community}` : '/messages'}
+                  className="icon-btn"
+                  aria-label={t(c.community ? 'community' : 'messages')}
+                >
+                  <ArrowLeft size={20} />
+                </Link>
+              )}
+              <div className="min-w-0 flex-1 max-xl:pl-2">
+                {embedded ? (
+                  <h2 className="truncate text-lg">{t('chat')}</h2>
+                ) : (
+                  <h1 className="truncate text-lg">{title}</h1>
+                )}
                 <p className="flex items-center gap-2 text-sm text-dim" role="status">
                   <span className={`size-2 shrink-0 rounded-full ${online ? 'bg-lime' : 'bg-gold'}`} />
                   {online ? (present > 1 ? `${present} ${t('hereNow')}` : t('connected')) : t('reconnecting')}
@@ -398,7 +428,7 @@ function Room({ id }: { id: string }) {
                                   <Pencil size={16} />
                                 </button>
                               )}
-                              {(c.canModerate || !c.community) && (
+                              {(c.canModerate || c.kind === 'dm' || c.kind === 'group') && (
                                 <button
                                   className="icon-btn size-10"
                                   aria-label={t(m.pinned ? 'unpin' : 'pin')}
@@ -542,13 +572,6 @@ function Room({ id }: { id: string }) {
     </Load>
   );
 }
-
-interface FriendRow {
-  card: Card;
-  status: string;
-}
-const useFriends = () =>
-  useApi<{ friends: FriendRow[] }>('/api/friends').data?.friends.filter((f) => f.status === 'accepted') ?? [];
 
 function GroupPeople({ id, others, onClose }: { id: string; others: Card[]; onClose: () => void }) {
   const t = useT();

@@ -41,7 +41,10 @@ const slugify = (name: string) =>
 /** Tira a pessoa de todas as salas abertas da comunidade. */
 export function evict(c: Ctx, db: Db, communityId: string, userId: string) {
   return db
-    .q<{ id: string }>('select id from conversations where community_id = $1', [communityId])
+    .q<{ id: string }>(
+      'select id from conversations where community_id = $1 or event_id in (select id from events where community_id = $1)',
+      [communityId],
+    )
     .then((rooms) =>
       after(c, () => Promise.all(rooms.map(async (r) => c.env.ROOMS?.getByName(r.id).kick(userId)))),
     );

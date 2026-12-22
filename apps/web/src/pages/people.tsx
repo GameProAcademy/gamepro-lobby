@@ -479,17 +479,23 @@ export function Ranking() {
 const noticeKey = (n: Notice): Key => {
   const mod = `n_mod_${String(n.data.action)}`;
   if (n.category === 'moderation' && hasKey(mod)) return mod;
-  return n.category === 'message' && n.data.group
-    ? 'n_group'
-    : n.category === 'friend' && n.data.accepted
-      ? 'n_friend_ok'
-      : n.category === 'reply' && n.data.solution
-        ? 'n_solution'
-        : n.category === 'lfg' && 'accepted' in n.data
-          ? n.data.accepted
-            ? 'n_lfg_yes'
-            : 'n_lfg_no'
-          : `n_${n.category}`;
+  return n.category === 'event' && n.data.soon
+    ? 'n_event_soon'
+    : n.category === 'event' && n.data.invited
+      ? 'n_event_invite'
+      : n.category === 'event' && n.data.canceled
+        ? 'n_event_off'
+        : n.category === 'message' && n.data.group
+          ? 'n_group'
+          : n.category === 'friend' && n.data.accepted
+            ? 'n_friend_ok'
+            : n.category === 'reply' && n.data.solution
+              ? 'n_solution'
+              : n.category === 'lfg' && 'accepted' in n.data
+                ? n.data.accepted
+                  ? 'n_lfg_yes'
+                  : 'n_lfg_no'
+                : `n_${n.category}`;
 };
 export function Notifications() {
   const t = useT();

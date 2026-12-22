@@ -1,8 +1,33 @@
-import { input } from '@lobby/shared';
+import { input, parseMedia } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { audit, blockedBetween, celebrateSoon, communityAccess, mustCan, mustRead, notify } from '../access';
-import { ApiError, body, forbidden, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
+import {
+  areFriends,
+  audit,
+  blockedBetween,
+  broadcast,
+  celebrateSoon,
+  communityAccess,
+  mustCan,
+  mustRead,
+  notify,
+} from '../access';
+import { calendarFile } from '../calendar';
+import type { Db } from '../db';
+import {
+  after,
+  ApiError,
+  body,
+  forbidden,
+  me,
+  notFound,
+  USER_CARD,
+  uuid,
+  writer,
+  type App,
+  type User,
+} from '../http';
+import { scheduleReminder } from '../reminders';
 import { award } from '../xp';
 
 export function playRoutes(app: Hono<App>) {
@@ -220,7 +245,7 @@ export function playRoutes(app: Hono<App>) {
            from events e join users u on u.id = e.host_id left join communities c on c.id = e.community_id
           where e.canceled_at is null and e.ends_at > now() and ($2::text is null or e.game_id = $2) and ($3::text is null or c.slug = $3)
             and (c.id is null or (c.deleted_at is null and (c.visibility = 'public' or exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active'))))
-          order by e.starts_at limit 60`,
+          order by e.starts_at limit 200`,
         [user?.id ?? null, c.req.query('game') || null, c.req.query('community') || null],
       ),
     });
@@ -228,10 +253,15 @@ export function playRoutes(app: Hono<App>) {
   app.post('/api/events', async (c) => {
     const user = await writer(c);
     const p = await body(c, input.event);
-    const [s, e] = [Date.parse(p.startsAt), Date.parse(p.endsAt)];
-    if (s < Date.now() || e <= s || e - s > 14 * 864e5 || s > Date.now() + 365 * 864e5)
-      throw new ApiError(422, 'invalid_date');
-    const id = await c.get('db').tx(async (db) => {
+    const media = p.kind === 'watch_party' ? parseMedia(p.media ?? '') : null;
+    if (p.kind === 'watch_party' && !media) throw new ApiError(422, 'media_invalid');
+    for (const d of p.dates) {
+      const [s, e] = [Date.parse(d.startsAt), Date.parse(d.endsAt)];
+      // Folga de 5 min no início: "começar agora" e relógios um pouco fora.
+      if (s < Date.now() - 300_000 || e <= s || e - s > 14 * 864e5 || s > Date.now() + 365 * 864e5)
+        throw new ApiError(422, 'invalid_date');
+    }
+    const ids = await c.get('db').tx(async (db) => {
       let game = p.gameId ?? null;
       if (p.communityId) {
         const a = await communityAccess(db, { id: p.communityId }, user);
@@ -240,25 +270,143 @@ export function playRoutes(app: Hono<App>) {
       }
       if (game && !(await db.one('select 1 as ok from games where id = $1 and active', [game])))
         throw new ApiError(422, 'invalid_input');
-      const row = await db.one<{ id: string }>(
-        `insert into events (community_id, game_id, host_id, kind, title, description, starts_at, ends_at, capacity, participant_count) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,1) returning id`,
-        [
-          p.communityId ?? null,
-          game,
-          user.id,
-          p.kind,
-          p.title,
-          p.description,
-          p.startsAt,
-          p.endsAt,
-          p.capacity ?? null,
-        ],
+      const open = await db.one<{ n: number }>(
+        'select count(*) as n from events where host_id = $1 and canceled_at is null and ends_at > now()',
+        [user.id],
       );
-      await db.q('insert into event_participants (event_id, user_id) values ($1,$2)', [row?.id, user.id]);
-      return row?.id;
+      if ((open?.n ?? 0) + p.dates.length > 30) throw new ApiError(409, 'limit_reached');
+      const ids: string[] = [];
+      for (const d of p.dates) {
+        const row = await db.one<{ id: string }>(
+          `insert into events (community_id, game_id, host_id, kind, title, description, starts_at, ends_at, capacity, participant_count) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,1) returning id`,
+          [
+            p.communityId ?? null,
+            game,
+            user.id,
+            p.kind,
+            p.title,
+            p.description,
+            d.startsAt,
+            d.endsAt,
+            p.capacity ?? null,
+          ],
+        );
+        const id = row?.id ?? '';
+        await db.q('insert into event_participants (event_id, user_id) values ($1,$2)', [id, user.id]);
+        if (media) {
+          await db.q(
+            'insert into watch_parties (event_id, provider, media_id, synced) values ($1,$2,$3,$4)',
+            [id, media.provider, media.id, media.synced],
+          );
+          await db.q(`insert into conversations (kind, event_id, name) values ('event',$1,$2)`, [
+            id,
+            p.title.slice(0, 60),
+          ]);
+        }
+        ids.push(id);
+      }
+      return ids;
     });
-    return c.json({ id }, 201);
+    after(c, () => Promise.all(ids.map((id, i) => scheduleReminder(c.env, id, p.dates[i]?.startsAt ?? ''))));
+    return c.json({ id: ids[0], ids }, 201);
   });
+
+  /** Quem controla a sala: o anfitrião. Devolve também a conversa, por onde o estado é distribuído. */
+  const control = async (db: Db, id: string, user: User) => {
+    const e = await db.one<{ host_id: string; over: boolean; synced: boolean; room: string }>(
+      `select e.host_id, (e.canceled_at is not null or e.ends_at < now()) as over, w.synced, v.id as room
+         from events e join watch_parties w on w.event_id = e.id join conversations v on v.event_id = e.id
+        where e.id = $1 for update of w`,
+      [uuid(id)],
+    );
+    if (!e) throw notFound();
+    if (e.host_id !== user.id) throw forbidden();
+    if (e.over) throw new ApiError(409, 'event_over');
+    return e;
+  };
+  app.put('/api/events/:id/playback', async (c) => {
+    const user = await writer(c);
+    const p = await body(c, z.object({ playing: z.boolean(), position: z.number().min(0).max(172_800) }));
+    const id = c.req.param('id');
+    const room = await c.get('db').tx(async (db) => {
+      const e = await control(db, id, user);
+      if (!e.synced) throw new ApiError(409, 'not_synced');
+      await db.q(
+        'update watch_parties set playing = $2, position_seconds = $3, changed_at = now() where event_id = $1',
+        [id, p.playing, p.position],
+      );
+      return e.room;
+    });
+    after(c, () => broadcast(c, room, { t: 'playback', playing: p.playing, position: p.position }));
+    return c.json({ ok: true });
+  });
+  app.put('/api/events/:id/media', async (c) => {
+    const user = await writer(c);
+    const media = parseMedia((await body(c, z.object({ url: z.string().max(300) }))).url);
+    if (!media) throw new ApiError(422, 'media_invalid');
+    const id = c.req.param('id');
+    const room = await c.get('db').tx(async (db) => {
+      const e = await control(db, id, user);
+      await db.q(
+        `update watch_parties set provider = $2, media_id = $3, synced = $4, playing = false, position_seconds = 0, changed_at = now() where event_id = $1`,
+        [id, media.provider, media.id, media.synced],
+      );
+      return e.room;
+    });
+    after(c, () => broadcast(c, room, { t: 'media' }));
+    return c.json({ ok: true });
+  });
+  // Convite: só para amigos, uma vez por evento, e só se a pessoa puder ver o evento.
+  app.post('/api/events/:id/invite', async (c) => {
+    const user = await writer(c);
+    const { userId } = await body(c, z.object({ userId: z.uuid() }));
+    const id = uuid(c.req.param('id'));
+    await c.get('db').tx(async (db) => {
+      const e = await db.one<{ community_id: string | null; title: string; watch: boolean }>(
+        `select community_id, title, kind = 'watch_party' as watch from events where id = $1 and canceled_at is null and ends_at > now()`,
+        [id],
+      );
+      if (!e) throw notFound();
+      if (!(await areFriends(db, user.id, userId))) throw forbidden();
+      if (e.community_id)
+        for (const who of [user, { ...user, id: userId, staff_role: null }])
+          mustRead(await communityAccess(db, { id: e.community_id }, who), who);
+      await notify(
+        c,
+        db,
+        userId,
+        'event',
+        user.id,
+        `/events/${id}`,
+        { title: e.title, invited: true },
+        `event-invite:${id}:${user.id}`,
+      );
+    });
+    return c.json({ ok: true });
+  });
+  app.get('/api/events/:id/calendar.ics', async (c) => {
+    const user = c.get('user');
+    const db = c.get('db');
+    const e = await db.one<{
+      id: string;
+      community_id: string | null;
+      title: string;
+      description: string;
+      starts_at: Date;
+      ends_at: Date;
+      canceled_at: Date | null;
+    }>(
+      'select id, community_id, title, description, starts_at, ends_at, canceled_at from events where id = $1',
+      [uuid(c.req.param('id'))],
+    );
+    if (!e) throw notFound();
+    if (e.community_id) mustRead(await communityAccess(db, { id: e.community_id }, user), user);
+    return c.body(calendarFile(e, c.env.APP_ORIGIN), 200, {
+      'content-type': 'text/calendar; charset=utf-8',
+      'content-disposition': 'attachment; filename="evento.ics"',
+    });
+  });
+
   app.get('/api/events/:id', async (c) => {
     const user = c.get('user');
     const db = c.get('db');
@@ -270,9 +418,17 @@ export function playRoutes(app: Hono<App>) {
     if (!e) throw notFound();
     const a = e.community_id ? await communityAccess(db, { id: e.community_id }, user) : null;
     if (a) mustRead(a, user);
+    // `age` evita depender do relógio de cada aparelho para saber em que ponto o vídeo está.
+    const watch = await db.one(
+      `select w.provider, w.media_id as id, w.synced, w.playing, w.position_seconds as position,
+              extract(epoch from now() - w.changed_at)::real as age, v.id as room
+         from watch_parties w join conversations v on v.event_id = w.event_id where w.event_id = $1`,
+      [c.req.param('id')],
+    );
     return c.json({
       event: { ...e, community: a?.community.name, community_slug: a?.community.slug },
       canManage: e.host_id === user?.id || (a?.can('manage_events') ?? false),
+      watch: watch ?? null,
       participants: user
         ? (
             await db.q<{ card: object }>(
@@ -318,6 +474,10 @@ export function playRoutes(app: Hono<App>) {
         e.id,
         gone ? -1 : 1,
       ]);
+      if (gone && e.host_id !== user.id) {
+        const room = await db.one<{ id: string }>('select id from conversations where event_id = $1', [e.id]);
+        if (room) after(c, async () => c.env.ROOMS?.getByName(room.id).kick(user.id));
+      }
       return !gone;
     });
     celebrateSoon(c, user.id);
