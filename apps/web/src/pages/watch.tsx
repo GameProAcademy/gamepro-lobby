@@ -127,7 +127,10 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
       const moved = last ? now.time - last.time : 0;
       const passed = last ? (now.at - last.at) / 1000 : 0;
       last = now;
-      if (moved < -1 || moved > passed + DRIFT) reportRef.current(state === 'playing');
+      const playing = state === 'playing';
+      // Também pega o play ou a pausa que aconteceu antes de o player avisar que estava pronto.
+      if (playing !== target.current.playing || moved < -1 || moved > passed + DRIFT)
+        reportRef.current(playing);
     }, 2000);
     return () => clearInterval(i);
   }, [host, media.synced]);

@@ -1,5 +1,6 @@
 import { PERMISSIONS, type NotificationCategory, type Permission } from '@lobby/shared';
 import type { Db } from './db';
+import { deliver, letters } from './push';
 import { after, ApiError, forbidden, notFound, type Ctx, type User } from './http';
 
 export interface Community {
@@ -154,7 +155,10 @@ export async function notify(
      on conflict (user_id, dedupe_key) do nothing returning id`,
     [userId, category, actorId, link, JSON.stringify(data), dedupeKey],
   );
-  if (row) after(c, () => push(c, userId, { t: 'notify' }));
+  if (!row) return;
+  after(c, () => push(c, userId, { t: 'notify' }));
+  const mail = await letters(c.env, db, [userId], { category, actorId, link, data });
+  if (mail.length) after(c, () => deliver(c.env, mail));
 }
 export async function push(c: Ctx, userId: string, event: object): Promise<void> {
   await c.env.HUBS?.getByName(userId).send(event);

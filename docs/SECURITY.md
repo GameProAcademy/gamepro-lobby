@@ -40,3 +40,10 @@ Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) 
 - Texto de usuário vai num bloco que ele não consegue fechar, marcado como dado. O modelo não tem ferramentas: só devolve JSON validado, mostrado como texto puro. Links saem do banco, nunca do modelo.
 - Não publica, não avisa ninguém, não muda denúncia nem pune.
 - Não guarda perguntas nem textos enviados. Resumos somem em 7 dias; a contagem por pessoa, em 30. Logs têm só tipo, modelo, tempo e gasto.
+
+## Avisos no aparelho
+
+- O endereço vem do cliente: só são aceitos os serviços oficiais (Google, Mozilla, Apple, Microsoft), por HTTPS e sem porta. O Worker não vira ponte para outros hosts.
+- O conteúdo vai cifrado para o aparelho. Mensagem direta avisa só quem mandou, nunca o texto.
+- `VAPID_KEY` é segredo do Worker, criado pelo deploy na primeira vez, sem passar pelo log. Trocar a chave desliga os avisos de todos.
+- O toque no aviso só abre caminhos do próprio Lobby.

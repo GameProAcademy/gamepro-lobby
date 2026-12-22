@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, NOTIFICATION_CATEGORIES } from '@lobby/shared';
+import { ACHIEVEMENTS, noticeKey, NOTIFICATION_CATEGORIES } from '@lobby/shared';
 import { Ban, Download, Mail, UserMinus, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -15,7 +15,7 @@ import {
   type Notice,
 } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
-import { hasKey, useDates, useT, type Key } from '../i18n';
+import { useDates, useT, type Key } from '../i18n';
 import {
   Avatar,
   Confirm,
@@ -27,11 +27,13 @@ import {
   PageHead,
   Person,
   Prose,
+  Toggle,
   Report,
   str,
   useAct,
   XpBar,
 } from '../ui';
+import { DevicePush } from '../push';
 import { RankList } from '../rank';
 
 interface ProfileData extends Card {
@@ -476,27 +478,6 @@ export function Ranking() {
   );
 }
 
-const noticeKey = (n: Notice): Key => {
-  const mod = `n_mod_${String(n.data.action)}`;
-  if (n.category === 'moderation' && hasKey(mod)) return mod;
-  return n.category === 'event' && n.data.soon
-    ? 'n_event_soon'
-    : n.category === 'event' && n.data.invited
-      ? 'n_event_invite'
-      : n.category === 'event' && n.data.canceled
-        ? 'n_event_off'
-        : n.category === 'message' && n.data.group
-          ? 'n_group'
-          : n.category === 'friend' && n.data.accepted
-            ? 'n_friend_ok'
-            : n.category === 'reply' && n.data.solution
-              ? 'n_solution'
-              : n.category === 'lfg' && 'accepted' in n.data
-                ? n.data.accepted
-                  ? 'n_lfg_yes'
-                  : 'n_lfg_no'
-                : `n_${n.category}`;
-};
 export function Notifications() {
   const t = useT();
   const act = useAct();
@@ -549,54 +530,28 @@ export function Notifications() {
                 <Empty text={t('noNotifications')} />
               )}
             </section>
-            <fieldset>
-              <legend className="mb-3 font-display text-xl font-semibold">{t('notifyMe')}</legend>
-              <div className="panel divide-y divide-line/70">
-                {NOTIFICATION_CATEGORIES.map((k) => (
-                  <Toggle
-                    key={k}
-                    label={t(`k_${k}`)}
-                    on={d.prefs[k] ?? true}
-                    set={(enabled) => void act(() => pref.mutateAsync({ category: k, enabled }))}
-                  />
-                ))}
-              </div>
-            </fieldset>
+            <div>
+              <DevicePush />
+              <fieldset>
+                <legend className="mb-3 font-display text-xl font-semibold">{t('notifyMe')}</legend>
+                <div className="panel divide-y divide-line/70">
+                  {NOTIFICATION_CATEGORIES.map((k) => (
+                    <Toggle
+                      key={k}
+                      label={t(`k_${k}`)}
+                      on={d.prefs[k] ?? true}
+                      set={(enabled) => void act(() => pref.mutateAsync({ category: k, enabled }))}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            </div>
           </div>
         )}
       </Load>
     </>
   );
 }
-export function Toggle({
-  label,
-  on,
-  set,
-  name,
-}: {
-  label: string;
-  on: boolean;
-  set?: (v: boolean) => void;
-  name?: string;
-}) {
-  return (
-    <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 px-4 py-2">
-      {label}
-      <input
-        type="checkbox"
-        role="switch"
-        name={name}
-        className="peer sr-only"
-        {...(set ? { checked: on, onChange: (e) => set(e.target.checked) } : { defaultChecked: on })}
-      />
-      <span
-        aria-hidden
-        className="relative h-6 w-11 shrink-0 rounded-full bg-raise transition-colors duration-500 peer-checked:bg-lime peer-focus-visible:outline-2 peer-focus-visible:outline-lime after:absolute after:top-1 after:left-1 after:size-4 after:rounded-full after:bg-dim after:transition-transform after:duration-500 after:ease-glide peer-checked:after:translate-x-5 peer-checked:after:bg-ink"
-      />
-    </label>
-  );
-}
-
 export function SettingsPage() {
   const me = useMe();
   return me ? <SettingsForm me={me} /> : null;

@@ -18,6 +18,8 @@ export interface Env {
   IMAGES?: R2Bucket;
   /** Workers AI (binding `AI`), só com o que usamos. */
   AI?: { run(model: string, input: object, options?: object): Promise<unknown> };
+  /** Par VAPID em JWK (segredo). Sem ela, os avisos no aparelho ficam desligados. */
+  VAPID_KEY?: string;
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
 }

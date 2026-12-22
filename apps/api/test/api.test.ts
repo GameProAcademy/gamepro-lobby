@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { decodeJwt } from 'jose';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startOidc } from '../../../tests/mock-oidc.mjs';
@@ -925,6 +926,100 @@ describe('imagens', () => {
       true,
     ]);
     expect(await purgeImages(env)).toBe(0);
+  });
+});
+
+describe('avisos no aparelho', () => {
+  const sent: { url: string; headers: Record<string, string>; size: number }[] = [];
+  let status = 201;
+  const real = globalThis.fetch;
+  const device = (id: string) => ({
+    endpoint: `https://fcm.googleapis.com/fcm/send/${id}`,
+    keys: {
+      p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+      auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+    },
+  });
+  const devices = async () => (await sql.query('select endpoint, user_id from push_devices')).rows as Json[];
+  let topic = 0;
+
+  beforeAll(async () => {
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    env.VAPID_KEY = JSON.stringify(privateKey.export({ format: 'jwk' }));
+    globalThis.fetch = async (to, init) => {
+      const url = to instanceof Request ? to.url : String(to);
+      if (!url.startsWith('https://fcm.googleapis.com/')) return real(to, init);
+      sent.push({
+        url,
+        headers: init?.headers as Record<string, string>,
+        size: (init?.body as Uint8Array).length,
+      });
+      return new Response(null, { status });
+    };
+    topic = (
+      await sql.query(
+        `insert into topics (community_id, author_id, title, body) values ($1,$2,'Tópico do Bruno','corpo') returning id`,
+        [communityId, B.id],
+      )
+    ).rows[0].id as number;
+  });
+  afterAll(() => {
+    globalThis.fetch = real;
+    delete env.VAPID_KEY;
+  });
+  const answer = (n: number) =>
+    call(alice, 'POST', `/api/topics/${topic}/replies`, { body: `resposta de teste ${n}` });
+
+  it('liga só com login, serviço oficial e chave no formato certo', async () => {
+    expect((await call('', 'GET', '/api/push')).status).toBe(401);
+    expect((await call(bruno, 'GET', '/api/push')).body.key).toHaveLength(87);
+    const evil = { ...device('x'), endpoint: 'https://evil.example/coletar-avisos' };
+    expect((await call(bruno, 'POST', '/api/push', evil)).status).toBe(422);
+    const short = { ...device('x'), keys: { p256dh: 'a', auth: 'b' } };
+    expect((await call(bruno, 'POST', '/api/push', short)).status).toBe(422);
+    expect(await devices()).toHaveLength(0);
+    for (let i = 0; i < 7; i++) await call(bruno, 'POST', '/api/push', device(`celular-${i}`));
+    expect(await devices()).toHaveLength(5);
+    for (const d of await devices())
+      if (!String(d.endpoint).endsWith('-6'))
+        await call(bruno, 'DELETE', '/api/push', { endpoint: d.endpoint });
+    expect((await devices()).map((d) => d.user_id)).toEqual([B.id]);
+  });
+  it('entrega cifrado, com a chave do Lobby; respeita preferência, reação e "Ocupado"', async () => {
+    expect((await answer(1)).status).toBe(201);
+    expect(sent).toHaveLength(1);
+    const token = /^vapid t=([^,]+), k=(.{87})$/.exec(sent[0]?.headers.authorization ?? '')?.[1] ?? '';
+    expect(decodeJwt(token)).toMatchObject({ aud: 'https://fcm.googleapis.com', sub: ORIGIN });
+    expect(sent[0]?.headers['content-encoding']).toBe('aes128gcm');
+    expect(sent[0]?.size).toBeGreaterThan(120);
+    await call(alice, 'PUT', `/api/reactions/topic/${topic}`, { emoji: '🔥' });
+    expect(sent).toHaveLength(1);
+    await call(bruno, 'PUT', '/api/notifications/prefs', { category: 'reply', enabled: false });
+    await answer(2);
+    expect(sent).toHaveLength(1);
+    await call(bruno, 'PUT', '/api/notifications/prefs', { category: 'reply', enabled: true });
+    await call(bruno, 'PATCH', '/api/me', { presence: 'busy' });
+    await answer(3);
+    expect(sent).toHaveLength(1);
+    await call(bruno, 'PATCH', '/api/me', { presence: 'online' });
+  });
+  it('falha do serviço não derruba a ação; endereço morto é apagado; sair da conta remove o aparelho', async () => {
+    status = 500;
+    expect((await answer(4)).status).toBe(201);
+    expect(await devices()).toHaveLength(1);
+    status = 410;
+    expect((await answer(5)).status).toBe(201);
+    expect(await devices()).toHaveLength(0);
+    status = 201;
+    const other = (await login('bruno')).cookie;
+    await call(other, 'POST', '/api/push', device('emprestado'));
+    // Outra conta no mesmo navegador: os avisos deixam de ser do Bruno.
+    await call(carla, 'POST', '/api/push', device('emprestado'));
+    expect((await devices()).map((d) => d.user_id)).toEqual([C.id]);
+    await call(carla, 'DELETE', '/api/push', { endpoint: device('emprestado').endpoint });
+    await call(other, 'POST', '/api/push', device('do-lan-house'));
+    await call(other, 'POST', '/auth/logout');
+    expect(await devices()).toHaveLength(0);
   });
 });
 

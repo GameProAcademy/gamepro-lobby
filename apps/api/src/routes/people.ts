@@ -2,6 +2,8 @@ import { ACHIEVEMENTS, input, NOTIFICATION_CATEGORIES, xpForLevel, XP_RULES } fr
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
+import { sessionHash } from '../auth';
+import { publicKey, pushService } from '../push';
 import { ApiError, body, forbidden, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 import { award, metrics } from '../xp';
 
@@ -133,6 +135,9 @@ export function peopleRoutes(app: Hono<App>) {
         'select id, conversation_id, body, created_at from messages where author_id = $1 and deleted_at is null',
       ),
       images: await list('select id, width, height, bytes, created_at from images where owner_id = $1'),
+      push_devices: await list(
+        `select split_part(endpoint, '/', 3) as service, created_at from push_devices where user_id = $1`,
+      ),
       ai_usage: await list('select day, requests from ai_usage where user_id = $1'),
       xp: await list('select action, amount, created_at from xp_transactions where user_id = $1'),
     });
@@ -358,6 +363,38 @@ export function peopleRoutes(app: Hono<App>) {
       .q('update notifications set read_at = now() where user_id = $1 and read_at is null', [user.id]);
     return c.json({ ok: true });
   });
+  // Avisos no aparelho: ligados um a um, com a permissão do próprio navegador.
+  app.get('/api/push', (c) => {
+    me(c);
+    return c.json({ key: publicKey(c.env) });
+  });
+  app.post('/api/push', async (c) => {
+    const user = await writer(c);
+    const p = await body(c, input.pushDevice);
+    if (!publicKey(c.env) || !pushService(p.endpoint)) throw new ApiError(422, 'invalid_input');
+    const session = await sessionHash(c);
+    await c.get('db').tx(async (db) => {
+      // O endereço é do navegador: se outra conta entrou nele, os avisos passam a ser dela.
+      await db.q(
+        `insert into push_devices (endpoint, user_id, session, p256dh, auth) values ($1,$2,$3,$4,$5)
+         on conflict (endpoint) do update set user_id = $2, session = $3, p256dh = $4, auth = $5, created_at = now()`,
+        [p.endpoint, user.id, session, p.keys.p256dh, p.keys.auth],
+      );
+      await db.q(
+        `delete from push_devices where user_id = $1 and endpoint not in
+           (select endpoint from push_devices where user_id = $1 order by created_at desc limit 5)`,
+        [user.id],
+      );
+    });
+    return c.json({ ok: true });
+  });
+  app.delete('/api/push', async (c) => {
+    const user = me(c);
+    const { endpoint } = await body(c, input.pushDevice.pick({ endpoint: true }));
+    await c.get('db').q('delete from push_devices where endpoint = $1 and user_id = $2', [endpoint, user.id]);
+    return c.json({ ok: true });
+  });
+
   app.put('/api/notifications/prefs', async (c) => {
     const user = await writer(c);
     const p = await body(c, z.object({ category: z.enum(NOTIFICATION_CATEGORIES), enabled: z.boolean() }));

@@ -52,4 +52,16 @@ jobs:
           if [ -f "$RUNNER_TEMP/worker-secrets.json" ]; then args+=(--secrets-file "$RUNNER_TEMP/worker-secrets.json"); fi
           pnpm exec wrangler deploy "${args[@]}"
           rm -f "$RUNNER_TEMP/worker-secrets.json"
+      # Só na primeira vez: trocar a chave desligaria os avisos de todos os aparelhos. A chave não passa pelo log.
+      - name: Chave dos avisos no aparelho
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
+        run: |
+          set -euo pipefail
+          names=$(pnpm exec wrangler secret list --format json)
+          if grep -q '"VAPID_KEY"' <<< "$names"; then echo "já existe"; exit 0; fi
+          grep -q '"DATABASE_URL"' <<< "$names"
+          node ../../scripts/vapid.mjs | pnpm exec wrangler secret put VAPID_KEY
       - run: node scripts/smoke.mjs https://lobby.gamepro.gg "$GITHUB_SHA"

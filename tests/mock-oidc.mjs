@@ -36,7 +36,7 @@ export async function startOidc({ port = 0, clientId = 'gamepro-lobby-web', redi
       if (p.client_id !== clientId || p.redirect_uri !== redirectUri || p.code_challenge_method !== 'S256')
         return json(400, { error: 'invalid_request' });
       if (!p.as) {
-        const links = ['alice', 'bruno', 'carla'].map(
+        const links = ['alice', 'bruno', 'carla', 'dora'].map(
           (u) =>
             `<p><a href="${url.pathname}${url.search.replaceAll('&', '&amp;')}&amp;as=${u}">${u}</a></p>`,
         );

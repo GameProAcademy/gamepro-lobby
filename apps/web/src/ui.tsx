@@ -336,6 +336,38 @@ export function Form({
     </form>
   );
 }
+export function Toggle({
+  label,
+  on,
+  set,
+  name,
+  disabled,
+}: {
+  label: string;
+  on: boolean;
+  set?: (v: boolean) => void;
+  name?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 px-4 py-2">
+      {label}
+      <input
+        type="checkbox"
+        role="switch"
+        name={name}
+        disabled={disabled}
+        className="peer sr-only"
+        {...(set ? { checked: on, onChange: (e) => set(e.target.checked) } : { defaultChecked: on })}
+      />
+      <span
+        aria-hidden
+        className="relative h-6 w-11 shrink-0 rounded-full bg-raise transition-colors duration-500 peer-checked:bg-lime peer-focus-visible:outline-2 peer-focus-visible:outline-lime after:absolute after:top-1 after:left-1 after:size-4 after:rounded-full after:bg-dim after:transition-transform after:duration-500 after:ease-glide peer-checked:after:translate-x-5 peer-checked:after:bg-ink"
+      />
+    </label>
+  );
+}
+
 export const str = (f: FormData, k: string) => {
   const v = f.get(k);
   return typeof v === 'string' ? v.trim() : '';

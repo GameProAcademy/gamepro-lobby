@@ -238,6 +238,7 @@ export const IMAGES = {
 export const AI = { dailyNeurons: 8000, perUserDay: 20 } as const;
 export const AI_VERDICTS = ['likely_violation', 'unclear', 'likely_ok'] as const;
 
+export { noticeKey, NOTICES, noticeText, type NoticeKey } from './notices';
 export { mediaPage, parseMedia, type Media } from './media';
 
 // ───────────── Entradas validadas
@@ -345,6 +346,13 @@ export const input = {
   }),
   aiDraft: z.object({ kind: z.enum(['topic', 'event', 'lfg']), notes: text(10, 3000) }),
   aiAsk: z.object({ question: text(5, 300) }),
+  pushDevice: z.object({
+    endpoint: z.url().max(1000),
+    keys: z.object({
+      p256dh: z.string().regex(/^[\w-]{87}$/),
+      auth: z.string().regex(/^[\w-]{22}$/),
+    }),
+  }),
   report: z.object({
     targetType: z.enum(['user', 'topic', 'reply', 'message', 'community', 'lfg', 'event']),
     targetId: z.string().min(1).max(64),

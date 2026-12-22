@@ -32,6 +32,7 @@ const vars = {
   APP_ORIGIN: ORIGIN,
   OIDC_ISSUER: oidc.issuer,
   SUPER_ADMIN_SUBS: 'sub-carla',
+  VAPID_KEY: execFileSync('node', ['scripts/vapid.mjs'], { encoding: 'utf8' }),
 };
 const worker = spawn(
   'node_modules/.bin/wrangler',
@@ -49,7 +50,8 @@ let log = '';
 worker.stdout.on('data', (d) => (log += d));
 worker.stderr.on('data', (d) => (log += d));
 const browser = await chromium.launch(
-  process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : {},
+  // Chromium completo: a versão reduzida (headless shell) nega notificações sem perguntar.
+  process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : { channel: 'chromium' },
 );
 const problems = [];
 let step = 'início';
@@ -268,8 +270,9 @@ try {
     await guest.goto(`${ORIGIN}/communities`);
     // Só o CSS carregado escurece o fundo.
     await guest.waitForFunction(() => {
+      if (!document.querySelector('h1')) return false; // recarregando
       const bg = window.getComputedStyle(document.body).backgroundColor;
-      return !!document.querySelector('h1') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)';
+      return bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)';
     });
     assert.equal(failures, 2, 'falhou uma vez e recarregou uma vez');
   });
@@ -411,7 +414,7 @@ try {
     const fake = `
       window.YT = { Player: class {
         constructor(el, o) { this.o = o; this.t = 0; this.on = false; this.at = Date.now(); window.fake = this;
-          el.textContent = 'video ' + o.videoId; setTimeout(() => o.events.onReady(), 50); }
+          el.textContent = 'video ' + o.videoId; setTimeout(() => o.events.onReady(), 1500); }
         getCurrentTime() { return this.t + (this.on ? (Date.now() - this.at) / 1000 : 0); }
         getPlayerState() { return this.on ? 1 : 2; }
         set(on, t = this.getCurrentTime()) { this.t = t; this.at = Date.now(); this.on = on; setTimeout(() => this.o.events.onStateChange({ data: on ? 1 : 2 })); }
@@ -690,6 +693,80 @@ try {
     assert.equal(await alice.getByRole('button', { name: 'Resumir com IA' }).count(), 0);
     await carla.getByRole('button', { name: 'Ligar para todos' }).click();
     await carla.getByText('está ligada para quem').waitFor();
+  });
+  await it('avisos no aparelho: liga, chega com o Lobby fechado, abre no lugar certo e some ao sair da conta', async () => {
+    const dora = await person('dora', { width: 390, height: 844 });
+    const ctx = dora.context();
+    await ctx.grantPermissions(['notifications'], { origin: ORIGIN });
+    // O serviço de entrega é do Google e não roda aqui: a inscrição é de mentira, o resto (tela, banco, service worker) é real.
+    await dora.addInitScript(() => {
+      const b64 = (n) => btoa('a'.repeat(n)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+      const sub = {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/aparelho-da-dora',
+        toJSON: () => ({ endpoint: sub.endpoint, keys: { p256dh: b64(65), auth: b64(16) } }),
+        unsubscribe: async () => (localStorage.removeItem('e2e.sub'), true),
+      };
+      PushManager.prototype.subscribe = async () => (localStorage.setItem('e2e.sub', '1'), sub);
+      PushManager.prototype.getSubscription = async () => (localStorage.getItem('e2e.sub') ? sub : null);
+    });
+    const count = async () =>
+      (await sql.query(`select 1 from push_devices where endpoint like '%aparelho-da-dora'`)).rowCount;
+    await dora.goto(`${ORIGIN}/notifications`);
+    const toggle = dora.getByRole('switch', { name: 'Avisar com o Lobby fechado' });
+    await toggle.waitFor({ state: 'attached' });
+    assert.equal(await toggle.isChecked(), false);
+    await dora.getByText('Avisar com o Lobby fechado').click();
+    for (let i = 0; !(await count()); i++) {
+      assert.ok(i < 50, 'aparelho não foi gravado');
+      await dora.waitForTimeout(100);
+    }
+    await dora.reload();
+    await dora
+      .getByRole('switch', { name: 'Avisar com o Lobby fechado', checked: true })
+      .waitFor({ state: 'attached' });
+    await dora.screenshot({ path: `${SHOTS}/avisos-390.png` });
+    assert.ok((await overflow(dora)) <= 0, 'rolagem lateral nos avisos');
+    const worker = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
+    // Com a página fora da vista, o aviso aparece; um link de fora do Lobby nunca é aberto.
+    await dora.goto('about:blank');
+    const shown = await worker.evaluate(async () => {
+      const wait = [];
+      const event = new PushEvent('push', {
+        data: JSON.stringify({
+          title: 'Alice respondeu',
+          body: 'Tópico',
+          link: '/forum',
+          tag: 'reply:/forum',
+        }),
+      });
+      event.waitUntil = (p) => wait.push(p);
+      self.dispatchEvent(event);
+      await Promise.all(wait);
+      return (await self.registration.getNotifications()).map((n) => [n.title, n.body, n.data.link, n.icon]);
+    });
+    assert.deepEqual(shown, [['Alice respondeu', 'Tópico', '/forum', `${ORIGIN}/icon-192.png`]]);
+    const opened = await worker.evaluate(async () => {
+      const urls = [];
+      self.clients.openWindow = async (u) => void urls.push(u);
+      for (const link of ['/forum', 'https://golpe.example/', '//golpe.example', '/\\\\golpe.example']) {
+        const wait = [];
+        const event = new ExtendableEvent('notificationclick');
+        Object.assign(event, {
+          notification: { close() {}, data: { link } },
+          waitUntil: (p) => wait.push(p),
+        });
+        self.dispatchEvent(event);
+        await Promise.all(wait);
+      }
+      return urls;
+    });
+    assert.deepEqual(opened, [`${ORIGIN}/forum`, `${ORIGIN}/`, `${ORIGIN}/`, `${ORIGIN}/`]);
+    await dora.goto(ORIGIN);
+    await dora.getByRole('button', { name: 'Mais' }).click();
+    await dora.getByRole('button', { name: 'Sair', exact: true }).click();
+    await dora.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+    assert.equal(await count(), 0);
+    await ctx.close();
   });
   await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
