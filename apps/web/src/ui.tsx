@@ -302,7 +302,7 @@ export function GameSelect({
         ? { value: value ?? '', onChange: (e) => onChange(e.target.value) }
         : { defaultValue: value })}
     >
-      {any && <option value="">{t('allGames')}</option>}
+      {any && <option value="">{t(onChange ? 'allGames' : 'any')}</option>}
       {useGames().map((g) => (
         <option key={g.id} value={g.id}>
           {g.name}

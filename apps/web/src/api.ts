@@ -204,7 +204,22 @@ export class ApiFailure extends Error {
     super(code);
   }
 }
+let writing = 0;
+/** Toda escrita em andamento acende a barra do topo (styles.css, [data-saving]); chat usa WebSocket e não passa aqui. */
+function saving(step: 1 | -1) {
+  writing += step;
+  document.documentElement.toggleAttribute('data-saving', writing > 0);
+}
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  if (method === 'GET') return request<T>(path, method, data);
+  saving(1);
+  try {
+    return await request<T>(path, method, data);
+  } finally {
+    saving(-1);
+  }
+}
+async function request<T>(path: string, method: string, data?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(

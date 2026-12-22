@@ -679,7 +679,7 @@ export function Games() {
                 {num(g.communities)} {t('communities').toLowerCase()}
               </Link>
               <Link className="btn-soft" to="/lfg">
-                {num(g.lfg)} {t('team').toLowerCase()}
+                {t('lfg')} ({num(g.lfg)})
               </Link>
               <Link className="btn-soft" to="/friends">
                 {num(g.players)} {t('players')}
