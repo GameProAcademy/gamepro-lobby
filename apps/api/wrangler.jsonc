@@ -8,18 +8,18 @@
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": true
+    "run_worker_first": true,
   },
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
-      { "name": "HUBS", "class_name": "UserHub" }
-    ]
+      { "name": "HUBS", "class_name": "UserHub" },
+    ],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "UserHub"] }],
   "ratelimits": [
     { "name": "RL_WRITE", "namespace_id": "7101", "simple": { "limit": 40, "period": 60 } },
-    { "name": "RL_AUTH", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } }
+    { "name": "RL_AUTH", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } },
   ],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "vars": {
@@ -27,7 +27,7 @@
     "OIDC_ISSUER": "https://id.gamepro.gg",
     "OIDC_CLIENT_ID": "gamepro-lobby-web",
     "SUPER_ADMIN_SUBS": "",
-    "FOUNDER_UNTIL": "2027-03-31T23:59:59Z"
-  }
+    "FOUNDER_UNTIL": "2027-03-31T23:59:59Z",
+  },
   // Segredo: DATABASE_URL (wrangler secret put DATABASE_URL). Nunca neste arquivo.
 }

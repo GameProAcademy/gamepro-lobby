@@ -1,0 +1,419 @@
+import { levelForXp, REPORT_REASONS, tierForLevel, xpForLevel } from '@lobby/shared';
+import { Flag, LoaderCircle, X } from 'lucide-react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { Link } from 'react-router';
+import { api, ApiFailure, useGames, type Card } from './api';
+import { hasKey, useDates, useT, type Key } from './i18n';
+
+// ───────── Avisos curtos
+type Toast = { id: number; text: string; bad?: boolean };
+export const ToastContext = createContext<(text: string, bad?: boolean) => void>(() => {});
+export function Toasts({ children }: { children: ReactNode }) {
+  const [list, setList] = useState<Toast[]>([]);
+  const add = (text: string, bad?: boolean) => {
+    const id = Date.now() + Math.random();
+    setList((l) => [...l.slice(-2), { id, text, ...(bad ? { bad } : {}) }]);
+    setTimeout(() => setList((l) => l.filter((t) => t.id !== id)), 5000);
+  };
+  return (
+    <ToastContext value={add}>
+      {children}
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-4 bottom-24 z-50 grid justify-items-center gap-2 lg:bottom-8"
+      >
+        {list.map((t) => (
+          <p
+            key={t.id}
+            className={`panel rise px-4 py-3 shadow-xl shadow-black/50 ${t.bad ? 'border-danger/50 text-danger' : ''}`}
+          >
+            {t.text}
+          </p>
+        ))}
+      </div>
+    </ToastContext>
+  );
+}
+/** Executa uma ação e traduz o erro do servidor para a pessoa. */
+export function useAct() {
+  const toast = use(ToastContext);
+  const t = useT();
+  return async (fn: () => Promise<unknown>, done?: Key): Promise<boolean> => {
+    try {
+      await fn();
+      if (done) toast(t(done));
+      return true;
+    } catch (e) {
+      const key = `err_${e instanceof ApiFailure ? e.code : 'generic'}`;
+      toast(t(hasKey(key) ? key : 'err_generic'), true);
+      return false;
+    }
+  };
+}
+
+// ───────── Identidade: hexágono com a cor da faixa e o anel de progresso
+export function Avatar({
+  user,
+  size = 40,
+}: {
+  user: Pick<Card, 'name' | 'avatar' | 'level'>;
+  size?: number;
+}) {
+  const tier = tierForLevel(user.level);
+  return (
+    <span
+      className="hex relative grid shrink-0 place-items-center"
+      style={{ width: size, height: size * 1.08, background: tier.color }}
+      aria-hidden
+    >
+      <span
+        className="hex grid place-items-center overflow-hidden bg-raise font-display font-semibold"
+        style={{ width: size - 4, height: (size - 4) * 1.08, fontSize: size * 0.4, color: tier.color }}
+      >
+        {user.avatar ? (
+          <img src={user.avatar} alt="" className="size-full object-cover" loading="lazy" />
+        ) : (
+          user.name.slice(0, 1).toUpperCase()
+        )}
+      </span>
+    </span>
+  );
+}
+export function Person({ user, size = 32, sub }: { user: Card; size?: number; sub?: ReactNode }) {
+  return (
+    <Link to={`/u/${user.handle}`} className="group flex min-w-0 items-center gap-2.5">
+      <Avatar user={user} size={size} />
+      <span className="min-w-0">
+        <span className="block truncate font-medium group-hover:text-lime">{user.name}</span>
+        {sub !== undefined && <span className="block truncate text-sm text-dim">{sub}</span>}
+      </span>
+    </Link>
+  );
+}
+export function XpBar({ xp }: { xp: number }) {
+  const t = useT();
+  const { num } = useDates();
+  const level = levelForXp(xp);
+  const [from, to] = [xpForLevel(level), xpForLevel(level + 1)];
+  const tier = tierForLevel(level);
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+        <span style={{ color: tier.color }} className="font-medium">
+          {t(`t_${tier.id}`)}, {t('level').toLowerCase()} {level}
+        </span>
+        <span className="text-dim tabular-nums">
+          {num(xp)} / {num(to)} XP
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-valuemin={from}
+        aria-valuemax={to}
+        aria-valuenow={xp}
+        aria-label={`${num(to - xp)} ${t('xpToNext')}`}
+        className="h-2 overflow-hidden rounded-full bg-ink"
+      >
+        <div
+          className="h-full rounded-full transition-[width] duration-1000 ease-glide"
+          style={{
+            width: `${((xp - from) / (to - from)) * 100}%`,
+            background: `linear-gradient(90deg, var(--color-moss), ${tier.color})`,
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+export function useGame(id: string | null) {
+  return useGames().find((g) => g.id === id);
+}
+export function GameTag({ id }: { id: string | null }) {
+  const g = useGame(id);
+  return g ? (
+    <span className="text-sm font-medium" style={{ color: g.accent }}>
+      {g.name}
+    </span>
+  ) : null;
+}
+export function spine(accent: string | undefined) {
+  return { '--game': accent ?? 'var(--color-line)' } as React.CSSProperties;
+}
+
+// ───────── Estados
+export const Loading = ({ rows = 4 }: { rows?: number }) => (
+  <div className="grid gap-3" aria-busy="true">
+    {Array.from({ length: rows }, (_, i) => (
+      <div key={i} className="skeleton h-20" style={{ animationDelay: `${i * 0.15}s` }} />
+    ))}
+  </div>
+);
+export function Empty({ text, children }: { text: string; children?: ReactNode }) {
+  return (
+    <div className="grid justify-items-center gap-4 rounded-xl border border-dashed border-line px-6 py-12 text-center text-dim">
+      <p className="max-w-md">{text}</p>
+      {children}
+    </div>
+  );
+}
+/** Carregando, erro (com nova tentativa) e conteúdo, sempre iguais em todas as telas. */
+export function Load<T>({
+  q,
+  children,
+  rows,
+}: {
+  q: { data: T | undefined; error: unknown; refetch: () => unknown };
+  children: (d: T) => ReactNode;
+  rows?: number;
+}) {
+  const t = useT();
+  if (q.data) return children(q.data);
+  if (!q.error) return <Loading {...(rows ? { rows } : {})} />;
+  const gone = q.error instanceof ApiFailure && [403, 404].includes(q.error.status);
+  return (
+    <Empty text={t(gone ? 'notFound' : 'loadError')}>
+      {!gone && (
+        <button className="btn-soft" onClick={() => void q.refetch()}>
+          {t('retry')}
+        </button>
+      )}
+    </Empty>
+  );
+}
+export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
+  useEffect(() => {
+    document.title = `${title} · GamePro Lobby`;
+  }, [title]);
+  return (
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <h1 className="text-3xl">{title}</h1>
+      {children}
+    </header>
+  );
+}
+
+// ───────── Janela: <dialog> nativo prende o foco e fecha no Esc
+export function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const t = useT();
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={id}
+      onClose={onClose}
+      onClick={(e) => e.target === ref.current && ref.current?.close()}
+      className="m-auto max-h-[92dvh] w-[min(36rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-text shadow-2xl shadow-black backdrop:bg-black/70 backdrop:backdrop-blur-sm max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
+    >
+      <div className="rise p-5 sm:p-6">
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h2 id={id} className="text-xl">
+            {title}
+          </h2>
+          <button className="icon-btn -mr-2" aria-label={t('close')} onClick={() => ref.current?.close()}>
+            <X size={20} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="label">{label}</span>
+      {children}
+    </label>
+  );
+}
+export function Form({
+  onSubmit,
+  action,
+  children,
+}: {
+  onSubmit: (f: FormData) => Promise<unknown>;
+  action: string;
+  children: ReactNode;
+}) {
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    await onSubmit(new FormData(e.currentTarget));
+    setBusy(false);
+  };
+  return (
+    <form onSubmit={(e) => void submit(e)} className="grid gap-4">
+      {children}
+      <button className="btn-main justify-self-end" disabled={busy}>
+        {busy && <LoaderCircle size={18} className="animate-spin" />}
+        {action}
+      </button>
+    </form>
+  );
+}
+export const str = (f: FormData, k: string) => {
+  const v = f.get(k);
+  return typeof v === 'string' ? v.trim() : '';
+};
+export const orNull = (f: FormData, k: string) => str(f, k) || null;
+export function GameSelect({
+  value,
+  onChange,
+  name = 'game',
+  any = true,
+}: {
+  value?: string;
+  onChange?: (id: string) => void;
+  name?: string;
+  any?: boolean;
+}) {
+  const t = useT();
+  return (
+    <select
+      className="field"
+      name={name}
+      aria-label={t('game')}
+      {...(onChange
+        ? { value: value ?? '', onChange: (e) => onChange(e.target.value) }
+        : { defaultValue: value })}
+    >
+      {any && <option value="">{t('allGames')}</option>}
+      {useGames().map((g) => (
+        <option key={g.id} value={g.id}>
+          {g.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+export function Confirm({
+  title,
+  text,
+  action,
+  reason,
+  onClose,
+  onOk,
+}: {
+  title: string;
+  text: string;
+  action: string;
+  reason?: boolean;
+  onClose: () => void;
+  onOk: (reason: string) => Promise<unknown>;
+}) {
+  return (
+    <Modal title={title} onClose={onClose}>
+      <Form
+        action={action}
+        onSubmit={async (f) => {
+          await onOk(str(f, 'reason'));
+          onClose();
+        }}
+      >
+        {reason ? (
+          <Field label={text}>
+            <input name="reason" className="field" required minLength={3} maxLength={300} autoFocus />
+          </Field>
+        ) : (
+          <p className="text-dim">{text}</p>
+        )}
+      </Form>
+    </Modal>
+  );
+}
+export function Report({ type, id }: { type: string; id: string | number }) {
+  const [open, setOpen] = useState(false);
+  const t = useT();
+  const act = useAct();
+  return (
+    <>
+      <button className="icon-btn" aria-label={t('report')} title={t('report')} onClick={() => setOpen(true)}>
+        <Flag size={17} />
+      </button>
+      {open && (
+        <Modal title={t('report')} onClose={() => setOpen(false)}>
+          <Form
+            action={t('report')}
+            onSubmit={async (f) => {
+              if (
+                await act(
+                  () =>
+                    api('/api/reports', 'POST', {
+                      targetType: type,
+                      targetId: String(id),
+                      reason: str(f, 'reason'),
+                      details: str(f, 'details'),
+                    }),
+                  'reported',
+                )
+              )
+                setOpen(false);
+            }}
+          >
+            <Field label={t('reason')}>
+              <select name="reason" className="field">
+                {REPORT_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {t(`r_${r}`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('description')}>
+              <textarea name="details" className="field" rows={3} maxLength={1000} />
+            </Field>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}
+/** Texto do usuário: só parágrafos, links http(s) e @menções. Nada de HTML. */
+export function Prose({ text }: { text: string }) {
+  return (
+    <div className="max-w-[72ch] leading-relaxed break-words whitespace-pre-wrap">
+      {text.split(/(https?:\/\/[^\s<>"]+|(?<=^|\s)@[a-z0-9_]{3,24})/g).map((p, i) =>
+        p.startsWith('@') ? (
+          <Link key={i} to={`/u/${p.slice(1)}`} className="font-medium text-lime hover:underline">
+            {p}
+          </Link>
+        ) : /^https?:\/\//.test(p) ? (
+          <a
+            key={i}
+            href={p}
+            target="_blank"
+            rel="noopener noreferrer nofollow ugc"
+            className="text-lime underline decoration-lime/40 hover:decoration-lime"
+          >
+            {p}
+          </a>
+        ) : (
+          p
+        ),
+      )}
+    </div>
+  );
+}

@@ -19,7 +19,11 @@ export interface Access {
 }
 
 /** Única porta de autorização das comunidades. Privada + não membro = 404 (não revela que existe). */
-export async function communityAccess(db: Db, ref: { id: string } | { slug: string }, user: User | null): Promise<Access> {
+export async function communityAccess(
+  db: Db,
+  ref: { id: string } | { slug: string },
+  user: User | null,
+): Promise<Access> {
   const community = await db.one<Community>(
     `select id, slug, name, game_id, visibility, owner_id from communities
       where ${'id' in ref ? 'id' : 'slug'} = $1 and deleted_at is null`,
@@ -27,7 +31,12 @@ export async function communityAccess(db: Db, ref: { id: string } | { slug: stri
   );
   if (!community) throw notFound();
   const m = user
-    ? await db.one<{ status: 'active' | 'pending' | 'banned'; permissions: string[]; position: number; muted: boolean }>(
+    ? await db.one<{
+        status: 'active' | 'pending' | 'banned';
+        permissions: string[];
+        position: number;
+        muted: boolean;
+      }>(
         `select m.status, r.permissions, r.position, coalesce(m.timeout_until > now(), false) as muted
            from memberships m join community_roles r on r.id = m.role_id where m.community_id = $1 and m.user_id = $2`,
         [community.id, user.id],
@@ -66,16 +75,25 @@ export async function conversationAccess(db: Db, id: string, user: User) {
     community_id: string | null;
     name: string | null;
     slow_mode_seconds: number;
-  }>(`select id, kind, community_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`, [id]);
+  }>(
+    `select id, kind, community_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`,
+    [id],
+  );
   if (!conv) throw notFound();
   if (conv.community_id) {
     const access = await communityAccess(db, { id: conv.community_id }, user);
     if (access.status === 'banned') throw forbidden('banned');
-    if (access.status !== 'active' && !user.staff_role) throw access.community.visibility === 'public' ? forbidden('join_first') : notFound();
+    if (access.status !== 'active' && !user.staff_role)
+      throw access.community.visibility === 'public' ? forbidden('join_first') : notFound();
     return { conv, access };
   }
   // DMs e grupos: só participantes. Nem a equipe lê.
-  if (!(await db.one('select 1 as ok from conversation_members where conversation_id = $1 and user_id = $2', [id, user.id])))
+  if (
+    !(await db.one('select 1 as ok from conversation_members where conversation_id = $1 and user_id = $2', [
+      id,
+      user.id,
+    ]))
+  )
     throw notFound();
   return { conv, access: null };
 }
@@ -127,7 +145,10 @@ export const celebrateSoon = (c: Ctx, userId: string) => after(c, () => push(c, 
 
 /** @menções: no máximo 10 por texto, só para quem pode ver o conteúdo. */
 export async function mentioned(db: Db, text: string, communityId: string | null): Promise<string[]> {
-  const handles = [...new Set([...text.matchAll(/(?:^|\s)@([a-z0-9_]{3,24})\b/g)].map((m) => m[1]))].slice(0, 10);
+  const handles = [...new Set([...text.matchAll(/(?:^|\s)@([a-z0-9_]{3,24})\b/g)].map((m) => m[1]))].slice(
+    0,
+    10,
+  );
   if (!handles.length) return [];
   const rows = await db.q<{ id: string }>(
     `select u.id from users u where u.handle = any($1) and ($2::uuid is null or exists
@@ -144,14 +165,17 @@ export async function audit(
   target: string,
   opts: { communityId?: string | null; reason?: string | null; metadata?: object } = {},
 ): Promise<void> {
-  await db.q(`insert into audit_events (actor_id, community_id, action, target, reason, metadata) values ($1,$2,$3,$4,$5,$6)`, [
-    actor.id,
-    opts.communityId ?? null,
-    action,
-    target,
-    opts.reason ?? null,
-    JSON.stringify(opts.metadata ?? {}),
-  ]);
+  await db.q(
+    `insert into audit_events (actor_id, community_id, action, target, reason, metadata) values ($1,$2,$3,$4,$5,$6)`,
+    [
+      actor.id,
+      opts.communityId ?? null,
+      action,
+      target,
+      opts.reason ?? null,
+      JSON.stringify(opts.metadata ?? {}),
+    ],
+  );
 }
 export function mustStaff(user: User, min: 'moderator' | 'admin' | 'super_admin'): void {
   const rank = { moderator: 1, admin: 2, super_admin: 3 };

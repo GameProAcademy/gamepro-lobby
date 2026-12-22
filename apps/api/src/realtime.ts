@@ -24,19 +24,27 @@ abstract class Sockets extends DurableObject<Env> {
   override fetch(req: Request): Response {
     const id = req.headers.get('x-lobby-user');
     if (!id || req.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 400 });
-    const mine = this.ctx.getWebSockets(id);
+    const mine = this.live(id);
     if (mine.length >= MAX_PER_USER) mine[0]?.close(4008, 'too_many');
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [id]);
-    const who: Who = { id, name: decodeURIComponent(req.headers.get('x-lobby-name') ?? ''), exp: Date.now() + TTL };
+    const who: Who = {
+      id,
+      name: decodeURIComponent(req.headers.get('x-lobby-name') ?? ''),
+      exp: Date.now() + TTL,
+    };
     server.serializeAttachment(who);
     this.joined();
     return new Response(null, { status: 101, webSocket: client });
   }
   protected joined(): void {}
+  /** Conexões em fechamento continuam na lista do runtime; escrever nelas lança erro. */
+  protected live(userId?: string): WebSocket[] {
+    return this.ctx.getWebSockets(userId).filter((ws) => ws.readyState === WebSocket.OPEN);
+  }
   send(event: object): void {
     const data = JSON.stringify(event);
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.live()) {
       const who = ws.deserializeAttachment() as Who;
       if (who.exp < Date.now()) ws.close(4001, 'reauth');
       else ws.send(data);
@@ -44,7 +52,7 @@ abstract class Sockets extends DurableObject<Env> {
   }
   /** Perdeu o acesso (saiu, expulso, banido): derruba na hora. */
   kick(userId: string): void {
-    for (const ws of this.ctx.getWebSockets(userId)) ws.close(4003, 'forbidden');
+    for (const ws of this.live(userId)) ws.close(4003, 'forbidden');
   }
 }
 
@@ -54,12 +62,16 @@ export class Room extends Sockets {
   }
   private presence(except?: WebSocket): void {
     const users = new Map<string, string>();
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.live()) {
       if (ws === except) continue;
       const w = ws.deserializeAttachment() as Who;
       users.set(w.id, w.name);
     }
-    this.send({ t: 'presence', users: [...users].slice(0, 200).map(([id, name]) => ({ id, name })), total: users.size });
+    this.send({
+      t: 'presence',
+      users: [...users].slice(0, 200).map(([id, name]) => ({ id, name })),
+      total: users.size,
+    });
   }
   override webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
     // O único comando aceito do cliente é "digitando". Mensagens entram por HTTP, onde há validação e gravação.
@@ -69,7 +81,7 @@ export class Room extends Sockets {
     if (who.typingAt && Date.now() - who.typingAt < 2000) return;
     ws.serializeAttachment({ ...who, typingAt: Date.now() });
     const data = JSON.stringify({ t: 'typing', id: who.id, name: who.name });
-    for (const other of this.ctx.getWebSockets()) if (other !== ws) other.send(data);
+    for (const other of this.live()) if (other !== ws) other.send(data);
   }
   override webSocketClose(ws: WebSocket): void {
     this.presence(ws);
@@ -79,7 +91,7 @@ export class Room extends Sockets {
 /** Um por usuário: notificações, conquistas e status online. */
 export class UserHub extends Sockets {
   online(): boolean {
-    return this.ctx.getWebSockets().length > 0;
+    return this.live().length > 0;
   }
   override webSocketMessage(ws: WebSocket): void {
     ws.close(1008, 'policy');

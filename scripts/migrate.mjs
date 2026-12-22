@@ -10,8 +10,12 @@ const db = new pg.Client({ connectionString: url });
 await db.connect();
 try {
   await db.query('select pg_advisory_lock(710001)');
-  await db.query('create table if not exists schema_migrations (name text primary key, checksum text not null, applied_at timestamptz not null default now())');
-  const done = new Map((await db.query('select name, checksum from schema_migrations')).rows.map((r) => [r.name, r.checksum]));
+  await db.query(
+    'create table if not exists schema_migrations (name text primary key, checksum text not null, applied_at timestamptz not null default now())',
+  );
+  const done = new Map(
+    (await db.query('select name, checksum from schema_migrations')).rows.map((r) => [r.name, r.checksum]),
+  );
   for (const name of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
     const sql = await readFile(new URL(name, dir), 'utf8');
     const checksum = createHash('sha256').update(sql).digest('hex');

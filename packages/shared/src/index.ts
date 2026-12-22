@@ -95,28 +95,131 @@ export interface Achievement {
   goal: number;
 }
 export const ACHIEVEMENTS = [
-  { id: 'first_step', icon: 'footprints', category: 'identity', rarity: 'common', xp: 25, metric: 'profile', goal: 1 },
-  { id: 'social_player', icon: 'users', category: 'social', rarity: 'common', xp: 25, metric: 'communities', goal: 1 },
-  { id: 'first_topic', icon: 'message', category: 'forum', rarity: 'common', xp: 25, metric: 'topics', goal: 1 },
+  {
+    id: 'first_step',
+    icon: 'footprints',
+    category: 'identity',
+    rarity: 'common',
+    xp: 25,
+    metric: 'profile',
+    goal: 1,
+  },
+  {
+    id: 'social_player',
+    icon: 'users',
+    category: 'social',
+    rarity: 'common',
+    xp: 25,
+    metric: 'communities',
+    goal: 1,
+  },
+  {
+    id: 'first_topic',
+    icon: 'message',
+    category: 'forum',
+    rarity: 'common',
+    xp: 25,
+    metric: 'topics',
+    goal: 1,
+  },
   { id: 'talker', icon: 'messages', category: 'forum', rarity: 'rare', xp: 50, metric: 'replies', goal: 25 },
-  { id: 'community_builder', icon: 'castle', category: 'social', rarity: 'epic', xp: 150, metric: 'owned_members', goal: 25 },
-  { id: 'helpful_player', icon: 'hand', category: 'forum', rarity: 'rare', xp: 75, metric: 'solutions', goal: 3 },
-  { id: 'team_finder', icon: 'crosshair', category: 'play', rarity: 'rare', xp: 50, metric: 'lfg_completed', goal: 1 },
-  { id: 'event_hunter', icon: 'calendar', category: 'play', rarity: 'rare', xp: 50, metric: 'events', goal: 5 },
-  { id: 'game_explorer', icon: 'compass', category: 'social', rarity: 'rare', xp: 50, metric: 'games', goal: 3 },
-  { id: 'veteran', icon: 'shield', category: 'progress', rarity: 'legendary', xp: 250, metric: 'level', goal: 20 },
-  { id: 'founding_member', icon: 'crown', category: 'identity', rarity: 'mythic', xp: 100, metric: 'founder', goal: 1 },
+  {
+    id: 'community_builder',
+    icon: 'castle',
+    category: 'social',
+    rarity: 'epic',
+    xp: 150,
+    metric: 'owned_members',
+    goal: 25,
+  },
+  {
+    id: 'helpful_player',
+    icon: 'hand',
+    category: 'forum',
+    rarity: 'rare',
+    xp: 75,
+    metric: 'solutions',
+    goal: 3,
+  },
+  {
+    id: 'team_finder',
+    icon: 'crosshair',
+    category: 'play',
+    rarity: 'rare',
+    xp: 50,
+    metric: 'lfg_completed',
+    goal: 1,
+  },
+  {
+    id: 'event_hunter',
+    icon: 'calendar',
+    category: 'play',
+    rarity: 'rare',
+    xp: 50,
+    metric: 'events',
+    goal: 5,
+  },
+  {
+    id: 'game_explorer',
+    icon: 'compass',
+    category: 'social',
+    rarity: 'rare',
+    xp: 50,
+    metric: 'games',
+    goal: 3,
+  },
+  {
+    id: 'veteran',
+    icon: 'shield',
+    category: 'progress',
+    rarity: 'legendary',
+    xp: 250,
+    metric: 'level',
+    goal: 20,
+  },
+  {
+    id: 'founding_member',
+    icon: 'crown',
+    category: 'identity',
+    rarity: 'mythic',
+    xp: 100,
+    metric: 'founder',
+    goal: 1,
+  },
 ] as const satisfies readonly Achievement[];
 export type AchievementId = (typeof ACHIEVEMENTS)[number]['id'];
 
 export const REACTIONS = ['🔥', '👏', '😂', '❤️', '🎯', '👀'] as const;
 export const NOTIFICATION_CATEGORIES = [
-  'mention', 'reply', 'reaction', 'friend', 'invite', 'event', 'lfg', 'message', 'moderation',
+  'mention',
+  'reply',
+  'reaction',
+  'friend',
+  'invite',
+  'event',
+  'lfg',
+  'message',
+  'moderation',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 export const TOPIC_CATEGORIES = ['general', 'guides', 'questions', 'news', 'showcase'] as const;
-export const EVENT_KINDS = ['community', 'tournament', 'training', 'meetup', 'session', 'watch_party'] as const;
-export const REPORT_REASONS = ['spam', 'harassment', 'hate', 'cheating', 'sexual', 'illegal', 'other'] as const;
+export const EVENT_KINDS = [
+  'community',
+  'tournament',
+  'training',
+  'meetup',
+  'session',
+  'watch_party',
+] as const;
+export const REPORT_REASONS = [
+  'spam',
+  'harassment',
+  'hate',
+  'cheating',
+  'sexual',
+  'illegal',
+  'other',
+] as const;
 
 // ───────────── Entradas validadas
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
@@ -132,7 +235,13 @@ export const input = {
       dmPolicy: z.enum(['everyone', 'friends', 'nobody']),
       aiEnabled: z.boolean(),
       games: z
-        .array(z.object({ gameId: z.string().max(40), rank: z.string().max(40).nullish(), role: z.string().max(40).nullish() }))
+        .array(
+          z.object({
+            gameId: z.string().max(40),
+            rank: z.string().max(40).nullish(),
+            role: z.string().max(40).nullish(),
+          }),
+        )
         .max(20),
     })
     .partial(),
@@ -150,11 +259,24 @@ export const input = {
     title: text(5, 140),
     body: text(1, 20000),
     category: z.enum(TOPIC_CATEGORIES).default('general'),
-    tags: z.array(z.string().trim().toLowerCase().regex(/^[\p{L}\p{N}-]{2,24}$/u)).max(5).default([]),
+    tags: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[\p{L}\p{N}-]{2,24}$/u),
+      )
+      .max(5)
+      .default([]),
     poll: z.array(text(1, 80)).min(2).max(8).optional(),
   }),
   reply: z.object({ body: text(1, 10000), parentId: z.number().int().positive().nullish() }),
-  message: z.object({ clientId: z.uuid(), body: text(1, 4000), replyTo: z.number().int().positive().nullish() }),
+  message: z.object({
+    clientId: z.uuid(),
+    body: text(1, 4000),
+    replyTo: z.number().int().positive().nullish(),
+  }),
   react: z.object({ emoji: z.enum(REACTIONS) }),
   lfg: z.object({
     gameId: z.string().max(40),

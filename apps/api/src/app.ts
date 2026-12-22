@@ -19,7 +19,15 @@ export function createApp() {
     if (err instanceof ApiError) return c.json({ error: err.code }, err.status);
     const pg = (err as { code?: unknown }).code;
     // Nunca registra corpo, cookies ou parâmetros: só método, rota e o tipo do erro.
-    console.error(JSON.stringify({ level: 'error', method: c.req.method, path: new URL(c.req.url).pathname, name: err.name, pg: typeof pg === 'string' ? pg : undefined }));
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        method: c.req.method,
+        path: new URL(c.req.url).pathname,
+        name: err.name,
+        pg: typeof pg === 'string' ? pg : undefined,
+      }),
+    );
     // 23505/40001/40P01 = corrida entre requisições: o cliente pode repetir.
     if (pg === '23505' || pg === '40001' || pg === '40P01') return c.json({ error: 'retry' }, 409);
     return c.json({ error: 'internal' }, 500);
@@ -47,7 +55,8 @@ export function createApp() {
   app.use('*', async (c, next) => {
     if (!['GET', 'HEAD'].includes(c.req.method) && c.req.path !== '/auth/backchannel-logout') {
       if (c.req.header('origin') !== c.env.APP_ORIGIN) throw new ApiError(403, 'origin');
-      if (!c.req.header('content-type')?.startsWith('application/json')) throw new ApiError(415, 'json_required');
+      if (!c.req.header('content-type')?.startsWith('application/json'))
+        throw new ApiError(415, 'json_required');
     }
     if (Number(c.req.header('content-length') ?? 0) > MAX_BODY) throw new ApiError(413, 'too_large');
     await next();
@@ -57,7 +66,8 @@ export function createApp() {
     c.set('after', []);
     c.set('user', null);
     // Visitante sem sessão perguntando "quem sou eu" não acorda o banco.
-    if (c.req.method === 'GET' && c.req.path === '/api/me' && !hasSessionCookie(c)) return c.json({ user: null });
+    if (c.req.method === 'GET' && c.req.path === '/api/me' && !hasSessionCookie(c))
+      return c.json({ user: null });
     const { db, close } = await connect(c.env.DATABASE_URL);
     try {
       c.set('db', db);
@@ -69,11 +79,18 @@ export function createApp() {
     if (c.req.path.startsWith('/api/')) c.header('cache-control', 'no-store');
     const jobs = c.get('after');
     if (jobs.length && !c.error)
-      c.executionCtx.waitUntil(Promise.allSettled(jobs.map((job) => job())).then((r) => {
-        for (const x of r) if (x.status === 'rejected') console.error(JSON.stringify({ level: 'error', at: 'realtime', name: String((x.reason as Error).name) }));
-      }));
+      c.executionCtx.waitUntil(
+        Promise.allSettled(jobs.map((job) => job())).then((r) => {
+          for (const x of r)
+            if (x.status === 'rejected')
+              console.error(
+                JSON.stringify({ level: 'error', at: 'realtime', name: String((x.reason as Error).name) }),
+              );
+        }),
+      );
   };
-  for (const p of ['/api/*', '/ws/*', '/auth/callback', '/auth/logout', '/auth/backchannel-logout']) app.use(p, withDb);
+  for (const p of ['/api/*', '/ws/*', '/auth/callback', '/auth/logout', '/auth/backchannel-logout'])
+    app.use(p, withDb);
 
   app.get('/ready', withDb, async (c) => {
     await c.get('db').one('select 1 as ok');

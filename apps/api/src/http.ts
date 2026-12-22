@@ -15,7 +15,10 @@ export interface User {
   suspended_until: Date | null;
   ai_enabled: boolean;
 }
-export type App = { Bindings: Env; Variables: { db: Db; user: User | null; after: (() => Promise<unknown>)[] } };
+export type App = {
+  Bindings: Env;
+  Variables: { db: Db; user: User | null; after: (() => Promise<unknown>)[] };
+};
 export type Ctx = Context<App>;
 
 /** Erro com código estável; a interface traduz o código. */

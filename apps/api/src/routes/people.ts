@@ -28,7 +28,11 @@ export function peopleRoutes(app: Hono<App>) {
     const user = await writer(c);
     const p = await body(c, input.profile);
     await c.get('db').tx(async (db) => {
-      if (p.handle && p.handle !== user.handle && (await db.one('select 1 as ok from users where handle = $1', [p.handle])))
+      if (
+        p.handle &&
+        p.handle !== user.handle &&
+        (await db.one('select 1 as ok from users where handle = $1', [p.handle]))
+      )
         throw new ApiError(409, 'handle_taken');
       await db.q(
         `update users set display_name = coalesce($2, display_name), handle = coalesce($3, handle), bio = coalesce($4, bio),
@@ -63,7 +67,9 @@ export function peopleRoutes(app: Hono<App>) {
     const { confirm } = await body(c, z.object({ confirm: z.string() }));
     if (confirm !== user.handle) throw new ApiError(422, 'invalid_input');
     await c.get('db').tx(async (db) => {
-      if (await db.one('select 1 as ok from communities where owner_id = $1 and deleted_at is null', [user.id]))
+      if (
+        await db.one('select 1 as ok from communities where owner_id = $1 and deleted_at is null', [user.id])
+      )
         throw new ApiError(409, 'owns_community');
       const anon = `deleted_${crypto.randomUUID().replaceAll('-', '').slice(0, 14)}`;
       await db.q(
@@ -71,9 +77,24 @@ export function peopleRoutes(app: Hono<App>) {
           where m.community_id = c.id and m.user_id = $1 and m.status = 'active'`,
         [user.id],
       );
-      for (const t of ['sessions', 'user_games', 'memberships', 'conversation_members', 'favorites', 'reactions', 'poll_votes',
-        'notifications', 'notification_prefs', 'celebrations', 'achievement_unlocks', 'xp_transactions', 'user_progress',
-        'read_states', 'event_participants', 'lfg_applications'])
+      for (const t of [
+        'sessions',
+        'user_games',
+        'memberships',
+        'conversation_members',
+        'favorites',
+        'reactions',
+        'poll_votes',
+        'notifications',
+        'notification_prefs',
+        'celebrations',
+        'achievement_unlocks',
+        'xp_transactions',
+        'user_progress',
+        'read_states',
+        'event_participants',
+        'lfg_applications',
+      ])
         await db.q(`delete from ${t} where user_id = $1`, [user.id]);
       await db.q('delete from friendships where $1 in (user_a, user_b)', [user.id]);
       await db.q('delete from blocks where $1 in (blocker_id, blocked_id)', [user.id]);
@@ -96,11 +117,15 @@ export function peopleRoutes(app: Hono<App>) {
     const db = c.get('db');
     const list = (sql: string) => db.q(sql, [user.id]);
     return c.json({
-      profile: await list('select handle, display_name, bio, country, locale, gamepro_id, created_at from users where id = $1'),
+      profile: await list(
+        'select handle, display_name, bio, country, locale, gamepro_id, created_at from users where id = $1',
+      ),
       games: await list('select game_id, rank, role from user_games where user_id = $1'),
       topics: await list('select id, title, body, created_at from topics where author_id = $1'),
       replies: await list('select id, topic_id, body, created_at from replies where author_id = $1'),
-      messages: await list('select id, conversation_id, body, created_at from messages where author_id = $1 and deleted_at is null'),
+      messages: await list(
+        'select id, conversation_id, body, created_at from messages where author_id = $1 and deleted_at is null',
+      ),
       xp: await list('select action, amount, created_at from xp_transactions where user_id = $1'),
     });
   });
@@ -148,7 +173,10 @@ export function peopleRoutes(app: Hono<App>) {
     if (!u) throw notFound();
     const self = viewer?.id === u.id;
     if (viewer && !self && (await blockedBetween(db, viewer.id, u.id))) {
-      const mine = await db.one('select 1 as ok from blocks where blocker_id = $1 and blocked_id = $2', [viewer.id, u.id]);
+      const mine = await db.one('select 1 as ok from blocks where blocker_id = $1 and blocked_id = $2', [
+        viewer.id,
+        u.id,
+      ]);
       if (!mine) throw notFound();
       return c.json({ user: { id: u.id, handle: c.req.param('handle'), blocked: true } });
     }
@@ -169,9 +197,13 @@ export function peopleRoutes(app: Hono<App>) {
           : 'none';
     const { presence, ...pub } = u;
     if (u.is_private && relation !== 'self' && relation !== 'friend')
-      return c.json({ user: { ...pub, bio: '', country: null, gamepro_id: null, xp: null, relation, limited: true } });
+      return c.json({
+        user: { ...pub, bio: '', country: null, gamepro_id: null, xp: null, relation, limited: true },
+      });
     const online =
-      presence !== 'invisible' && (self || relation === 'friend') ? ((await c.env.HUBS?.getByName(u.id).online()) ?? false) : false;
+      presence !== 'invisible' && (self || relation === 'friend')
+        ? ((await c.env.HUBS?.getByName(u.id).online()) ?? false)
+        : false;
     return c.json({
       user: {
         ...pub,
@@ -179,8 +211,13 @@ export function peopleRoutes(app: Hono<App>) {
         status: online ? presence : 'offline',
         xpFloor: xpForLevel(u.level),
         xpNext: xpForLevel(u.level + 1),
-        games: await db.q('select game_id as "gameId", rank, role from user_games where user_id = $1', [u.id]),
-        achievements: await db.q('select achievement_id as id, unlocked_at from achievement_unlocks where user_id = $1 order by unlocked_at desc', [u.id]),
+        games: await db.q('select game_id as "gameId", rank, role from user_games where user_id = $1', [
+          u.id,
+        ]),
+        achievements: await db.q(
+          'select achievement_id as id, unlocked_at from achievement_unlocks where user_id = $1 order by unlocked_at desc',
+          [u.id],
+        ),
         communities: await db.q(
           `select c.slug, c.name from memberships m join communities c on c.id = m.community_id
             where m.user_id = $1 and m.status = 'active' and c.visibility = 'public' and c.deleted_at is null limit 20`,
@@ -198,12 +235,14 @@ export function peopleRoutes(app: Hono<App>) {
   // ───────────── Amigos e bloqueios
   app.get('/api/friends', async (c) => {
     const user = me(c);
-    const rows = await c.get('db').q<{ card: { id: string }; presence: string; status: string; incoming: boolean }>(
-      `select ${USER_CARD('u')} as card, u.presence, f.status, f.requested_by <> $1 as incoming
+    const rows = await c
+      .get('db')
+      .q<{ card: { id: string }; presence: string; status: string; incoming: boolean }>(
+        `select ${USER_CARD('u')} as card, u.presence, f.status, f.requested_by <> $1 as incoming
          from friendships f join users u on u.id = case when f.user_a = $1 then f.user_b else f.user_a end
         where $1 in (f.user_a, f.user_b) order by u.display_name limit 200`,
-      [user.id],
-    );
+        [user.id],
+      );
     const list = await Promise.all(
       rows.map(async ({ presence, ...f }, i) => {
         // Presença só entre amigos aceitos; limite evita leque grande de chamadas.
@@ -212,10 +251,12 @@ export function peopleRoutes(app: Hono<App>) {
         return { ...f, presence: online ? presence : 'offline' };
       }),
     );
-    const blocked = await c.get('db').q(
-      `select ${USER_CARD('u')} as card from blocks b join users u on u.id = b.blocked_id where b.blocker_id = $1`,
-      [user.id],
-    );
+    const blocked = await c
+      .get('db')
+      .q(
+        `select ${USER_CARD('u')} as card from blocks b join users u on u.id = b.blocked_id where b.blocker_id = $1`,
+        [user.id],
+      );
     return c.json({ friends: list, blocked });
   });
 
@@ -224,7 +265,8 @@ export function peopleRoutes(app: Hono<App>) {
     const other = uuid(c.req.param('id'));
     if (other === user.id) throw new ApiError(422, 'invalid_input');
     const status = await c.get('db').tx(async (db) => {
-      if (!(await db.one(`select 1 as ok from users where id = $1 and iss <> 'deleted'`, [other]))) throw notFound();
+      if (!(await db.one(`select 1 as ok from users where id = $1 and iss <> 'deleted'`, [other])))
+        throw notFound();
       if (await blockedBetween(db, user.id, other)) throw forbidden('blocked');
       // Pedir a quem já me pediu = aceitar.
       const row = await db.one<{ status: string; requested_by: string }>(
@@ -234,18 +276,28 @@ export function peopleRoutes(app: Hono<App>) {
         [user.id, other],
       );
       const accepted = row?.status === 'accepted';
-      await notify(c, db, other, 'friend', user.id, accepted ? `/u/${user.handle}` : '/friends', { accepted },
-        `friend:${user.id}:${accepted ? 'accepted' : 'request'}`);
+      await notify(
+        c,
+        db,
+        other,
+        'friend',
+        user.id,
+        accepted ? `/u/${user.handle}` : '/friends',
+        { accepted },
+        `friend:${user.id}:${accepted ? 'accepted' : 'request'}`,
+      );
       return row?.status;
     });
     return c.json({ status });
   });
   app.delete('/api/friends/:id', async (c) => {
     const user = await writer(c);
-    await c.get('db').q('delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid)', [
-      user.id,
-      uuid(c.req.param('id')),
-    ]);
+    await c
+      .get('db')
+      .q(
+        'delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid)',
+        [user.id, uuid(c.req.param('id'))],
+      );
     return c.json({ ok: true });
   });
   app.put('/api/blocks/:id', async (c) => {
@@ -253,14 +305,22 @@ export function peopleRoutes(app: Hono<App>) {
     const other = uuid(c.req.param('id'));
     if (other === user.id) throw new ApiError(422, 'invalid_input');
     await c.get('db').tx(async (db) => {
-      await db.q('insert into blocks (blocker_id, blocked_id) values ($1,$2) on conflict do nothing', [user.id, other]);
-      await db.q('delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid)', [user.id, other]);
+      await db.q('insert into blocks (blocker_id, blocked_id) values ($1,$2) on conflict do nothing', [
+        user.id,
+        other,
+      ]);
+      await db.q(
+        'delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid)',
+        [user.id, other],
+      );
     });
     return c.json({ ok: true });
   });
   app.delete('/api/blocks/:id', async (c) => {
     const user = await writer(c);
-    await c.get('db').q('delete from blocks where blocker_id = $1 and blocked_id = $2', [user.id, uuid(c.req.param('id'))]);
+    await c
+      .get('db')
+      .q('delete from blocks where blocker_id = $1 and blocked_id = $2', [user.id, uuid(c.req.param('id'))]);
     return c.json({ ok: true });
   });
 
@@ -268,28 +328,37 @@ export function peopleRoutes(app: Hono<App>) {
   app.get('/api/notifications', async (c) => {
     const user = me(c);
     const db = c.get('db');
-    const prefs = await db.q<{ category: string; enabled: boolean }>('select category, enabled from notification_prefs where user_id = $1', [user.id]);
+    const prefs = await db.q<{ category: string; enabled: boolean }>(
+      'select category, enabled from notification_prefs where user_id = $1',
+      [user.id],
+    );
     return c.json({
       items: await db.q(
         `select n.id, n.category, n.link, n.data, n.read_at, n.created_at, case when u.id is null then null else ${USER_CARD('u')} end as actor
            from notifications n left join users u on u.id = n.actor_id where n.user_id = $1 order by n.id desc limit 50`,
         [user.id],
       ),
-      prefs: Object.fromEntries(NOTIFICATION_CATEGORIES.map((k) => [k, prefs.find((p) => p.category === k)?.enabled ?? true])),
+      prefs: Object.fromEntries(
+        NOTIFICATION_CATEGORIES.map((k) => [k, prefs.find((p) => p.category === k)?.enabled ?? true]),
+      ),
     });
   });
   app.post('/api/notifications/read', async (c) => {
     const user = me(c);
-    await c.get('db').q('update notifications set read_at = now() where user_id = $1 and read_at is null', [user.id]);
+    await c
+      .get('db')
+      .q('update notifications set read_at = now() where user_id = $1 and read_at is null', [user.id]);
     return c.json({ ok: true });
   });
   app.put('/api/notifications/prefs', async (c) => {
     const user = await writer(c);
     const p = await body(c, z.object({ category: z.enum(NOTIFICATION_CATEGORIES), enabled: z.boolean() }));
-    await c.get('db').q(
-      'insert into notification_prefs values ($1,$2,$3) on conflict (user_id, category) do update set enabled = excluded.enabled',
-      [user.id, p.category, p.enabled],
-    );
+    await c
+      .get('db')
+      .q(
+        'insert into notification_prefs values ($1,$2,$3) on conflict (user_id, category) do update set enabled = excluded.enabled',
+        [user.id, p.category, p.enabled],
+      );
     return c.json({ ok: true });
   });
 
@@ -309,18 +378,31 @@ export function peopleRoutes(app: Hono<App>) {
         progress: Math.min(m[a.metric] ?? 0, a.goal),
         unlockedAt: unlocks.find((u) => u.id === a.id)?.unlocked_at ?? null,
       })),
-      history: await db.q('select id, action, amount, created_at from xp_transactions where user_id = $1 order by id desc limit 50', [user.id]),
+      history: await db.q(
+        'select id, action, amount, created_at from xp_transactions where user_id = $1 order by id desc limit 50',
+        [user.id],
+      ),
     });
   });
   app.get('/api/celebrations', async (c) => {
     const user = me(c);
     return c.json({
-      items: await c.get('db').q('select id, kind, payload from celebrations where user_id = $1 and seen_at is null order by id limit 20', [user.id]),
+      items: await c
+        .get('db')
+        .q(
+          'select id, kind, payload from celebrations where user_id = $1 and seen_at is null order by id limit 20',
+          [user.id],
+        ),
     });
   });
   app.post('/api/celebrations/:id/seen', async (c) => {
     const user = me(c);
-    await c.get('db').q('update celebrations set seen_at = now() where id = $1 and user_id = $2 and seen_at is null', [int(c.req.param('id')), user.id]);
+    await c
+      .get('db')
+      .q('update celebrations set seen_at = now() where id = $1 and user_id = $2 and seen_at is null', [
+        int(c.req.param('id')),
+        user.id,
+      ]);
     return c.json({ ok: true });
   });
 
@@ -341,5 +423,4 @@ export function peopleRoutes(app: Hono<App>) {
     );
     return c.json({ rows });
   });
-
 }

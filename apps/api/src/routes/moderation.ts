@@ -11,18 +11,25 @@ export function moderationRoutes(app: Hono<App>) {
     const db = c.get('db');
     let community: string | null = null;
     if (p.targetType === 'topic' || p.targetType === 'reply') {
-      const sql = p.targetType === 'topic' ? 'select community_id from topics where id = $1' : 'select t.community_id from replies r join topics t on t.id = r.topic_id where r.id = $1';
+      const sql =
+        p.targetType === 'topic'
+          ? 'select community_id from topics where id = $1'
+          : 'select t.community_id from replies r join topics t on t.id = r.topic_id where r.id = $1';
       community = (await db.one<{ community_id: string }>(sql, [int(p.targetId)]))?.community_id ?? null;
       if (!community) throw notFound();
     } else if (p.targetType === 'message') {
-      const m = await db.one<{ conversation_id: string }>('select conversation_id from messages where id = $1', [int(p.targetId)]);
+      const m = await db.one<{ conversation_id: string }>(
+        'select conversation_id from messages where id = $1',
+        [int(p.targetId)],
+      );
       if (!m) throw notFound();
       // Só quem participa da conversa pode denunciar a mensagem.
       community = (await conversationAccess(db, m.conversation_id, user)).conv.community_id;
     } else uuid(p.targetId);
     await db.q(
       `insert into reports (reporter_id, target_type, target_id, community_id, reason, details) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`,
-      [user.id, p.targetType, p.targetId, community, p.reason, p.details]);
+      [user.id, p.targetType, p.targetId, community, p.reason, p.details],
+    );
     return c.json({ ok: true }, 201);
   });
 
@@ -46,20 +53,44 @@ export function moderationRoutes(app: Hono<App>) {
              when 'message' then (select left(body, 400) from messages where id::text = r.target_id)
              when 'user' then (select handle from users where id::text = r.target_id) end as content
          from reports r join users u on u.id = r.reporter_id left join communities c on c.id = r.community_id
-         where r.status = 'open' and ($1::uuid is null or r.community_id = $1) order by r.id limit 100`, [community]),
+         where r.status = 'open' and ($1::uuid is null or r.community_id = $1) order by r.id limit 100`,
+        [community],
+      ),
     });
   });
   app.post('/api/reports/:id', async (c) => {
     const user = await writer(c);
-    const p = await body(c, z.object({ status: z.enum(['actioned', 'dismissed']), reason: z.string().trim().min(3).max(300) }));
+    const p = await body(
+      c,
+      z.object({ status: z.enum(['actioned', 'dismissed']), reason: z.string().trim().min(3).max(300) }),
+    );
     await c.get('db').tx(async (db) => {
-      const r = await db.one<{ id: number; community_id: string | null; reporter_id: string }>(`select id, community_id, reporter_id from reports where id = $1 and status = 'open' for update`, [int(c.req.param('id'))]);
+      const r = await db.one<{ id: number; community_id: string | null; reporter_id: string }>(
+        `select id, community_id, reporter_id from reports where id = $1 and status = 'open' for update`,
+        [int(c.req.param('id'))],
+      );
       if (!r) throw notFound();
       if (r.community_id) mustCan(await communityAccess(db, { id: r.community_id }, user), 'moderate');
       else mustStaff(user, 'moderator');
-      await db.q('update reports set status = $2, handled_by = $3, handled_at = now() where id = $1', [r.id, p.status, user.id]);
-      await audit(db, user, `report.${p.status}`, String(r.id), { communityId: r.community_id, reason: p.reason });
-      await notify(c, db, r.reporter_id, 'moderation', null, '/', { action: 'report_reviewed' }, `report:${r.id}`);
+      await db.q('update reports set status = $2, handled_by = $3, handled_at = now() where id = $1', [
+        r.id,
+        p.status,
+        user.id,
+      ]);
+      await audit(db, user, `report.${p.status}`, String(r.id), {
+        communityId: r.community_id,
+        reason: p.reason,
+      });
+      await notify(
+        c,
+        db,
+        r.reporter_id,
+        'moderation',
+        null,
+        '/',
+        { action: 'report_reviewed' },
+        `report:${r.id}`,
+      );
     });
     return c.json({ ok: true });
   });
@@ -76,26 +107,52 @@ export function moderationRoutes(app: Hono<App>) {
            (select count(*) from communities where deleted_at is null) as communities, (select count(*) from topics where deleted_at is null) as topics,
            (select count(*) from messages where created_at > now() - interval '1 day') as messages_24h, (select count(*) from lfg_sessions) as lfg,
            (select count(*) from events) as events, (select count(*) from reports where status = 'open') as open_reports,
-           pg_database_size(current_database()) as db_bytes`),
-      audit: await db.q('select e.id, e.action, e.target, e.reason, e.created_at, u.handle as actor from audit_events e left join users u on u.id = e.actor_id order by e.id desc limit 50'),
+           pg_database_size(current_database()) as db_bytes`,
+      ),
+      audit: await db.q(
+        'select e.id, e.action, e.target, e.reason, e.created_at, u.handle as actor from audit_events e left join users u on u.id = e.actor_id order by e.id desc limit 50',
+      ),
     });
   });
   app.post('/api/admin/users/:id', async (c) => {
     const user = await writer(c);
     mustStaff(user, 'moderator');
-    const p = await body(c, z.discriminatedUnion('action', [
-      z.object({ action: z.literal('suspend'), days: z.number().int().min(1).max(3650), reason: z.string().trim().min(3).max(300) }),
-      z.object({ action: z.literal('restore'), reason: z.string().trim().min(3).max(300) }),
-      z.object({ action: z.literal('role'), role: z.enum(['moderator', 'admin']).nullable(), reason: z.string().trim().min(3).max(300) }),
-    ]));
+    const p = await body(
+      c,
+      z.discriminatedUnion('action', [
+        z.object({
+          action: z.literal('suspend'),
+          days: z.number().int().min(1).max(3650),
+          reason: z.string().trim().min(3).max(300),
+        }),
+        z.object({ action: z.literal('restore'), reason: z.string().trim().min(3).max(300) }),
+        z.object({
+          action: z.literal('role'),
+          role: z.enum(['moderator', 'admin']).nullable(),
+          reason: z.string().trim().min(3).max(300),
+        }),
+      ]),
+    );
     const target = uuid(c.req.param('id'));
     await c.get('db').tx(async (db) => {
       if (p.action === 'role') mustStaff(user, 'super_admin');
       const rank = { moderator: 1, admin: 2, super_admin: 3 };
-      const t = await db.one<{ staff_role: keyof typeof rank | null }>('select staff_role from users where id = $1 for update', [target]);
-      if (!t || target === user.id || (t.staff_role && rank[t.staff_role] >= rank[user.staff_role ?? 'moderator'])) throw notFound();
+      const t = await db.one<{ staff_role: keyof typeof rank | null }>(
+        'select staff_role from users where id = $1 for update',
+        [target],
+      );
+      if (
+        !t ||
+        target === user.id ||
+        (t.staff_role && rank[t.staff_role] >= rank[user.staff_role ?? 'moderator'])
+      )
+        throw notFound();
       if (p.action === 'role') await db.q('update users set staff_role = $2 where id = $1', [target, p.role]);
-      else await db.q(`update users set suspended_until = case when $2::int is null then null else now() + $2 * interval '1 day' end where id = $1`, [target, p.action === 'suspend' ? p.days : null]);
+      else
+        await db.q(
+          `update users set suspended_until = case when $2::int is null then null else now() + $2 * interval '1 day' end where id = $1`,
+          [target, p.action === 'suspend' ? p.days : null],
+        );
       await audit(db, user, `user.${p.action}`, target, { reason: p.reason });
       await notify(c, db, target, 'moderation', null, '/', { action: p.action, reason: p.reason });
     });
@@ -105,14 +162,28 @@ export function moderationRoutes(app: Hono<App>) {
     const user = await writer(c);
     mustStaff(user, 'admin');
     const list = z.array(z.string().trim().min(1).max(40)).max(40);
-    const p = await body(c, z.object({ name: z.string().trim().min(2).max(60), genre: z.string().trim().min(2).max(40), accent: z.string().regex(/^#[0-9a-f]{6}$/), modes: list, ranks: list, roles: list, regions: list, maxParty: z.number().int().min(2).max(100), active: z.boolean() }));
+    const p = await body(
+      c,
+      z.object({
+        name: z.string().trim().min(2).max(60),
+        genre: z.string().trim().min(2).max(40),
+        accent: z.string().regex(/^#[0-9a-f]{6}$/),
+        modes: list,
+        ranks: list,
+        roles: list,
+        regions: list,
+        maxParty: z.number().int().min(2).max(100),
+        active: z.boolean(),
+      }),
+    );
     const id = c.req.param('id');
     if (!/^[a-z0-9-]{2,40}$/.test(id)) throw notFound();
     await c.get('db').tx(async (db) => {
       await db.q(
         `insert into games (id, name, genre, accent, modes, ranks, roles, regions, max_party, active) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          on conflict (id) do update set name = $2, genre = $3, accent = $4, modes = $5, ranks = $6, roles = $7, regions = $8, max_party = $9, active = $10`,
-        [id, p.name, p.genre, p.accent, p.modes, p.ranks, p.roles, p.regions, p.maxParty, p.active]);
+        [id, p.name, p.genre, p.accent, p.modes, p.ranks, p.roles, p.regions, p.maxParty, p.active],
+      );
       await audit(db, user, 'game.save', id);
     });
     return c.json({ ok: true });

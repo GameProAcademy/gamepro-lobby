@@ -1,0 +1,542 @@
+import { REACTIONS } from '@lobby/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Pencil, Pin, Reply as ReplyIcon, Search, Send, SmilePlus, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { api, openSocket, useApi, useMe, type Card, type ChatPage, type Message } from '../api';
+import { useDates, useT } from '../i18n';
+import { Avatar, Confirm, Empty, Load, PageHead, Prose, Report, useAct } from '../ui';
+
+interface Pending {
+  clientId: string;
+  body: string;
+  replyTo: number | null;
+  failed: boolean;
+}
+
+export function Chat() {
+  const { id = '' } = useParams();
+  return <Room key={id} id={id} />;
+}
+
+function Room({ id }: { id: string }) {
+  const t = useT();
+  const { clock } = useDates();
+  const me = useMe();
+  const act = useAct();
+  const qc = useQueryClient();
+  const base = `/api/conversations/${id}/messages`;
+  const first = useApi<ChatPage>(base);
+  const [list, setList] = useState<Message[]>([]);
+  const [older, setOlder] = useState<boolean | null>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [online, setOnline] = useState(false);
+  const [present, setPresent] = useState(0);
+  const [typing, setTyping] = useState<Record<string, { name: string; at: number }>>({});
+  const [text, setText] = useState('');
+  const [replying, setReplying] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [removing, setRemoving] = useState<Message | null>(null);
+  const [picker, setPicker] = useState<number | null>(null);
+  const [find, setFind] = useState<string | null>(null);
+  const found = useApi<ChatPage>(find && find.length > 1 ? `${base}?q=${encodeURIComponent(find)}` : null);
+  const box = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const sock = useRef<ReturnType<typeof openSocket>>(undefined);
+  const last = useRef(0);
+  const typedAt = useRef(0);
+
+  const merge = useCallback(
+    (incoming: Message[]) =>
+      setList((cur) => {
+        const map = new Map(cur.map((m) => [m.id, m]));
+        for (const m of incoming) map.set(m.id, m);
+        return [...map.values()].sort((a, b) => a.id - b.id);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (first.data) {
+      merge(first.data.messages);
+      setOlder((o) => o ?? first.data.more);
+    }
+  }, [first.data, merge]);
+  useEffect(() => {
+    last.current = list.at(-1)?.id ?? 0;
+  }, [list]);
+  const loaded = Boolean(first.data);
+  useEffect(() => {
+    if (!loaded) return;
+    // Ao (re)conectar, busca o que foi gravado durante a queda: nada se perde.
+    const catchUp = async () => {
+      for (let more = true; more;) {
+        const r = await api<ChatPage>(`${base}?after=${last.current || 1}`);
+        merge(r.messages);
+        last.current = r.messages.at(-1)?.id ?? last.current;
+        more = r.more;
+      }
+    };
+    const s = openSocket(`/ws/rooms/${id}`, {
+      state: (open) => {
+        setOnline(open);
+        if (open) void catchUp().catch(() => {});
+      },
+      event: (e) => {
+        if (e.t === 'message' || e.t === 'update') {
+          const m = e.message as Message;
+          merge([m]);
+          setPending((p) => p.filter((x) => x.clientId !== m.client_id));
+          setTyping((x) => ({ ...x, [m.author.id]: { name: '', at: 0 } }));
+        }
+        if (e.t === 'delete')
+          setList((l) => l.map((m) => (m.id === e.id ? { ...m, deleted: true, body: '' } : m)));
+        if (e.t === 'reaction')
+          void api<ChatPage>(`${base}?after=${Number(e.id) - 1}`)
+            .then((r) => merge(r.messages))
+            .catch(() => {});
+        if (e.t === 'presence') setPresent(e.total as number);
+        if (e.t === 'typing')
+          setTyping((x) => ({ ...x, [e.id as string]: { name: e.name as string, at: Date.now() } }));
+      },
+    });
+    sock.current = s;
+    return () => s.close();
+  }, [id, base, loaded, merge]);
+  useEffect(() => {
+    const i = setInterval(
+      () =>
+        setTyping((x) =>
+          Object.values(x).some((v) => v.at)
+            ? Object.fromEntries(Object.entries(x).filter(([, v]) => Date.now() - v.at < 4000))
+            : x,
+        ),
+      1500,
+    );
+    return () => clearInterval(i);
+  }, []);
+  useLayoutEffect(() => {
+    if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [list, pending]);
+  const newest = list.at(-1)?.id;
+  useEffect(() => {
+    if (!newest || document.hidden) return;
+    const timer = setTimeout(
+      () =>
+        void api(`/api/conversations/${id}/read`, 'PUT', { lastId: newest })
+          .then(() => qc.invalidateQueries({ queryKey: ['/api/conversations'], exact: true }))
+          .catch(() => {}),
+      1200,
+    );
+    return () => clearTimeout(timer);
+  }, [newest, id, qc]);
+
+  const deliver = async (p: Pending) => {
+    setPending((l) => [...l.filter((x) => x.clientId !== p.clientId), { ...p, failed: false }]);
+    // Só sai de "enviando" quando o servidor confirma que gravou. Reenvio usa o mesmo id: não duplica.
+    const ok = await act(async () => {
+      const r = await api<{ message: Message }>(base, 'POST', {
+        clientId: p.clientId,
+        body: p.body,
+        replyTo: p.replyTo,
+      });
+      merge([r.message]);
+    });
+    setPending((l) =>
+      ok
+        ? l.filter((x) => x.clientId !== p.clientId)
+        : l.map((x) => (x.clientId === p.clientId ? { ...x, failed: true } : x)),
+    );
+  };
+  const submit = async () => {
+    const value = text.trim();
+    if (!value) return;
+    if (editing) {
+      if (
+        await act(async () =>
+          merge([
+            (await api<{ message: Message }>(`/api/messages/${editing.id}`, 'PATCH', { body: value }))
+              .message,
+          ]),
+        )
+      ) {
+        setEditing(null);
+        setText('');
+      }
+      return;
+    }
+    stick.current = true;
+    setText('');
+    setReplying(null);
+    await deliver({
+      clientId: crypto.randomUUID(),
+      body: value,
+      replyTo: replying?.id ?? null,
+      failed: false,
+    });
+  };
+  const react = (m: Message, emoji: string) => {
+    setPicker(null);
+    void act(async () => {
+      await api(`/api/reactions/message/${m.id}`, 'PUT', { emoji });
+    });
+  };
+  const loadOlder = () =>
+    void act(async () => {
+      const el = box.current;
+      const from = el?.scrollHeight ?? 0;
+      stick.current = false;
+      const r = await api<ChatPage>(`${base}?before=${list[0]?.id ?? 0}`);
+      merge(r.messages);
+      setOlder(r.more);
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop += el.scrollHeight - from;
+      });
+    });
+  const who = Object.values(typing)
+    .filter((v) => v.at)
+    .map((v) => v.name);
+
+  return (
+    <Load q={first}>
+      {(d) => {
+        const c = d.conversation;
+        const title = c.name ?? c.others.map((o) => o.name).join(', ');
+        const shown = find !== null && found.data ? found.data.messages : list;
+        return (
+          <section
+            className="panel -mx-2 -mb-20 flex h-[calc(100dvh-10.5rem)] flex-col overflow-hidden lg:mx-0 lg:-mb-4 lg:h-[calc(100dvh-7rem)]"
+            aria-label={title}
+          >
+            <header className="flex min-h-15 items-center gap-2 border-b border-line px-2 sm:px-4">
+              <Link
+                to={c.community ? `/c/${c.community}` : '/messages'}
+                className="icon-btn"
+                aria-label={t(c.community ? 'community' : 'messages')}
+              >
+                <ArrowLeft size={20} />
+              </Link>
+              <div className="min-w-0 flex-1">
+                <h1 className="truncate text-lg">{title}</h1>
+                <p className="flex items-center gap-2 text-sm text-dim" role="status">
+                  <span className={`size-2 shrink-0 rounded-full ${online ? 'bg-lime' : 'bg-gold'}`} />
+                  {online ? (present > 1 ? `${present} ${t('hereNow')}` : t('connected')) : t('reconnecting')}
+                </p>
+              </div>
+              <button
+                className="icon-btn"
+                aria-label={t('search')}
+                aria-pressed={find !== null}
+                onClick={() => setFind(find === null ? '' : null)}
+              >
+                {find === null ? <Search size={19} /> : <X size={19} />}
+              </button>
+            </header>
+            {find !== null && (
+              <div className="border-b border-line p-3">
+                <input
+                  type="search"
+                  autoFocus
+                  className="field"
+                  aria-label={t('search')}
+                  placeholder={t('search')}
+                  value={find}
+                  onChange={(e) => setFind(e.target.value)}
+                />
+              </div>
+            )}
+            <div
+              ref={box}
+              className="flex-1 overflow-y-auto overscroll-contain px-2 py-4 sm:px-4"
+              role="log"
+              aria-label={title}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              }}
+            >
+              {older && find === null && (
+                <div className="mb-4 text-center">
+                  <button className="btn-soft" onClick={loadOlder}>
+                    {t('loadMore')}
+                  </button>
+                </div>
+              )}
+              {!shown.length && !pending.length && <Empty text={t('chatEmpty')} />}
+              <ol>
+                {shown.map((m, i) => {
+                  const prev = shown[i - 1];
+                  const grouped =
+                    prev?.author.id === m.author.id &&
+                    Date.parse(m.created_at) - Date.parse(prev.created_at) < 300_000 &&
+                    !m.parent;
+                  const mine = m.author.id === me?.id;
+                  return (
+                    <li
+                      key={m.id}
+                      className={`group relative flex gap-3 rounded-lg px-2 hover:bg-raise/40 focus-within:bg-raise/40 ${grouped ? 'py-0.5' : 'mt-3 py-1'}`}
+                    >
+                      <span className="w-10 shrink-0">
+                        {!grouped && <Avatar user={m.author} size={40} />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        {m.parent && (
+                          <p className="truncate text-sm text-dim">
+                            <ReplyIcon size={14} className="mr-1 inline" />
+                            {m.parent.name}: {m.parent.body}
+                          </p>
+                        )}
+                        {!grouped && (
+                          <p className="flex items-baseline gap-2">
+                            <Link to={`/u/${m.author.handle}`} className="font-medium hover:text-lime">
+                              {m.author.name}
+                            </Link>
+                            <time className="text-sm text-dim" dateTime={m.created_at}>
+                              {clock(m.created_at)}
+                            </time>
+                            {m.pinned && <Pin size={14} className="text-lime" aria-label={t('pin')} />}
+                          </p>
+                        )}
+                        {m.deleted ? (
+                          <p className="text-dim italic">{t('removed')}</p>
+                        ) : (
+                          <>
+                            <Prose text={m.body} />
+                            {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
+                          </>
+                        )}
+                        {m.reactions.length > 0 && !m.deleted && (
+                          <p className="mt-1 flex flex-wrap gap-1">
+                            {m.reactions.map((r) => (
+                              <button
+                                key={r.emoji}
+                                aria-pressed={r.users.includes(me?.id ?? '')}
+                                onClick={() => react(m, r.emoji)}
+                                className={`min-h-8 rounded-md border px-2 text-sm ${r.users.includes(me?.id ?? '') ? 'border-lime/60 bg-lime/10' : 'border-line'}`}
+                              >
+                                {r.emoji} {r.users.length}
+                              </button>
+                            ))}
+                          </p>
+                        )}
+                      </div>
+                      {!m.deleted && c.canSend && (
+                        <div className="absolute -top-4 right-2 hidden rounded-lg border border-line bg-panel group-focus-within:flex group-hover:flex">
+                          {picker === m.id ? (
+                            REACTIONS.map((e) => (
+                              <button key={e} className="size-10 hover:bg-raise" onClick={() => react(m, e)}>
+                                {e}
+                              </button>
+                            ))
+                          ) : (
+                            <>
+                              <button
+                                className="icon-btn size-10"
+                                aria-label="Emoji"
+                                onClick={() => setPicker(m.id)}
+                              >
+                                <SmilePlus size={17} />
+                              </button>
+                              <button
+                                className="icon-btn size-10"
+                                aria-label={t('reply')}
+                                onClick={() => {
+                                  setReplying(m);
+                                  document.getElementById('msg')?.focus();
+                                }}
+                              >
+                                <ReplyIcon size={17} />
+                              </button>
+                              {mine && (
+                                <button
+                                  className="icon-btn size-10"
+                                  aria-label={t('edit')}
+                                  onClick={() => {
+                                    setEditing(m);
+                                    setText(m.body);
+                                    document.getElementById('msg')?.focus();
+                                  }}
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                              )}
+                              {(c.canModerate || !c.community) && (
+                                <button
+                                  className="icon-btn size-10"
+                                  aria-label={t(m.pinned ? 'unpin' : 'pin')}
+                                  onClick={() =>
+                                    void act(() =>
+                                      api(`/api/messages/${m.id}`, 'PATCH', { pinned: !m.pinned }),
+                                    )
+                                  }
+                                >
+                                  <Pin size={16} />
+                                </button>
+                              )}
+                              {(mine || c.canModerate) && (
+                                <button
+                                  className="icon-btn size-10 hover:text-danger"
+                                  aria-label={t('remove')}
+                                  onClick={() => setRemoving(m)}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              )}
+                              {!mine && <Report type="message" id={m.id} />}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+                {find === null &&
+                  pending
+                    .filter((p) => !list.some((m) => m.client_id === p.clientId))
+                    .map((p) => (
+                      <li key={p.clientId} className="mt-2 flex gap-3 px-2 opacity-70">
+                        <span className="w-10 shrink-0">{me && <Avatar user={me} />}</span>
+                        <div>
+                          <Prose text={p.body} />
+                          {p.failed ? (
+                            <button className="text-sm text-danger underline" onClick={() => void deliver(p)}>
+                              {t('notSent')}
+                            </button>
+                          ) : (
+                            <span className="text-sm text-dim">{t('sending')}</span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+              </ol>
+            </div>
+            <p className="h-6 truncate px-4 text-sm text-dim" aria-live="polite">
+              {who.length > 0 && `${who.slice(0, 3).join(', ')} ${t('typing')}`}
+            </p>
+            {c.canSend && (
+              <form
+                className="border-t border-line p-2 sm:p-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submit();
+                }}
+              >
+                {(replying ?? editing) && (
+                  <p className="mb-2 flex items-center justify-between gap-2 px-1 text-sm text-dim">
+                    <span className="truncate">
+                      {editing ? t('edit') : `${t('replyTo')} ${replying?.author.name}: ${replying?.body}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn size-8"
+                      aria-label={t('cancel')}
+                      onClick={() => {
+                        setReplying(null);
+                        if (editing) setText('');
+                        setEditing(null);
+                      }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </p>
+                )}
+                <div className="flex items-end gap-2">
+                  <textarea
+                    id="msg"
+                    rows={1}
+                    className="field field-sizing-content max-h-40 resize-none"
+                    maxLength={4000}
+                    placeholder={t('writeMessage')}
+                    aria-label={t('writeMessage')}
+                    value={text}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      if (Date.now() - typedAt.current > 2500) {
+                        typedAt.current = Date.now();
+                        sock.current?.send('typing');
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        void submit();
+                      }
+                    }}
+                  />
+                  <button
+                    className="btn-main size-11 shrink-0 px-0"
+                    aria-label={t('send')}
+                    disabled={!text.trim()}
+                  >
+                    <Send size={19} />
+                  </button>
+                </div>
+              </form>
+            )}
+            {removing && (
+              <Confirm
+                title={t('remove')}
+                text={t('confirmRemove')}
+                action={t('remove')}
+                onClose={() => setRemoving(null)}
+                onOk={() => act(() => api(`/api/messages/${removing.id}`, 'DELETE'))}
+              />
+            )}
+          </section>
+        );
+      }}
+    </Load>
+  );
+}
+
+export function Inbox() {
+  const t = useT();
+  const { ago } = useDates();
+  const q = useApi<{
+    conversations: {
+      id: string;
+      name: string | null;
+      others: Card[];
+      preview: string | null;
+      unread: number;
+      last_message_at: string | null;
+    }[];
+  }>('/api/conversations');
+  return (
+    <div className="max-w-4xl">
+      <PageHead title={t('messages')} />
+      <Load q={q}>
+        {(d) =>
+          d.conversations.length ? (
+            <ul className="panel divide-y divide-line/70 overflow-hidden">
+              {d.conversations.map((c) => (
+                <li key={c.id}>
+                  <Link to={`/messages/${c.id}`} className="row-link flex items-center gap-3 p-4">
+                    {c.others[0] && <Avatar user={c.others[0]} size={44} />}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">
+                        {c.name ?? c.others.map((o) => o.name).join(', ')}
+                      </span>
+                      <span className="block truncate text-dim">{c.preview}</span>
+                    </span>
+                    <span className="grid justify-items-end gap-1 text-sm text-dim">
+                      {c.last_message_at && ago(c.last_message_at)}
+                      {c.unread > 0 && (
+                        <span className="rounded-full bg-lime px-2 font-semibold text-ink">{c.unread}</span>
+                      )}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty text={t('noMessages')}>
+              <Link className="btn-soft" to="/friends">
+                {t('findPlayers')}
+              </Link>
+            </Empty>
+          )
+        }
+      </Load>
+    </div>
+  );
+}

@@ -1,0 +1,319 @@
+// Ponta a ponta: Worker real (workerd) + Durable Objects + Postgres + login OIDC, com pessoas diferentes.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { chromium } from 'playwright';
+import { startOidc } from '../mock-oidc.mjs';
+
+const DB = process.env.E2E_DATABASE_URL;
+if (!DB || !/localhost|127\.0\.0\.1/.test(DB)) throw new Error('E2E_DATABASE_URL local é obrigatória');
+const ORIGIN = 'http://localhost:8787';
+const SHOTS = 'test-results';
+mkdirSync(SHOTS, { recursive: true });
+const sql = new pg.Client({ connectionString: DB });
+await sql.connect();
+await sql.query('drop schema public cascade; create schema public');
+execFileSync('node', ['scripts/migrate.mjs'], {
+  env: { ...process.env, DATABASE_URL: DB },
+  stdio: 'inherit',
+});
+const oidc = await startOidc({ port: 9911, redirectUri: `${ORIGIN}/auth/callback` });
+const vars = {
+  DATABASE_URL: DB,
+  APP_ORIGIN: ORIGIN,
+  OIDC_ISSUER: oidc.issuer,
+  SUPER_ADMIN_SUBS: 'sub-carla',
+};
+const worker = spawn(
+  'node_modules/.bin/wrangler',
+  [
+    'dev',
+    '--port',
+    '8787',
+    '--local',
+    '--show-interactive-dev-session=false',
+    ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`]),
+  ],
+  { cwd: 'apps/api', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } },
+);
+let log = '';
+worker.stdout.on('data', (d) => (log += d));
+worker.stderr.on('data', (d) => (log += d));
+const browser = await chromium.launch(
+  process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : {},
+);
+const problems = [];
+let step = 'início';
+const it = async (name, fn) => {
+  step = name;
+  await fn();
+  console.log(`ok  ${name}`);
+};
+
+async function person(name, viewport, reducedMotion = 'no-preference') {
+  const ctx = await browser.newContext({
+    viewport,
+    locale: 'pt-BR',
+    reducedMotion,
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(12_000);
+  page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
+  page.on(
+    'console',
+    (m) =>
+      m.type() === 'error' &&
+      !/401|403|404|409|429|WebSocket/.test(m.text()) &&
+      problems.push(`${name}: ${m.text()}`),
+  );
+  if (name !== 'visitante') {
+    await page.goto(ORIGIN);
+    await page.getByRole('button', { name: 'Entrar com GamePro ID' }).first().click();
+    await page.getByRole('link', { name }).click();
+    await page.waitForURL(`${ORIGIN}/`);
+  }
+  return page;
+}
+const field = (page, label) => page.getByLabel(label, { exact: true });
+const overflow = (page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+try {
+  for (let i = 0; ; i++) {
+    if (
+      await fetch(`${ORIGIN}/ready`).then(
+        (r) => r.ok,
+        () => false,
+      )
+    )
+      break;
+    if (i > 60) throw new Error('Worker não subiu');
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  const alice = await person('alice', { width: 1440, height: 900 });
+  const bruno = await person('bruno', { width: 390, height: 844 });
+  const slug = 'arena-tatica';
+  let topic = '';
+
+  await it('perfil completo mostra o popup de conquista uma única vez', async () => {
+    await alice.goto(`${ORIGIN}/settings`);
+    await alice.locator('textarea[name=bio]').fill('Suporte de coração, sempre com a smoke na mão.');
+    await alice.getByLabel('Counter-Strike 2').check();
+    await alice.getByRole('button', { name: 'Salvar alterações' }).click();
+    const pop = alice.getByTestId('celebration');
+    await pop.first().waitFor();
+    await alice.waitForTimeout(900);
+    await alice.screenshot({ path: `${SHOTS}/popup-1440.png` });
+    const seen = await pop.innerText();
+    await alice.reload();
+    await pop.first().waitFor();
+    assert.notEqual(await pop.innerText(), seen, 'recarregar repetiu o mesmo popup');
+    for (let i = 0; i < 10 && (await pop.count()); i++) {
+      await pop.getByRole('button', { name: 'Fechar' }).click();
+      await alice.waitForTimeout(800);
+    }
+    await alice.waitForTimeout(800);
+    await alice.reload();
+    await alice.getByRole('heading', { name: 'Configurações' }).waitFor();
+    await alice.waitForTimeout(800);
+    assert.equal(await pop.count(), 0, 'popup repetido');
+  });
+  await it('cria comunidade e tópico; outra pessoa entra e responde pelo celular', async () => {
+    await alice.goto(`${ORIGIN}/communities`);
+    await alice.getByRole('button', { name: 'Criar comunidade' }).click();
+    const dlg = alice.getByRole('dialog');
+    await field(dlg, 'Nome').fill('Arena Tática');
+    await field(dlg, 'Descrição').fill('Treinos, estratégias e partidas toda noite.');
+    await dlg.locator('select[name=game]').selectOption('cs2');
+    await dlg.getByRole('button', { name: 'Criar comunidade' }).click();
+    await alice.waitForURL(`**/c/${slug}`);
+    await alice.getByRole('button', { name: 'Criar tópico' }).click();
+    await field(dlg, 'Título').fill('Qual a melhor rotina para treinar utilitárias?');
+    await field(dlg, 'Texto').fill(
+      'Tenho uma hora por dia. Prefiro mapas do Premier e quero parar de errar as smokes básicas.',
+    );
+    await dlg.getByRole('button', { name: 'Publicar' }).click();
+    await alice.waitForURL('**/t/*');
+    topic = new URL(alice.url()).pathname;
+    await bruno.goto(`${ORIGIN}/c/${slug}`);
+    await bruno.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await bruno.getByRole('button', { name: 'Criar tópico' }).waitFor();
+    await bruno.goto(ORIGIN + topic);
+    await field(bruno, 'Escreva sua resposta').fill(
+      'Dez minutos por mapa, sempre as mesmas cinco smokes até sair no automático.',
+    );
+    await bruno.getByRole('button', { name: 'Responder' }).last().click();
+    await bruno.getByText('Dez minutos por mapa').first().waitFor();
+  });
+  await it('aviso chega ao vivo e a solução é marcada', async () => {
+    await alice.getByRole('link', { name: /Notificações: \d/ }).waitFor(); // sem recarregar: veio pelo WebSocket
+    await alice.reload();
+    await alice.getByRole('button', { name: 'Marcar como solução' }).click();
+    await alice.locator('li').getByText('Solução').waitFor();
+    await alice.screenshot({ path: `${SHOTS}/topico-1440.png`, fullPage: true });
+  });
+  await it('chat ao vivo nos dois sentidos, com presença, e recuperação após queda', async () => {
+    for (const p of [alice, bruno]) {
+      await p.goto(`${ORIGIN}/c/${slug}`);
+      await p.getByRole('link', { name: 'general' }).click();
+      await p.getByText('2 aqui agora').or(p.getByText('Conectado')).first().waitFor();
+    }
+    await alice.getByText('2 aqui agora').waitFor();
+    const write = async (p, text) => {
+      await field(p, 'Escreva uma mensagem').fill(text);
+      await p.getByRole('button', { name: 'Enviar' }).click();
+    };
+    await write(alice, 'Bora treinar hoje às 21h?');
+    await bruno.getByText('Bora treinar hoje às 21h?').waitFor();
+    await write(bruno, 'Fechado, levo mais um!');
+    await alice.getByText('Fechado, levo mais um!').waitFor();
+    await bruno.screenshot({ path: `${SHOTS}/chat-390.png` });
+    // Queda real: o canal cai e a mensagem é gravada com o Bruno fora do ar.
+    await bruno.context().setOffline(true);
+    await sql.query(
+      `insert into messages (conversation_id, author_id, client_id, body) select c.id, u.id, gen_random_uuid(), 'Mensagem durante a queda' from conversations c, users u where c.name = 'general' and u.handle = 'alice'`,
+    );
+    await bruno.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await bruno.reload({ timeout: 3000 }).catch(() => {});
+    await bruno.context().setOffline(false);
+    await bruno.reload();
+    await bruno.getByText('Mensagem durante a queda').waitFor();
+    assert.equal(await bruno.getByText('Bora treinar hoje às 21h?').count(), 1, 'mensagem duplicada');
+  });
+  await it('banido perde o acesso ao chat aberto na hora e não reconecta', async () => {
+    const boss = await sql.query('select id from users where handle = $1', ['bruno']);
+    const status = await alice.evaluate(
+      async ([s, id]) =>
+        (
+          await fetch(`/api/communities/${s}/members/${id}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'ban', reason: 'teste de banimento' }),
+          })
+        ).status,
+      [slug, boss.rows[0].id],
+    );
+    assert.equal(status, 200);
+    await bruno.getByText('Reconectando…').waitFor();
+    await alice.getByText('Fechado, levo mais um!').waitFor();
+    await alice.evaluate(
+      async ([s, id]) =>
+        fetch(`/api/communities/${s}/members/${id}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'unban', reason: 'fim do teste' }),
+        }),
+      [slug, boss.rows[0].id],
+    );
+  });
+  await it('time: abre vaga, candidato é aceito', async () => {
+    await alice.goto(`${ORIGIN}/lfg`);
+    await alice.getByRole('button', { name: 'Abrir vaga' }).click();
+    const dlg = alice.getByRole('dialog');
+    await field(dlg, 'Título').fill('Premier 18k, falta um suporte');
+    await dlg.getByRole('button', { name: 'Abrir vaga' }).click();
+    await alice.waitForURL('**/lfg/*-*');
+    await bruno.goto(alice.url());
+    await bruno.getByRole('button', { name: 'Quero jogar' }).click();
+    await bruno.getByText('Candidatura enviada').first().waitFor();
+    await alice.reload();
+    await alice.getByRole('button', { name: 'Aceitar' }).click();
+    await alice.getByText('Completa').waitFor();
+  });
+  await it('evento criado aparece para outra pessoa', async () => {
+    await alice.goto(`${ORIGIN}/events`);
+    await alice.getByRole('button', { name: 'Criar evento' }).click();
+    const dlg = alice.getByRole('dialog');
+    await field(dlg, 'Título').fill('Treino aberto de execuções');
+    await dlg.getByRole('button', { name: 'Criar evento' }).click();
+    await alice.waitForURL('**/events/*-*');
+    await bruno.goto(alice.url());
+    await bruno.getByRole('button', { name: 'Participar' }).click();
+    await bruno.getByRole('button', { name: 'Cancelar presença' }).waitFor();
+  });
+  await it('tópico público sai no HTML para buscadores, com escape e cabeçalhos de segurança', async () => {
+    await sql.query(`update topics set title = title || ' <script>x</script>' where id = $1`, [
+      topic.split('/').pop(),
+    ]);
+    const res = await fetch(ORIGIN + topic);
+    const html = await res.text();
+    assert.match(html, /<title>Qual a melhor rotina/);
+    assert.ok(!html.includes('<script>x</script>'), 'XSS no HTML do servidor');
+    assert.match(res.headers.get('content-security-policy') ?? '', /script-src 'self'/);
+    await sql.query(`update topics set title = replace(title, ' <script>x</script>', '') where id = $1`, [
+      topic.split('/').pop(),
+    ]);
+  });
+  await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
+    const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
+    const routes = [
+      '/',
+      '/forum',
+      '/communities',
+      `/c/${slug}`,
+      topic,
+      '/lfg',
+      '/events',
+      '/games',
+      '/achievements',
+      '/friends',
+      '/ranking',
+      '/settings',
+      '/notifications',
+      '/messages',
+      '/u/alice',
+    ];
+    for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+      await alice.setViewportSize({ width, height: 900 });
+      for (const r of routes) {
+        await alice.goto(ORIGIN + r);
+        await alice.locator('main h1').first().waitFor({ state: 'attached' });
+        assert.ok((await overflow(alice)) <= 0, `rolagem lateral em ${r} a ${width}px`);
+      }
+      await guest.setViewportSize({ width, height: 900 });
+      for (const l of ['pt-BR', 'pt-PT', 'en', 'es', 'fr']) {
+        await guest.goto(ORIGIN);
+        await guest.locator('header select').selectOption(l);
+        await guest.waitForTimeout(80);
+        assert.ok((await overflow(guest)) <= 0, `rolagem lateral em ${l} a ${width}px`);
+      }
+      if ([390, 1920].includes(width)) {
+        await guest.locator('header select').selectOption('pt-BR');
+        await guest.locator('ul li').first().waitFor();
+        await guest.screenshot({ path: `${SHOTS}/visitante-${width}.png` });
+        await alice.goto(ORIGIN);
+        await alice.locator('main ul li').first().waitFor();
+        await alice.waitForTimeout(700);
+        await alice.screenshot({ path: `${SHOTS}/inicio-${width}.png` });
+        await alice.goto(`${ORIGIN}/achievements`);
+        await alice.locator('main ul li').first().waitFor();
+        await alice.screenshot({ path: `${SHOTS}/conquistas-${width}.png` });
+      }
+    }
+  });
+  await it('sair encerra a sessão', async () => {
+    await alice.setViewportSize({ width: 1440, height: 1200 });
+    await alice.goto(ORIGIN);
+    await alice.getByRole('button', { name: 'Sair', exact: true }).click();
+    await alice.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+  });
+  assert.deepEqual(problems, [], 'erros no navegador');
+  console.log('E2E aprovado');
+} catch (err) {
+  console.error(`FALHOU em: ${step}\n`, err.message ?? err);
+  console.error('Navegador:', problems.slice(0, 10));
+  for (const [i, p] of browser
+    .contexts()
+    .flatMap((c) => c.pages())
+    .entries())
+    await p.screenshot({ path: `${SHOTS}/falha-${i}.png` }).catch(() => {});
+  console.error(log.slice(-2500));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  worker.kill('SIGTERM');
+  await oidc.close();
+  await sql.end();
+}

@@ -1,9 +1,31 @@
 import { input } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { areFriends, blockedBetween, broadcast, celebrateSoon, conversationAccess, mentioned, mustCan, notify, push } from '../access';
+import {
+  areFriends,
+  blockedBetween,
+  broadcast,
+  celebrateSoon,
+  conversationAccess,
+  mentioned,
+  mustCan,
+  notify,
+  push,
+} from '../access';
 import type { Db } from '../db';
-import { after, ApiError, body, forbidden, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
+import {
+  after,
+  ApiError,
+  body,
+  forbidden,
+  int,
+  me,
+  notFound,
+  USER_CARD,
+  uuid,
+  writer,
+  type App,
+} from '../http';
 import { award } from '../xp';
 
 const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.deleted_at is null then m.body else '' end as body, m.deleted_at is not null as deleted,
@@ -15,10 +37,14 @@ const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.delete
   from messages m join users u on u.id = m.author_id`;
 
 async function canDm(db: Db, from: string, to: string) {
-  const u = await db.one<{ dm_policy: string }>(`select dm_policy from users where id = $1 and iss <> 'deleted'`, [to]);
+  const u = await db.one<{ dm_policy: string }>(
+    `select dm_policy from users where id = $1 and iss <> 'deleted'`,
+    [to],
+  );
   if (!u) throw notFound();
   if (await blockedBetween(db, from, to)) throw forbidden('blocked');
-  if (u.dm_policy === 'nobody' || (u.dm_policy === 'friends' && !(await areFriends(db, from, to)))) throw forbidden('dm_closed');
+  if (u.dm_policy === 'nobody' || (u.dm_policy === 'friends' && !(await areFriends(db, from, to))))
+    throw forbidden('dm_closed');
 }
 
 export function chatRoutes(app: Hono<App>) {
@@ -33,13 +59,21 @@ export function chatRoutes(app: Hono<App>) {
            (select count(*) from messages x where x.conversation_id = c.id and x.author_id <> $1 and x.deleted_at is null and x.id > coalesce(rs.last_read_id, 0)) as unread
          from conversation_members cm join conversations c on c.id = cm.conversation_id
          left join read_states rs on rs.conversation_id = c.id and rs.user_id = $1
-         where cm.user_id = $1 and c.deleted_at is null order by c.last_message_at desc nulls last limit 100`, [user.id]),
+         where cm.user_id = $1 and c.deleted_at is null order by c.last_message_at desc nulls last limit 100`,
+        [user.id],
+      ),
     });
   });
 
   app.post('/api/conversations', async (c) => {
     const user = await writer(c);
-    const p = await body(c, z.object({ userIds: z.array(z.uuid()).min(1).max(9), name: z.string().trim().min(1).max(60).optional() }));
+    const p = await body(
+      c,
+      z.object({
+        userIds: z.array(z.uuid()).min(1).max(9),
+        name: z.string().trim().min(1).max(60).optional(),
+      }),
+    );
     const others = [...new Set(p.userIds)].filter((id) => id !== user.id);
     if (!others.length) throw new ApiError(422, 'invalid_input');
     const id = await c.get('db').tx(async (db) => {
@@ -47,9 +81,13 @@ export function chatRoutes(app: Hono<App>) {
       const dm = others.length === 1 && !p.name;
       const key = dm ? [user.id, others[0]].sort().join(':') : null;
       const made = await db.one<{ id: string }>(
-        'insert into conversations (kind, name, dm_key) values ($1,$2,$3) on conflict (dm_key) do nothing returning id', [dm ? 'dm' : 'group', p.name ?? null, key]);
-      if (!made) return (await db.one<{ id: string }>('select id from conversations where dm_key = $1', [key]))?.id;
-      for (const u of [user.id, ...others]) await db.q('insert into conversation_members values ($1,$2)', [made.id, u]);
+        'insert into conversations (kind, name, dm_key) values ($1,$2,$3) on conflict (dm_key) do nothing returning id',
+        [dm ? 'dm' : 'group', p.name ?? null, key],
+      );
+      if (!made)
+        return (await db.one<{ id: string }>('select id from conversations where dm_key = $1', [key]))?.id;
+      for (const u of [user.id, ...others])
+        await db.q('insert into conversation_members values ($1,$2)', [made.id, u]);
       return made.id;
     });
     return c.json({ id }, 201);
@@ -61,21 +99,40 @@ export function chatRoutes(app: Hono<App>) {
     const { conv, access } = await conversationAccess(db, uuid(c.req.param('id')), user);
     const before = Number(c.req.query('before')) || null;
     const since = Number(c.req.query('after')) || null;
-    const q = (c.req.query('q') ?? '').trim().slice(0, 60).replace(/[\\%_]/g, '\\$&');
+    const q = (c.req.query('q') ?? '')
+      .trim()
+      .slice(0, 60)
+      .replace(/[\\%_]/g, '\\$&');
     // `after` recupera o que chegou durante uma queda de conexão; `before` pagina o histórico.
     const rows = await db.q<{ id: number }>(
       `${MESSAGE} where m.conversation_id = $1 and ($2::bigint is null or m.id < $2) and ($3::bigint is null or m.id > $3)
          and ($5 = '' or (m.deleted_at is null and m.body ilike '%' || $5 || '%')) and (not $6 or m.pinned)
          and not exists (select 1 from blocks b where b.blocker_id = $4 and b.blocked_id = m.author_id)
        order by m.id ${since ? 'asc' : 'desc'} limit 51`,
-      [conv.id, before, since, user.id, q, c.req.query('pinned') === '1']);
+      [conv.id, before, since, user.id, q, c.req.query('pinned') === '1'],
+    );
     const page = rows.slice(0, 50);
     if (!since) page.reverse();
     return c.json({
-      conversation: { id: conv.id, kind: conv.kind, name: conv.name, slowMode: conv.slow_mode_seconds, community: access?.community.slug ?? null,
-        canSend: access ? access.can('reply') && !access.muted : true, canModerate: access?.can('moderate') ?? false,
-        others: conv.community_id ? [] : (await db.q<{ card: object }>(`select ${USER_CARD('u')} as card from conversation_members m join users u on u.id = m.user_id where m.conversation_id = $1 and u.id <> $2`, [conv.id, user.id])).map((r) => r.card) },
-      messages: page, more: rows.length > 50,
+      conversation: {
+        id: conv.id,
+        kind: conv.kind,
+        name: conv.name,
+        slowMode: conv.slow_mode_seconds,
+        community: access?.community.slug ?? null,
+        canSend: access ? access.can('reply') && !access.muted : true,
+        canModerate: access?.can('moderate') ?? false,
+        others: conv.community_id
+          ? []
+          : (
+              await db.q<{ card: object }>(
+                `select ${USER_CARD('u')} as card from conversation_members m join users u on u.id = m.user_id where m.conversation_id = $1 and u.id <> $2`,
+                [conv.id, user.id],
+              )
+            ).map((r) => r.card),
+      },
+      messages: page,
+      more: rows.length > 50,
     });
   });
 
@@ -87,25 +144,66 @@ export function chatRoutes(app: Hono<App>) {
       const { conv, access } = await conversationAccess(db, id, user);
       if (access) mustCan(access, 'reply');
       // Reenvio com o mesmo clientId devolve a mensagem já gravada (sem duplicar).
-      const again = await db.one<{ id: number }>('select id from messages where conversation_id = $1 and author_id = $2 and client_id = $3', [id, user.id, p.clientId]);
-      if (again) return { message: await db.one(`${MESSAGE} where m.id = $1`, [again.id]), members: [], fresh: false };
-      const members = access ? [] : (await db.q<{ user_id: string }>('select user_id from conversation_members where conversation_id = $1 and user_id <> $2', [id, user.id])).map((m) => m.user_id);
+      const again = await db.one<{ id: number }>(
+        'select id from messages where conversation_id = $1 and author_id = $2 and client_id = $3',
+        [id, user.id, p.clientId],
+      );
+      if (again)
+        return { message: await db.one(`${MESSAGE} where m.id = $1`, [again.id]), members: [], fresh: false };
+      const members = access
+        ? []
+        : (
+            await db.q<{ user_id: string }>(
+              'select user_id from conversation_members where conversation_id = $1 and user_id <> $2',
+              [id, user.id],
+            )
+          ).map((m) => m.user_id);
       if (conv.kind === 'dm' && members[0]) await canDm(db, user.id, members[0]);
-      if (conv.slow_mode_seconds > 0 && !access?.can('moderate') &&
-        (await db.one(`select 1 as ok from messages where conversation_id = $1 and author_id = $2 and created_at > now() - $3 * interval '1 second' limit 1`, [id, user.id, conv.slow_mode_seconds])))
+      if (
+        conv.slow_mode_seconds > 0 &&
+        !access?.can('moderate') &&
+        (await db.one(
+          `select 1 as ok from messages where conversation_id = $1 and author_id = $2 and created_at > now() - $3 * interval '1 second' limit 1`,
+          [id, user.id, conv.slow_mode_seconds],
+        ))
+      )
         throw new ApiError(429, 'slow_mode');
-      if (p.replyTo && !(await db.one('select 1 as ok from messages where id = $1 and conversation_id = $2', [p.replyTo, id]))) throw notFound();
+      if (
+        p.replyTo &&
+        !(await db.one('select 1 as ok from messages where id = $1 and conversation_id = $2', [
+          p.replyTo,
+          id,
+        ]))
+      )
+        throw notFound();
       const row = await db.one<{ id: number }>(
         `insert into messages (conversation_id, author_id, client_id, body, reply_to) values ($1,$2,$3,$4,$5)
-         on conflict (conversation_id, author_id, client_id) do nothing returning id`, [id, user.id, p.clientId, p.body, p.replyTo ?? null]);
+         on conflict (conversation_id, author_id, client_id) do nothing returning id`,
+        [id, user.id, p.clientId, p.body, p.replyTo ?? null],
+      );
       if (!row) throw new ApiError(409, 'retry');
       await db.q('update conversations set last_message_at = now() where id = $1', [id]);
       const link = access ? `/c/${access.community.slug}/chat/${id}` : `/messages/${id}`;
       if (access) {
-        for (const m of await mentioned(db, p.body, access.community.id)) await notify(c, db, m, 'mention', user.id, link, { channel: conv.name });
+        for (const m of await mentioned(db, p.body, access.community.id))
+          await notify(c, db, m, 'mention', user.id, link, { channel: conv.name });
         if (p.body.length >= 10)
-          await award(db, c.env, user.id, 'chat_active', new Date().toISOString().slice(0, 10), { gameId: access.community.game_id, communityId: access.community.id });
-      } else for (const m of members) await notify(c, db, m, 'message', user.id, link, {}, `dm:${id}:${Math.floor(Date.now() / 600_000)}`);
+          await award(db, c.env, user.id, 'chat_active', new Date().toISOString().slice(0, 10), {
+            gameId: access.community.game_id,
+            communityId: access.community.id,
+          });
+      } else
+        for (const m of members)
+          await notify(
+            c,
+            db,
+            m,
+            'message',
+            user.id,
+            link,
+            {},
+            `dm:${id}:${Math.floor(Date.now() / 600_000)}`,
+          );
       return { message: await db.one(`${MESSAGE} where m.id = $1`, [row.id]), members, fresh: true };
     });
     // Transação já confirmada: só agora a mensagem é distribuída e o cliente recebe sucesso.
@@ -122,13 +220,18 @@ export function chatRoutes(app: Hono<App>) {
     const p = await body(c, z.object({ body: input.message.shape.body, pinned: z.boolean() }).partial());
     const msg = await c.get('db').tx(async (db) => {
       const m = await db.one<{ id: number; conversation_id: string; author_id: string; body: string }>(
-        'select id, conversation_id, author_id, body from messages where id = $1 and deleted_at is null', [int(c.req.param('id'))]);
+        'select id, conversation_id, author_id, body from messages where id = $1 and deleted_at is null',
+        [int(c.req.param('id'))],
+      );
       if (!m) throw notFound();
       const { access } = await conversationAccess(db, m.conversation_id, user);
       if (p.body !== undefined) {
         if (m.author_id !== user.id) throw forbidden();
         if (access) mustCan(access, 'reply');
-        await db.q(`insert into edit_history (target_type, target_id, previous) values ('message',$1,$2)`, [m.id, m.body]);
+        await db.q(`insert into edit_history (target_type, target_id, previous) values ('message',$1,$2)`, [
+          m.id,
+          m.body,
+        ]);
         await db.q('update messages set body = $2, edited_at = now() where id = $1', [m.id, p.body]);
       }
       if (p.pinned !== undefined) {
@@ -143,7 +246,10 @@ export function chatRoutes(app: Hono<App>) {
   app.delete('/api/messages/:id', async (c) => {
     const user = await writer(c);
     const m = await c.get('db').tx(async (db) => {
-      const m = await db.one<{ id: number; conversation_id: string; author_id: string }>('select id, conversation_id, author_id from messages where id = $1 and deleted_at is null', [int(c.req.param('id'))]);
+      const m = await db.one<{ id: number; conversation_id: string; author_id: string }>(
+        'select id, conversation_id, author_id from messages where id = $1 and deleted_at is null',
+        [int(c.req.param('id'))],
+      );
       if (!m) throw notFound();
       const { access } = await conversationAccess(db, m.conversation_id, user);
       if (m.author_id !== user.id) {
@@ -163,7 +269,8 @@ export function chatRoutes(app: Hono<App>) {
     const { conv } = await conversationAccess(db, uuid(c.req.param('id')), user);
     await db.q(
       `insert into read_states values ($1,$2,$3) on conflict (user_id, conversation_id) do update set last_read_id = greatest(read_states.last_read_id, excluded.last_read_id)`,
-      [user.id, conv.id, lastId]);
+      [user.id, conv.id, lastId],
+    );
     return c.json({ ok: true });
   });
 
@@ -173,7 +280,16 @@ export function chatRoutes(app: Hono<App>) {
     if (c.req.header('origin') !== c.env.APP_ORIGIN) throw forbidden('origin');
     const user = me(c);
     if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
-    return { user, req: new Request('https://do/', { headers: { upgrade: 'websocket', 'x-lobby-user': user.id, 'x-lobby-name': encodeURIComponent(user.display_name) } }) };
+    return {
+      user,
+      req: new Request('https://do/', {
+        headers: {
+          upgrade: 'websocket',
+          'x-lobby-user': user.id,
+          'x-lobby-name': encodeURIComponent(user.display_name),
+        },
+      }),
+    };
   };
   app.get('/ws/me', (c) => {
     const { user, req } = upgrade(c);

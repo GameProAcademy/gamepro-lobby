@@ -37,7 +37,7 @@ async function provider(env: Env) {
   if (hit && Date.now() - hit.at < 3_600_000) return hit;
   const res = await fetch(`${env.OIDC_ISSUER}/.well-known/openid-configuration`);
   if (!res.ok) throw new ApiError(502, 'identity_unavailable');
-  const meta = (await res.json()) as Discovery;
+  const meta = await res.json<Discovery>();
   if (meta.issuer !== env.OIDC_ISSUER) throw new ApiError(502, 'identity_unavailable');
   const entry = { meta, jwks: createRemoteJWKSet(new URL(meta.jwks_uri)), at: Date.now() };
   cache.set(env.OIDC_ISSUER, entry);
@@ -61,9 +61,11 @@ export async function loadUser(c: Ctx, db: Db): Promise<User | null> {
 export const hasSessionCookie = (c: Ctx) => Boolean(getCookie(c, SESSION));
 
 async function upsertUser(db: Db, env: Env, claims: JWTPayload, acceptLanguage: string): Promise<string> {
-  const str = (k: string) => (typeof claims[k] === 'string' && claims[k] ? (claims[k] as string) : null);
+  const str = (k: string) => (typeof claims[k] === 'string' && claims[k] ? claims[k] : null);
   const name = (str('nickname') ?? str('name') ?? 'Player').slice(0, 60);
-  const staff = env.SUPER_ADMIN_SUBS.split(',').map((s) => s.trim()).includes(claims.sub ?? '')
+  const staff = env.SUPER_ADMIN_SUBS.split(',')
+    .map((s) => s.trim())
+    .includes(claims.sub ?? '')
     ? 'super_admin'
     : null;
   const picture = str('picture')?.startsWith('https://') ? str('picture') : null;
@@ -85,7 +87,9 @@ async function upsertUser(db: Db, env: Env, claims: JWTPayload, acceptLanguage: 
     ...acceptLanguage.split(',').map((l) => l.split(';')[0] ?? ''),
   ]);
   for (let attempt = 0; attempt < 6; attempt++) {
-    const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => (b % 36).toString(36)).join('');
+    const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => (b % 36).toString(36)).join(
+      '',
+    );
     const handle = attempt === 0 && base.length >= 3 ? base : `${base}_${suffix}`;
     const row = await db.one<{ id: string }>(
       `insert into users (iss, sub, gamepro_id, handle, display_name, avatar_url, country, locale, staff_role)
@@ -106,7 +110,11 @@ async function upsertUser(db: Db, env: Env, claims: JWTPayload, acceptLanguage: 
 export function authRoutes(app: Hono<App>) {
   app.use('/auth/*', async (c, next) => {
     const key = c.req.header('cf-connecting-ip') ?? 'local';
-    if (c.req.path !== '/auth/backchannel-logout' && c.env.RL_AUTH && !(await c.env.RL_AUTH.limit({ key })).success)
+    if (
+      c.req.path !== '/auth/backchannel-logout' &&
+      c.env.RL_AUTH &&
+      !(await c.env.RL_AUTH.limit({ key })).success
+    )
       throw new ApiError(429, 'rate_limited');
     c.header('cache-control', 'no-store');
     await next();
@@ -142,7 +150,8 @@ export function authRoutes(app: Hono<App>) {
       return fail('expired');
     }
     if (!login.state || c.req.query('state') !== login.state) return fail('expired');
-    if (c.req.query('error')) return fail(c.req.query('error') === 'access_denied' ? 'access_denied' : 'failed');
+    if (c.req.query('error'))
+      return fail(c.req.query('error') === 'access_denied' ? 'access_denied' : 'failed');
     const { meta, jwks } = await provider(c.env);
     const res = await fetch(meta.token_endpoint, {
       method: 'POST',
@@ -156,11 +165,12 @@ export function authRoutes(app: Hono<App>) {
       }),
     });
     if (!res.ok) return fail('failed');
-    const { id_token } = (await res.json()) as { id_token?: string };
+    const { id_token } = await res.json<{ id_token?: string }>();
     let claims: JWTPayload;
     try {
-      claims = (await jwtVerify(id_token ?? '', jwks, { issuer: c.env.OIDC_ISSUER, audience: c.env.OIDC_CLIENT_ID }))
-        .payload;
+      claims = (
+        await jwtVerify(id_token ?? '', jwks, { issuer: c.env.OIDC_ISSUER, audience: c.env.OIDC_CLIENT_ID })
+      ).payload;
       if (claims.nonce !== login.nonce || !claims.sub) throw new Error('nonce');
     } catch {
       return fail('failed');
@@ -219,7 +229,10 @@ export function authRoutes(app: Hono<App>) {
     }
     const db = c.get('db');
     await db.q(`delete from logout_jtis where seen_at < now() - interval '1 hour'`);
-    const fresh = await db.one('insert into logout_jtis (jti) values ($1) on conflict do nothing returning jti', [p.jti]);
+    const fresh = await db.one(
+      'insert into logout_jtis (jti) values ($1) on conflict do nothing returning jti',
+      [p.jti],
+    );
     if (!fresh) throw new ApiError(400, 'invalid_logout_token');
     if (typeof p.sid === 'string') await db.q('delete from sessions where sid = $1', [p.sid]);
     else

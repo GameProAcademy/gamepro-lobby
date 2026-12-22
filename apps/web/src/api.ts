@@ -1,0 +1,296 @@
+import type { AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
+import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+export interface Card {
+  id: string;
+  handle: string;
+  name: string;
+  avatar: string | null;
+  level: number;
+}
+export interface Me extends Card {
+  bio: string;
+  locale: string;
+  presence: string;
+  gamepro_id: string | null;
+  is_private: boolean;
+  dm_policy: string;
+  ai_enabled: boolean;
+  staff_role: 'moderator' | 'admin' | 'super_admin' | null;
+  xp: number;
+  xpFloor: number;
+  xpNext: number;
+  unread: number;
+  games: { gameId: string; rank: string | null; role: string | null }[];
+}
+export interface Game {
+  id: string;
+  name: string;
+  accent: string;
+  genre: string;
+  modes: string[];
+  ranks: string[];
+  roles: string[];
+  regions: string[];
+  max_party: number;
+  communities: number;
+  players: number;
+  lfg: number;
+}
+export interface CommunityCard {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  game_id: string | null;
+  visibility: 'public' | 'private' | 'invite';
+  member_count: number;
+  status: string | null;
+}
+export interface CommunityPage {
+  community: CommunityCard & { rules: string; permissions: Permission[]; limited: boolean; isOwner: boolean };
+  channels: { id: string; name: string; slow_mode_seconds: number }[];
+  roles: { id: string; name: string; permissions: string[]; position: number }[];
+  members: { card: Card; role: string; roleId: string; status: string; timeout_until: string | null }[];
+}
+export interface TopicCard {
+  id: number;
+  title: string;
+  excerpt: string;
+  category: string;
+  tags: string[];
+  game_id: string | null;
+  pinned: boolean;
+  locked: boolean;
+  solved: boolean;
+  reply_count: number;
+  reaction_count: number;
+  last_activity_at: string;
+  slug: string;
+  community: string;
+  author: Card;
+}
+export interface Reply {
+  id: number;
+  parent_id: number | null;
+  body: string;
+  deleted: boolean;
+  created_at: string;
+  edited_at: string | null;
+  author: Card;
+}
+export interface TopicPage {
+  topic: {
+    id: number;
+    title: string;
+    body: string;
+    category: string;
+    tags: string[];
+    game_id: string | null;
+    pinned: boolean;
+    locked: boolean;
+    solution_id: number | null;
+    reply_count: number;
+    created_at: string;
+    edited_at: string | null;
+    author: Card;
+    favorite: boolean;
+  };
+  replies: Reply[];
+  more: boolean;
+  reactions: { target_type: string; target_id: number; emoji: string; n: number; mine: boolean }[];
+  poll: { options: string[]; votes: Record<string, number>; mine: number | null } | null;
+  community: { slug: string; name: string; status: string | null };
+  can: { reply: boolean; moderate: boolean; own: boolean };
+}
+export interface Message {
+  id: number;
+  conversation_id: string;
+  client_id: string;
+  body: string;
+  deleted: boolean;
+  reply_to: number | null;
+  pinned: boolean;
+  created_at: string;
+  edited_at: string | null;
+  author: Card;
+  reactions: { emoji: string; users: string[] }[];
+  parent: { body: string; name: string } | null;
+}
+export interface ChatPage {
+  conversation: {
+    id: string;
+    kind: string;
+    name: string | null;
+    community: string | null;
+    canSend: boolean;
+    canModerate: boolean;
+    others: Card[];
+  };
+  messages: Message[];
+  more: boolean;
+}
+export interface Lfg {
+  id: string;
+  host: Card;
+  game_id: string;
+  mode: string | null;
+  rank_min: string | null;
+  region: string | null;
+  language: string;
+  roles_wanted: string[];
+  slots: number;
+  filled: number;
+  starts_at: string;
+  mic_required: boolean;
+  title: string;
+  description: string;
+  status: 'open' | 'full' | 'closed' | 'completed';
+  mine: string | null;
+}
+export interface EventCard {
+  id: string;
+  kind: string;
+  title: string;
+  description: string;
+  game_id: string | null;
+  community: string | null;
+  community_slug: string | null;
+  starts_at: string;
+  ends_at: string;
+  capacity: number | null;
+  participant_count: number;
+  canceled_at: string | null;
+  host: Card;
+  joined: boolean;
+}
+export interface Notice {
+  id: number;
+  category: NotificationCategory;
+  link: string;
+  data: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+  actor: Card | null;
+}
+export interface AchievementRow {
+  id: AchievementId;
+  icon: string;
+  rarity: Rarity;
+  xp: number;
+  goal: number;
+  progress: number;
+  unlockedAt: string | null;
+}
+export interface Celebration {
+  id: number;
+  kind: 'xp' | 'level' | 'achievement';
+  payload: {
+    action?: string;
+    amount?: number;
+    level?: number;
+    tier?: string;
+    id?: string;
+    xp?: number;
+    rarity?: Rarity;
+  };
+}
+
+export class ApiFailure extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code);
+  }
+}
+export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(
+      path,
+      method === 'GET'
+        ? {}
+        : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data ?? {}) },
+    );
+  } catch {
+    throw new ApiFailure(0, 'offline');
+  }
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new ApiFailure(res.status, json.error ?? 'generic');
+  return json;
+}
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 20_000,
+      refetchOnWindowFocus: false,
+      retry: (n, e) => n < 2 && !(e instanceof ApiFailure && e.status >= 400 && e.status < 500),
+    },
+  },
+});
+/** Consulta por caminho; a chave é o próprio caminho dividido, para invalidar por prefixo. */
+export const useApi = <T>(path: string | null) =>
+  useQuery({
+    queryKey: path ? path.split(/[?]/) : ['off'],
+    queryFn: () => api<T>(path ?? ''),
+    enabled: path !== null,
+  });
+export function useSend<V = void, R = unknown>(fn: (v: V) => Promise<R>, refresh: string[] = []) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () =>
+      Promise.all(
+        refresh.map((p) => qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(p) })),
+      ),
+  });
+}
+export const useMe = () => useApi<{ user: Me | null }>('/api/me').data?.user ?? null;
+export const useGames = () => useApi<{ games: Game[] }>('/api/games').data?.games ?? [];
+export const signIn = (locale: string) => {
+  location.href = `/auth/login?lang=${locale}&to=${encodeURIComponent(location.pathname + location.search)}`;
+};
+
+/** WebSocket com reconexão progressiva. 4003 = perdeu o acesso: não insiste. */
+export function openSocket(
+  path: string,
+  on: { event: (e: Record<string, unknown>) => void; state?: (open: boolean) => void },
+) {
+  let ws: WebSocket | undefined,
+    tries = 0,
+    dead = false,
+    timer = 0,
+    beat = 0;
+  const connect = () => {
+    ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${path}`);
+    ws.onopen = () => {
+      tries = 0;
+      on.state?.(true);
+      beat = window.setInterval(() => ws?.readyState === 1 && ws.send('ping'), 25_000);
+    };
+    ws.onmessage = (m) => {
+      if (m.data !== 'pong') on.event(JSON.parse(m.data as string) as Record<string, unknown>);
+    };
+    ws.onclose = (e) => {
+      clearInterval(beat);
+      if (dead) return;
+      on.state?.(false);
+      if (e.code !== 4003)
+        timer = window.setTimeout(
+          connect,
+          Math.min(30_000, 800 * 2 ** tries++) * (0.7 + Math.random() * 0.6),
+        );
+    };
+  };
+  connect();
+  return {
+    send: (s: string) => ws?.readyState === 1 && ws.send(s),
+    close: () => {
+      dead = true;
+      clearTimeout(timer);
+      clearInterval(beat);
+      ws?.close();
+    },
+  };
+}

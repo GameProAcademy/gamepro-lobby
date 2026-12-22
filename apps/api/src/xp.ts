@@ -1,4 +1,12 @@
-import { ACHIEVEMENTS, levelForXp, tierForLevel, XP_RULES, type Metric, type XpAction, type XpRule } from '@lobby/shared';
+import {
+  ACHIEVEMENTS,
+  levelForXp,
+  tierForLevel,
+  XP_RULES,
+  type Metric,
+  type XpAction,
+  type XpRule,
+} from '@lobby/shared';
 import type { Db } from './db';
 import type { Env } from './env';
 
@@ -44,19 +52,25 @@ async function credit(
     [userId, action, ref, amount, ctx.gameId ?? null, ctx.communityId ?? null],
   );
   if (!tx) return false;
-  const before = await db.one<{ xp: number; level: number }>('select xp, level from user_progress where user_id = $1', [
-    userId,
-  ]);
+  const before = await db.one<{ xp: number; level: number }>(
+    'select xp, level from user_progress where user_id = $1',
+    [userId],
+  );
   const xp = (before?.xp ?? 0) + amount;
   const level = levelForXp(xp);
   await db.q('update user_progress set xp = $2, level = $3 where user_id = $1', [userId, xp, level]);
   if (action !== 'achievement') await celebrate(db, userId, 'xp', { action, amount });
-  if (level > (before?.level ?? 1)) await celebrate(db, userId, 'level', { level, tier: tierForLevel(level).id });
+  if (level > (before?.level ?? 1))
+    await celebrate(db, userId, 'level', { level, tier: tierForLevel(level).id });
   return true;
 }
 
 const celebrate = (db: Db, userId: string, kind: string, payload: object) =>
-  db.q('insert into celebrations (user_id, kind, payload) values ($1,$2,$3)', [userId, kind, JSON.stringify(payload)]);
+  db.q('insert into celebrations (user_id, kind, payload) values ($1,$2,$3)', [
+    userId,
+    kind,
+    JSON.stringify(payload),
+  ]);
 
 export async function metrics(db: Db, env: Env, userId: string): Promise<Record<Metric, number>> {
   const row = await db.one<Record<Metric, number>>(
@@ -84,9 +98,11 @@ export async function metrics(db: Db, env: Env, userId: string): Promise<Record<
 
 async function unlock(db: Db, env: Env, userId: string): Promise<void> {
   const have = new Set(
-    (await db.q<{ id: string }>('select achievement_id as id from achievement_unlocks where user_id = $1', [userId])).map(
-      (r) => r.id,
-    ),
+    (
+      await db.q<{ id: string }>('select achievement_id as id from achievement_unlocks where user_id = $1', [
+        userId,
+      ])
+    ).map((r) => r.id),
   );
   const pending = ACHIEVEMENTS.filter((a) => !have.has(a.id));
   if (!pending.length) return;
@@ -111,14 +127,18 @@ export async function reverse(db: Db, action: XpAction, ref: string): Promise<vo
     [action, ref],
   );
   for (const r of rows) {
-    const p = await db.one<{ xp: number }>('select xp from user_progress where user_id = $1 for update', [r.user_id]);
-    const xp = Math.max(0, (p?.xp ?? 0) - r.amount);
-    await db.q(`insert into xp_transactions (user_id, action, ref, amount, reverses) values ($1,'reversal',$2,$3,$4)`, [
+    const p = await db.one<{ xp: number }>('select xp from user_progress where user_id = $1 for update', [
       r.user_id,
-      String(r.id),
-      -r.amount,
-      r.id,
     ]);
-    await db.q('update user_progress set xp = $2, level = $3 where user_id = $1', [r.user_id, xp, levelForXp(xp)]);
+    const xp = Math.max(0, (p?.xp ?? 0) - r.amount);
+    await db.q(
+      `insert into xp_transactions (user_id, action, ref, amount, reverses) values ($1,'reversal',$2,$3,$4)`,
+      [r.user_id, String(r.id), -r.amount, r.id],
+    );
+    await db.q('update user_progress set xp = $2, level = $3 where user_id = $1', [
+      r.user_id,
+      xp,
+      levelForXp(xp),
+    ]);
   }
 }
