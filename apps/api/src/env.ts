@@ -8,6 +8,7 @@ export interface Env {
   /** `sub` do GamePro ID (separados por vírgula) que entram como super_admin do Lobby. */
   SUPER_ADMIN_SUBS: string;
   FOUNDER_UNTIL: string;
+  INDEXABLE?: string;
   ASSETS?: Fetcher;
   ROOMS?: DurableObjectNamespace<Room>;
   HUBS?: DurableObjectNamespace<UserHub>;

@@ -1,19 +1,23 @@
 # Operação
 
-## Primeira publicação (ordem)
+## Publicar
 
-1. **Neon:** criar o projeto `gamepro-lobby` (Free, `aws-us-east-1`, PG 17). Nunca usar o banco do Core.
-2. **Papéis do banco:** aplicar as migrations com o dono e criar um papel `lobby_app` só com leitura e escrita para o Worker.
-3. **Migrations:** `DATABASE_URL=<url direta, do dono> pnpm migrate`.
-4. **GamePro ID:** Admin › Apps OAuth, criar
-   - ID `gamepro-lobby-web`, app `lobby`, tipo público
-   - redirect `https://lobby.gamepro.gg/auth/callback`
-   - pós-logout `https://lobby.gamepro.gg/`
-   - back-channel `https://lobby.gamepro.gg/auth/backchannel-logout`
-5. **Acesso:** o produto `lobby` está `reserved` no Core. Liberar primeiro só contas de teste (exceção individual) e abrir para todos no lançamento.
-6. **Worker:** `wrangler secret put DATABASE_URL` (URL com pooler, papel `lobby_app`), preencher `SUPER_ADMIN_SUBS` e `pnpm build && pnpm --filter @lobby/api run deploy`.
-7. **Domínio:** ligar `lobby.gamepro.gg` ao Worker depois de registrar o estado do DNS.
-8. **Validar:** `/health`, `/ready`, login real com duas contas, chat entre elas e logout global.
+Actions › **Publicar em produção** › Run workflow, na `main`. O fluxo exige CI aprovado, aplica as migrations, publica o Worker em `lobby.gamepro.gg` e roda `scripts/smoke.mjs`. Na primeira vez, marcar `rotate_db_password`.
+
+Segredos do ambiente `production` do GitHub:
+
+| Nome                   | O que é                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `LOBBY_DATABASE_URL`   | URL direta (sem pooler) do papel `lobby_owner`, projeto Neon `gamepro-lobby`              |
+| `CLOUDFLARE_API_TOKEN` | token do modelo "Edit Cloudflare Workers", restrito à conta GamePro e à zona `gamepro.gg` |
+
+O Worker não usa o dono do banco: `scripts/runtime-role.mjs` cria o papel `lobby_app`, sem poder alterar o ledger de XP nem a auditoria.
+
+## GamePro ID
+
+App OAuth `gamepro-lobby-web` (público, produto `lobby`), redirect `https://lobby.gamepro.gg/auth/callback`, pós-logout `https://lobby.gamepro.gg/`, back-channel `https://lobby.gamepro.gg/auth/backchannel-logout`. Na fase de teste o produto continua `reserved` e só entram contas com exceção individual.
+
+No lançamento: abrir o produto no Admin do GamePro ID e trocar `INDEXABLE` para `"true"`.
 
 ## Voltar atrás
 

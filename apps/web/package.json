@@ -10,8 +10,8 @@
     "dev": "vite"
   },
   "dependencies": {
+    "@fontsource/chakra-petch": "^5.3.1",
     "@fontsource/ibm-plex-sans": "^5.3.1",
-    "@fontsource/poppins": "^5.3.1",
     "@lobby/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
     "lucide-react": "^1.95.0",
