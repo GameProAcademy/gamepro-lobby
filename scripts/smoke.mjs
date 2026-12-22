@@ -4,11 +4,19 @@ import assert from 'node:assert/strict';
 const origin = process.argv[2] ?? 'https://lobby.gamepro.gg';
 const get = (path, init) => fetch(origin + path, { redirect: 'manual', ...init });
 for (let i = 0; ; i++) {
-  const ok = await get('/ready').then(
-    (r) => r.ok,
-    () => false,
-  );
-  if (ok) break;
+  // Cinco respostas JSON seguidas: durante a propagação, parte da borda ainda responde a versão anterior.
+  let good = 0;
+  while (good < 5) {
+    const ok = await get('/ready')
+      .then((r) => r.json())
+      .then(
+        (j) => j.ready === true,
+        () => false,
+      );
+    if (!ok) break;
+    good++;
+  }
+  if (good === 5) break;
   if (i >= 30) throw new Error('/ready não respondeu: Worker, certificado ou banco');
   await new Promise((r) => setTimeout(r, 10_000));
 }

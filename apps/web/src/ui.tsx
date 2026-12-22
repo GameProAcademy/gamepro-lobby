@@ -217,6 +217,8 @@ export function Modal({
   const t = useT();
   useEffect(() => {
     ref.current?.showModal();
+    // Sem isto o foco cai no X, e a barra de espaço fecharia a janela de quem começa a digitar.
+    ref.current?.querySelector<HTMLElement>('form :is(input, textarea, select)')?.focus();
   }, []);
   return (
     <dialog
@@ -300,7 +302,7 @@ export function GameSelect({
         ? { value: value ?? '', onChange: (e) => onChange(e.target.value) }
         : { defaultValue: value })}
     >
-      {any && <option value="">{t('allGames')}</option>}
+      {any && <option value="">{t(onChange ? 'allGames' : 'any')}</option>}
       {useGames().map((g) => (
         <option key={g.id} value={g.id}>
           {g.name}

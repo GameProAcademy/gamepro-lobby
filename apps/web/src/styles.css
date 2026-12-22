@@ -104,6 +104,31 @@
   }
 }
 
+/* Escrita em andamento: aparece só se passar de 250 ms. */
+html::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--color-lime), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-saving] {
+  cursor: progress;
+}
+html[data-saving]::before {
+  opacity: 1;
+  transition: opacity 0.2s 0.25s;
+  animation: sheen 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-saving]::before {
+    background: var(--color-lime);
+    animation: none;
+  }
+}
 @keyframes rise {
   from {
     opacity: 0;
