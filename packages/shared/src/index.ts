@@ -231,6 +231,13 @@ export const IMAGES = {
   totalBytes: 2_000_000_000,
 } as const;
 
+/**
+ * GamePro AI. A Cloudflare dá 10.000 neurons por dia à conta inteira; acima disso, falha no plano gratuito e cobra no
+ * pago. O teto fica abaixo para nunca gerar cobrança, com sobra para os outros produtos.
+ */
+export const AI = { dailyNeurons: 8000, perUserDay: 20 } as const;
+export const AI_VERDICTS = ['likely_violation', 'unclear', 'likely_ok'] as const;
+
 export { mediaPage, parseMedia, type Media } from './media';
 
 // ───────────── Entradas validadas
@@ -336,6 +343,8 @@ export const input = {
     media: z.string().max(300).nullish(),
     capacity: z.number().int().min(2).max(10000).nullish(),
   }),
+  aiDraft: z.object({ kind: z.enum(['topic', 'event', 'lfg']), notes: text(10, 3000) }),
+  aiAsk: z.object({ question: text(5, 300) }),
   report: z.object({
     targetType: z.enum(['user', 'topic', 'reply', 'message', 'community', 'lfg', 'event']),
     targetId: z.string().min(1).max(64),

@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
+import { AiAdmin } from '../ai';
 import { api, useApi, useSend, type Card, type Me } from '../api';
 import { hasKey, useDates, useT } from '../i18n';
 import {
@@ -50,7 +51,7 @@ export function Admin() {
   const { data, isLoading } = useApi<{ user: Me | null }>('/api/me');
   const role = data?.user?.staff_role;
   const full = role === 'admin' || role === 'super_admin';
-  const [tab, setTab] = useState<'overview' | 'users' | 'reports' | 'games' | 'auditLog'>();
+  const [tab, setTab] = useState<'overview' | 'users' | 'reports' | 'games' | 'assistant' | 'auditLog'>();
   const q = useApi<{ metrics: Record<string, number>; audit: AuditRow[] }>(
     full ? '/api/admin/overview' : null,
   );
@@ -63,7 +64,7 @@ export function Admin() {
       <Tabs
         list={
           full
-            ? (['overview', 'users', 'reports', 'games', 'auditLog'] as const)
+            ? (['overview', 'users', 'reports', 'games', 'assistant', 'auditLog'] as const)
             : (['reports', 'users'] as const)
         }
         value={at}
@@ -73,6 +74,7 @@ export function Admin() {
       {at === 'users' && <Users role={role} selfId={data?.user?.id} />}
       {at === 'reports' && <Moderation />}
       {at === 'games' && <GamesAdmin />}
+      {at === 'assistant' && <AiAdmin />}
       {at === 'auditLog' && <Load q={q}>{(d) => <AuditList events={d.audit} />}</Load>}
     </>
   );

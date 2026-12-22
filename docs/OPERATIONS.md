@@ -38,3 +38,7 @@ A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de co
 - Logs do Worker são JSON (`level`, `path`, `pg`).
 - Painel `/admin`: usuários, mensagens em 24 h, denúncias e tamanho do banco. O limite do Free é 1 GB.
 - Neon: acompanhar CU-h. Ao esgotar, o banco é suspenso até o mês seguinte.
+
+## GamePro AI
+
+Painel → GamePro AI mostra o gasto do dia e tem a chave geral. Limites em `packages/shared` (`AI`). Pausada pelo teto, volta às 00:00 UTC (21h de Brasília). Modelos saem do catálogo: se os logs `at: "ai"` mostrarem só `refused`, conferir https://developers.cloudflare.com/workers-ai/models/ e trocar em `apps/api/src/ai.ts`.

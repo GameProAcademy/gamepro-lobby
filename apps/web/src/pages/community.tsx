@@ -2,6 +2,7 @@ import { Hash, Lock, Mail, Pencil, Plus, UserPlus, Users } from 'lucide-react';
 import { PERMISSIONS } from '@lobby/shared';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { ReportHelp } from '../ai';
 import {
   api,
   signIn,
@@ -615,11 +616,13 @@ interface ReportRow {
   details: string;
   created_at: string;
   reporter: string;
+  community: string | null;
   content: string | null;
   images: Picture[];
 }
 export function Moderation({ slug }: { slug?: string }) {
   const t = useT();
+  const me = useMe();
   const act = useAct();
   const { ago } = useDates();
   const reports = useApi<{ reports: ReportRow[] }>(`/api/reports${slug ? `?community=${slug}` : ''}`);
@@ -653,13 +656,16 @@ export function Moderation({ slug }: { slug?: string }) {
                   )}
                   <Gallery images={r.images} by={t('reports')} />
                   {r.details && <p className="mt-2">{r.details}</p>}
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <button className="btn-soft" onClick={() => setOpen({ id: r.id, status: 'actioned' })}>
                       {t('actioned')}
                     </button>
                     <button className="btn-ghost" onClick={() => setOpen({ id: r.id, status: 'dismissed' })}>
                       {t('dismissed')}
                     </button>
+                    {me?.ai && r.content && (r.community || r.target_type !== 'message') && (
+                      <ReportHelp id={r.id} />
+                    )}
                   </div>
                 </li>
               ))}

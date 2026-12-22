@@ -557,7 +557,7 @@ try {
     await carla.getByText('Suspendeu uma conta').first().waitFor();
     for (const width of [360, 768, 1440]) {
       await carla.setViewportSize({ width, height: 900 });
-      for (const name of ['Visão geral', 'Usuários', 'Denúncias', 'Jogos', 'Auditoria']) {
+      for (const name of ['Visão geral', 'Usuários', 'Denúncias', 'Jogos', 'GamePro AI', 'Auditoria']) {
         await carla.getByRole('tab', { name }).click();
         await carla.waitForTimeout(250);
         assert.ok((await overflow(carla)) <= 0, `rolagem lateral em ${name} a ${width}px`);
@@ -566,6 +566,92 @@ try {
     }
     await alice.goto(`${ORIGIN}/admin`);
     await alice.getByText('Isto não existe').waitFor();
+  });
+  await it('GamePro AI: nada aparece até a pessoa ligar; resumo, pergunta, rascunho, denúncia e chave geral', async () => {
+    // O modelo é da Cloudflare e não roda aqui: as respostas são de mentira, o resto (chave, tela, permissão) é real.
+    const fake = (page, path, json) => page.route(`**/api/ai/${path}`, (r) => r.fulfill({ json }));
+    await alice.setViewportSize({ width: 1440, height: 1000 });
+    const { id: topic } = (await sql.query('select min(id) as id from topics where deleted_at is null'))
+      .rows[0];
+    const { id: writer } = (await sql.query(`select id from users where handle = 'bruno'`)).rows[0];
+    for (let i = 0; i < 3; i++)
+      await sql.query('insert into replies (topic_id, author_id, body) values ($1, $2, $3)', [
+        topic,
+        writer,
+        `Resposta longa número ${i}`,
+      ]);
+    await sql.query('update topics set reply_count = reply_count + 3 where id = $1', [topic]);
+    await alice.goto(`${ORIGIN}/t/${topic}`);
+    await alice.getByText('Resposta longa número 2').waitFor();
+    assert.equal(await alice.getByRole('button', { name: 'Resumir com IA' }).count(), 0);
+    await alice.goto(`${ORIGIN}/assistant`);
+    await alice.screenshot({ path: `${SHOTS}/ia-convite.png` });
+    await alice.getByRole('button', { name: 'Ligar a GamePro AI' }).click();
+    await fake(alice, 'ask', {
+      answer: 'Segure o ângulo e <b>espere</b> o passo.',
+      topics: [{ id: Number(topic), title: 'Tópico de origem', community: 'Comunidade' }],
+      communities: [],
+    });
+    await alice.getByLabel('O que você quer saber?').fill('Como seguro a ponte?');
+    await alice.getByRole('button', { name: 'Perguntar' }).click();
+    await alice.getByText('<b>espere</b>').waitFor();
+    await alice.screenshot({ path: `${SHOTS}/ia-pergunta.png` });
+    await fake(alice, 'topics/*/summary', {
+      summary: 'A discussão é sobre segurar a ponte.',
+      points: ['Usar fumaça', 'Esperar o passo'],
+      solution: 'Fumaça com pulo.',
+      partial: true,
+    });
+    await alice.getByRole('link', { name: 'Tópico de origem' }).click();
+    await alice.getByRole('button', { name: 'Resumir com IA' }).click();
+    await alice.getByText('Fumaça com pulo.').waitFor();
+    await alice.getByText('Escrito por IA. Pode errar').waitFor();
+    await alice.screenshot({ path: `${SHOTS}/ia-resumo.png` });
+    await fake(alice, 'draft', {
+      title: 'Título sugerido',
+      text: 'Texto sugerido pela IA.',
+      tags: ['mirage'],
+    });
+    await alice.goto(`${ORIGIN}/forum`);
+    await alice.getByRole('button', { name: 'Criar tópico' }).click();
+    const box = alice.getByRole('dialog');
+    await box.getByRole('button', { name: 'Escrever com ajuda da IA' }).click();
+    await box.getByLabel('Conte em poucas palavras').fill('quero dica de mirage meio');
+    await box.getByRole('button', { name: 'Sugerir texto' }).click();
+    await box.getByText('Texto sugerido pela IA.').waitFor();
+    await alice.screenshot({ path: `${SHOTS}/ia-rascunho.png` });
+    await box.getByRole('button', { name: 'Usar este texto' }).click();
+    assert.equal(await box.locator('[name=title]').inputValue(), 'Título sugerido');
+    assert.equal(await box.locator('[name=body]').inputValue(), 'Texto sugerido pela IA.');
+    assert.equal(await box.locator('[name=tags]').inputValue(), 'mirage');
+    // Chave geral: a equipe desliga e os botões somem para todos.
+    const carla = await person('carla', { width: 1440, height: 900 }, 'reduce');
+    await sql.query(`update users set ai_enabled = true where handle = 'carla'`);
+    await sql.query(
+      `insert into reports (reporter_id, target_type, target_id, community_id, reason, details)
+       select $1, 'topic', id::text, community_id, 'spam', '' from topics where id = $2`,
+      [writer, topic],
+    );
+    await fake(carla, 'reports/*', {
+      verdict: 'likely_ok',
+      why: 'É só uma dúvida de jogo.',
+      check: ['Histórico'],
+    });
+    await carla.goto(`${ORIGIN}/admin`);
+    await carla.getByRole('tab', { name: 'Denúncias' }).click();
+    await carla.getByRole('button', { name: 'Pedir opinião da IA' }).first().click();
+    await carla.getByText('Parece dentro das regras').waitFor();
+    await carla.getByText('quem decide é você').waitFor();
+    await carla.screenshot({ path: `${SHOTS}/ia-denuncia.png` });
+    await carla.getByRole('tab', { name: 'GamePro AI' }).click();
+    await carla.getByRole('button', { name: 'Desligar para todos' }).click();
+    await carla.getByText('está desligada para todos').waitFor();
+    await carla.screenshot({ path: `${SHOTS}/ia-painel.png` });
+    await alice.goto(`${ORIGIN}/t/${topic}`);
+    await alice.getByText('Resposta longa número 2').waitFor();
+    assert.equal(await alice.getByRole('button', { name: 'Resumir com IA' }).count(), 0);
+    await carla.getByRole('button', { name: 'Ligar para todos' }).click();
+    await carla.getByText('está ligada para quem').waitFor();
   });
   await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
@@ -581,6 +667,7 @@ try {
       '/achievements',
       '/friends',
       '/ranking',
+      '/assistant',
       '/settings',
       '/notifications',
       '/messages',

@@ -609,7 +609,7 @@ function SettingsForm({ me }: { me: Me }) {
   const [del, setDel] = useState(false);
   const save = useSend(
     (v: object) => api('/api/me', 'PATCH', v),
-    ['/api/me', '/api/users', '/api/celebrations'],
+    ['/api/me', '/api/users', '/api/celebrations', '/api/ai'],
   );
   const patch = (id: string, v: object) =>
     setMine((l) => l.map((g) => (g.gameId === id ? { ...g, ...v } : g)));
@@ -628,6 +628,7 @@ function SettingsForm({ me }: { me: Me }) {
                 presence: str(f, 'presence'),
                 dmPolicy: str(f, 'dm'),
                 isPrivate: f.get('private') === 'on',
+                aiEnabled: f.get('ai') === 'on',
                 games: mine,
               }),
             'saved',
@@ -728,8 +729,9 @@ function SettingsForm({ me }: { me: Me }) {
             </select>
           </Field>
         </div>
-        <div className="panel">
+        <div className="panel divide-y divide-line/70">
           <Toggle name="private" label={t('makePrivate')} on={me.is_private} />
+          <Toggle name="ai" label={t('aiToggle')} on={me.ai_enabled} />
         </div>
       </Form>
       <section className="mt-12 border-t border-line pt-6">

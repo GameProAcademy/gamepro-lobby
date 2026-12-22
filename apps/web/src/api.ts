@@ -22,12 +22,20 @@ export interface Me extends Card {
   is_private: boolean;
   dm_policy: string;
   ai_enabled: boolean;
+  /** Ligada pela pessoa e pela administração: só então os botões de IA aparecem. */
+  ai: boolean;
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
   xp: number;
   xpFloor: number;
   xpNext: number;
   unread: number;
   games: { gameId: string; rank: string | null; role: string | null }[];
+}
+export interface AiState {
+  available: boolean;
+  enabled: boolean;
+  left: number;
+  perDay: number;
 }
 export interface Game {
   id: string;

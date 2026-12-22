@@ -15,6 +15,7 @@ import {
   Swords,
   Trophy,
   Award,
+  Bot,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ const Events = lazy(() => play().then((m) => ({ default: m.Events })));
 const EventDetail = lazy(() => play().then((m) => ({ default: m.EventDetail })));
 const Watch = lazy(() => import('./pages/watch').then((m) => ({ default: m.Watch })));
 const Games = lazy(() => play().then((m) => ({ default: m.Games })));
+const Assistant = lazy(() => import('./ai').then((m) => ({ default: m.Assistant })));
 const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
 type Item = { to: string; key: Key; icon: typeof House; auth?: boolean };
@@ -65,6 +67,7 @@ const NAV: Item[] = [
   { to: '/friends', key: 'friends', icon: Users, auth: true },
   { to: '/achievements', key: 'achievements', icon: Award, auth: true },
   { to: '/ranking', key: 'ranking', icon: Trophy, auth: true },
+  { to: '/assistant', key: 'assistant', icon: Bot, auth: true },
 ];
 const item = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-11 items-center gap-3 rounded-lg px-3 font-medium transition-colors duration-300 ${isActive ? 'bg-raise text-lime' : 'text-dim hover:bg-raise/60 hover:text-text'}`;
@@ -327,6 +330,7 @@ function Root() {
             <Route path="friends" element={<Friends />} />
             <Route path="achievements" element={<Achievements />} />
             <Route path="ranking" element={<Ranking />} />
+            <Route path="assistant" element={<Assistant />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="lfg" element={<LfgPage />} />

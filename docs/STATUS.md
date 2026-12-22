@@ -26,6 +26,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade
 - Grupos de mensagem, cargos com permissões e ranking por comunidade
 - Painel da equipe: métricas, usuários (busca, suspensão, funções), denúncias, jogos e auditoria
+- GamePro AI (opcional, desligada por padrão): resumo de tópico, perguntas sobre conteúdo público com fontes, ajuda para escrever, opinião sobre denúncia; limite por pessoa, teto diário e chave geral. No E2E as respostas do modelo são simuladas
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
 ## Parcial
@@ -37,7 +38,6 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 ## Não iniciado
 
 - GIFs e imagens animadas; capa de evento e de vaga de time
-- GamePro AI: nenhuma tela; o campo `ai_enabled` existe, desligado
 - Web Push, apelação, Turnstile
 - Alertas de operação, teste de carga, auditoria de acessibilidade com leitor de tela
 - Voz: fase 2 do produto
