@@ -80,6 +80,7 @@ export function Room({
   const [older, setOlder] = useState<boolean | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [online, setOnline] = useState(false);
+  const [lost, setLost] = useState(false);
   const [present, setPresent] = useState(0);
   const [typing, setTyping] = useState<Record<string, { name: string; at: number }>>({});
   const [text, setText] = useState('');
@@ -128,8 +129,9 @@ export function Room({
       }
     };
     const s = openSocket(`/ws/rooms/${id}`, {
-      state: (open) => {
+      state: (open, gone) => {
         setOnline(open);
+        if (gone) setLost(true);
         if (open) onEvent?.({ t: 'open' });
         if (open) void catchUp().catch(() => {});
       },
@@ -253,6 +255,14 @@ export function Room({
     .filter((v) => v.at)
     .map((v) => v.name);
 
+  if (lost)
+    return (
+      <Empty text={t('chatLost')}>
+        <Link to="/" className="btn-soft">
+          {t('home')}
+        </Link>
+      </Empty>
+    );
   return (
     <Load q={first}>
       {(d) => {

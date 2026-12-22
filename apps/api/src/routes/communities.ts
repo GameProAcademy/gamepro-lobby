@@ -264,6 +264,8 @@ export function communityRoutes(app: Hono<App>) {
       // Hierarquia: ninguém age sobre o dono, sobre si mesmo ou sobre cargo igual/superior.
       if (target === a.community.owner_id || target === user.id || t.position >= a.position)
         throw forbidden('hierarchy');
+      // Banido só sai do banimento por "desbanir": expulsar, por exemplo, apagaria o registro e liberaria a volta.
+      if ((t.status === 'banned') !== (p.action === 'unban')) throw notFound();
       const link = `/c/${a.community.slug}`;
       if (p.action === 'approve') {
         const ta = await communityAccess(db, { id }, { ...user, id: target, staff_role: null });

@@ -471,6 +471,14 @@ describe('chat e DMs', () => {
     await call(bruno, 'POST', `/api/communities/${slug}/leave`, {});
     expect((await call(bruno, 'POST', `/api/communities/${slug}/join`, {})).body.error).toBe('banned');
     await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, {
+      action: 'kick',
+      reason: 'expulsar não pode desfazer o banimento',
+    });
+    expect(
+      (await sql.query(`select 1 from memberships where user_id = $1 and status = 'banned'`, [B.id]))
+        .rowCount,
+    ).toBe(1);
+    await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, {
       action: 'unban',
       reason: 'apelação aceita',
     });

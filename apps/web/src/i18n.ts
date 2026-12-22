@@ -1723,6 +1723,13 @@ const M = {
     'Confirma tu asistencia al evento para entrar.',
     'Confirmez votre présence pour entrer.',
   ],
+  chatLost: [
+    'Você não tem mais acesso a esta conversa.',
+    'Já não tens acesso a esta conversa.',
+    'You no longer have access to this conversation.',
+    'Ya no tienes acceso a esta conversación.',
+    'Vous n’avez plus accès à cette conversation.',
+  ],
   assistant: ['GamePro AI', 'GamePro AI', 'GamePro AI', 'GamePro AI', 'GamePro AI'],
   aiIntro: [
     'Um assistente que só age quando você pede.',

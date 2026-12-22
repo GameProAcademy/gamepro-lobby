@@ -1,5 +1,5 @@
 import { mediaPage, REACTIONS } from '@lobby/shared';
-import { ExternalLink, Play, Users } from 'lucide-react';
+import { ExternalLink, LoaderCircle, Play, Users } from 'lucide-react';
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, queryClient, signIn, useApi, useMe, useSend, type Card, type EventCard } from '../api';
@@ -38,6 +38,10 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
   const target = useRef<Target>({ playing: false, position: 0, at: 0 });
   /** Momento do último comando nosso: o que o player relatar logo depois não foi a pessoa. */
   const ours = useRef(0);
+  /** O player já aceita comandos. Antes disso ele pode estar pedindo algo à pessoa (login, idade, cookies). */
+  const ready = useRef(false);
+  /** Desde quando mandamos tocar e o player segue parado. */
+  const stuck = useRef(0);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'ready' | 'failed' | 'narrow'>('idle');
   const [following, setFollowing] = useState(!host);
   const [blocked, setBlocked] = useState(false);
@@ -57,8 +61,13 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
   const apply = useCallback(
     (now: boolean) => {
       const p = player.current;
-      if (!p || !media.synced || host || !follow.current) return;
+      if (!p || !ready.current || !media.synced || host || !follow.current) return;
       const state = p.state();
+      if (state === 'paused' && target.current.playing) {
+        stuck.current ||= Date.now();
+        // Nem todo provedor avisa que o navegador barrou o início automático.
+        if (Date.now() - stuck.current > 4000) setBlocked(true);
+      } else stuck.current = 0;
       if (state === 'busy' && !now) return;
       const want = where(target.current);
       if (Math.abs(p.time() - want) > DRIFT) {
@@ -86,12 +95,15 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
   }, [bus, apply]);
   useEffect(() => () => player.current?.destroy(), []);
 
-  const report = (playing: boolean) => {
-    setBlocked(false);
+  const report = (playing: boolean, at?: number) => {
+    if (playing) {
+      setBlocked(false);
+      stuck.current = 0;
+    }
     const p = player.current;
-    if (!p || !media.synced) return;
+    if (!p || !ready.current || !media.synced) return;
     if (host) {
-      const position = Math.max(0, p.time());
+      const position = Math.max(0, at ?? p.time());
       // Voltar de um engasgo no mesmo ponto não é mudança.
       if (playing === target.current.playing && Math.abs(position - where(target.current)) < 1.5) return;
       target.current = { playing, position, at: performance.now() };
@@ -102,6 +114,23 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
   useEffect(() => {
     reportRef.current = report;
   });
+  // Salto na barra do anfitrião: confere pelo relógio do player, porque nem todo provedor avisa com a posição certa.
+  // Engasgo e anúncio só atrasam, não são salto.
+  useEffect(() => {
+    if (!host || !media.synced) return;
+    let last: { time: number; at: number } | undefined;
+    const i = setInterval(() => {
+      const p = player.current;
+      const state = ready.current ? p?.state() : 'busy';
+      if (!p || !state || state === 'busy') return;
+      const now = { time: p.time(), at: performance.now() };
+      const moved = last ? now.time - last.time : 0;
+      const passed = last ? (now.at - last.at) / 1000 : 0;
+      last = now;
+      if (moved < -1 || moved > passed + DRIFT) reportRef.current(state === 'playing');
+    }, 2000);
+    return () => clearInterval(i);
+  }, [host, media.synced]);
   const start = async () => {
     const el = box.current;
     if (!el) return;
@@ -111,13 +140,15 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
     try {
       player.current = await mountPlayer(el, media, {
         ready: () => {
-          setPhase('ready');
+          ready.current = true;
           setTimeout(() => apply(true));
         },
-        change: (playing) => reportRef.current(playing),
+        change: (playing, position) => reportRef.current(playing, position),
         blocked: () => setBlocked(true),
         failed: () => setPhase('failed'),
       });
+      // Descobre o player assim que ele existe: o que a Twitch pede à pessoa aparece nele.
+      setPhase((x) => (x === 'loading' ? 'ready' : x));
     } catch {
       setPhase('failed');
     }
@@ -144,7 +175,11 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
                   disabled={phase === 'loading'}
                   onClick={() => void start()}
                 >
-                  <Play size={20} />
+                  {phase === 'loading' ? (
+                    <LoaderCircle size={20} className="animate-spin" />
+                  ) : (
+                    <Play size={20} />
+                  )}
                   {t('loadPlayer')}
                 </button>
                 <p className="max-w-[44ch] text-sm text-dim">
