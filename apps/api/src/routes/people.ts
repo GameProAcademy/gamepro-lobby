@@ -1,7 +1,7 @@
 import { ACHIEVEMENTS, input, NOTIFICATION_CATEGORIES, xpForLevel, XP_RULES } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { blockedBetween, celebrateSoon, notify } from '../access';
+import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
 import { ApiError, body, forbidden, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 import { award, metrics } from '../xp';
 
@@ -413,10 +413,12 @@ export function peopleRoutes(app: Hono<App>) {
   });
 
   app.get('/api/leaderboard', async (c) => {
-    me(c);
+    const user = me(c);
     const period = { week: 7, month: 30 }[c.req.query('period') ?? ''] ?? null;
     const game = c.req.query('game') || null;
     const community = c.req.query('community') ? uuid(c.req.query('community')) : null;
+    // Ranking de comunidade segue a visibilidade dela, e só conta quem é membro.
+    if (community) mustRead(await communityAccess(c.get('db'), { id: community }, user), user);
     // Ranking usa o ledger (com limites diários e reversões), nunca contagem bruta de mensagens.
     const rows = await c.get('db').q(
       `select ${USER_CARD('u')} as card, s.xp from (
@@ -424,7 +426,9 @@ export function peopleRoutes(app: Hono<App>) {
           where ($1::int is null or created_at > now() - $1 * interval '1 day')
             and ($2::text is null or game_id = $2) and ($3::uuid is null or community_id = $3)
           group by user_id having sum(amount) > 0 order by 2 desc limit 100) s
-         join users u on u.id = s.user_id where not u.is_private order by s.xp desc, u.handle limit 50`,
+         join users u on u.id = s.user_id where not u.is_private
+           and ($3::uuid is null or exists (select 1 from memberships m where m.community_id = $3 and m.user_id = u.id and m.status = 'active'))
+         order by s.xp desc, u.handle limit 50`,
       [period, game, community],
     );
     return c.json({ rows });

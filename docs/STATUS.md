@@ -23,13 +23,12 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
 - Notificações no app com preferências; denúncias e moderação
 - Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade
+- Grupos de mensagem, cargos com permissões e ranking por comunidade
 - Painel da equipe: métricas, usuários (busca, suspensão, funções), denúncias, jogos e auditoria
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
 ## Parcial
 
-- Grupos de mensagem e criação de cargos: existem na API, sem tela
-- Ranking por comunidade: existe na API, sem tela
 - Threads: há resposta a mensagem e a comentário, não uma visão separada
 - Painel admin: sem gestão de conquistas ou de XP
 - Eventos: sem lembretes, recorrência ou calendário

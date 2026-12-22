@@ -95,6 +95,48 @@ export function chatRoutes(app: Hono<App>) {
     return c.json({ id }, 201);
   });
 
+  // Grupos: qualquer participante chama gente nova (respeitando bloqueios e quem aceita mensagens) e qualquer um sai.
+  app.post('/api/conversations/:id/members', async (c) => {
+    const user = await writer(c);
+    const { userId } = await body(c, z.object({ userId: z.uuid() }));
+    const id = uuid(c.req.param('id'));
+    await c.get('db').tx(async (db) => {
+      const { conv } = await conversationAccess(db, id, user);
+      if (conv.kind !== 'group') throw notFound();
+      await db.one('select 1 as ok from conversations where id = $1 for update', [id]);
+      const n = await db.one<{ n: number }>(
+        'select count(*) as n from conversation_members where conversation_id = $1',
+        [id],
+      );
+      if ((n?.n ?? 0) >= 10) throw new ApiError(409, 'limit_reached');
+      await canDm(db, user.id, userId);
+      await db.q('insert into conversation_members values ($1,$2) on conflict do nothing', [id, userId]);
+      await notify(
+        c,
+        db,
+        userId,
+        'message',
+        user.id,
+        `/messages/${id}`,
+        { title: conv.name, group: true },
+        `group:${id}`,
+      );
+    });
+    return c.json({ ok: true });
+  });
+  app.delete('/api/conversations/:id/members/me', async (c) => {
+    const user = me(c);
+    const db = c.get('db');
+    const { conv } = await conversationAccess(db, uuid(c.req.param('id')), user);
+    if (conv.kind !== 'group') throw notFound();
+    await db.q('delete from conversation_members where conversation_id = $1 and user_id = $2', [
+      conv.id,
+      user.id,
+    ]);
+    after(c, async () => c.env.ROOMS?.getByName(conv.id).kick(user.id));
+    return c.json({ ok: true });
+  });
+
   app.get('/api/conversations/:id/messages', async (c) => {
     const user = me(c);
     const db = c.get('db');

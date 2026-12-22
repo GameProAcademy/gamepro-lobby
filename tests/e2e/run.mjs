@@ -361,6 +361,50 @@ try {
     await alice.getByTestId('pick').setInputFiles(photo);
     await alice.getByText('Não consegui ler esta imagem').waitFor();
   });
+  await it('grupo entre amigos, cargo com permissões e ranking da comunidade', async () => {
+    const ids = Object.fromEntries(
+      (await sql.query('select handle, id from users')).rows.map((r) => [r.handle, r.id]),
+    );
+    await sql.query(
+      `insert into friendships (user_a, user_b, requested_by, status) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $1, 'accepted') on conflict do nothing`,
+      [ids.alice, ids.bruno],
+    );
+    await alice.goto(`${ORIGIN}/messages`);
+    await alice.getByRole('button', { name: 'Criar grupo' }).click();
+    const dlg = alice.getByRole('dialog');
+    await field(dlg, 'Nome').fill('Quinteto de sexta');
+    await dlg.getByRole('checkbox', { name: 'Bruno' }).check();
+    await dlg.getByRole('button', { name: 'Criar grupo' }).click();
+    await alice.getByRole('heading', { name: 'Quinteto de sexta' }).waitFor();
+    await bruno.goto(`${ORIGIN}/messages`);
+    await bruno.getByText('Quinteto de sexta').click();
+    await bruno.getByRole('button', { name: 'Pessoas do grupo' }).click();
+    await bruno.getByRole('dialog').getByRole('button', { name: 'Sair do grupo' }).click();
+    await bruno.getByText('Você deixa de ver as mensagens').waitFor();
+    await bruno.getByRole('dialog').getByRole('button', { name: 'Sair do grupo' }).click();
+    await bruno.waitForURL(`${ORIGIN}/messages`);
+    await bruno.getByText('Quinteto de sexta').waitFor({ state: 'detached' });
+
+    await alice.goto(`${ORIGIN}/c/${slug}`);
+    await alice.getByRole('tab', { name: 'Cargos' }).click();
+    await alice.getByRole('button', { name: 'Criar cargo' }).click();
+    await field(dlg, 'Nome').fill('Capitã');
+    await dlg.getByRole('checkbox', { name: 'Criar eventos' }).check();
+    await dlg.getByRole('button', { name: 'Salvar alterações' }).click();
+    await alice.getByRole('listitem').filter({ hasText: 'Capitã' }).getByText('Criar eventos').waitFor();
+    await alice.screenshot({ path: `${SHOTS}/cargos.png` });
+    await alice.getByRole('tab', { name: 'Ranking' }).click();
+    await alice.getByRole('tabpanel').or(alice.locator('main ol')).first().waitFor();
+    for (const name of ['Cargos', 'Ranking']) {
+      await alice.setViewportSize({ width: 360, height: 800 });
+      await alice.getByRole('tab', { name }).click();
+      await alice.waitForTimeout(250);
+      assert.ok((await overflow(alice)) <= 0, `rolagem lateral em ${name}`);
+    }
+    await alice.getByRole('tab', { name: 'Cargos' }).click();
+    await alice.screenshot({ path: `${SHOTS}/cargos-360.png` });
+    await alice.setViewportSize({ width: 1440, height: 900 });
+  });
   await it('administração: suspende e restaura pela tela; quem não é da equipe não vê', async () => {
     const carla = await person('carla', { width: 1440, height: 900 }, 'reduce');
     await carla.goto(`${ORIGIN}/admin`);

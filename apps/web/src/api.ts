@@ -57,7 +57,7 @@ export interface CommunityCard {
 export interface CommunityPage {
   community: CommunityCard & { rules: string; permissions: Permission[]; limited: boolean; isOwner: boolean };
   channels: { id: string; name: string; slow_mode_seconds: number }[];
-  roles: { id: string; name: string; permissions: string[]; position: number }[];
+  roles: { id: string; name: string; permissions: string[]; position: number; is_default: boolean }[];
   members: { card: Card; role: string; roleId: string; status: string; timeout_until: string | null }[];
 }
 export interface TopicCard {
