@@ -11,7 +11,7 @@ GamePro AI com o modelo real: resumo, pergunta com fonte, rascunho e opinião so
 
 Também: vaga de time do anúncio à partida concluída; denúncia, remoção, fechar tópico, silêncio, banimento com o chat aberto e expulsão; Kick e Twitch ao vivo no player oficial.
 
-Só testado fora de produção: logout global, exclusão de conta e a entrega de aviso num aparelho de verdade.
+Só testado fora de produção: logout global, exclusão de conta, a entrega de aviso num aparelho de verdade e a verificação contra robôs concluída por uma pessoa (a tela abre e recusa automação).
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 

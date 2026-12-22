@@ -37,7 +37,7 @@ export function HumanCheck() {
     if (!open) return;
     const hear = (e: MessageEvent<{ human?: string; humanError?: boolean }>) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
-      if (e.data.humanError) setFailed(true);
+      if (e.data.humanError !== undefined) setFailed(e.data.humanError);
       if (e.data.human)
         void act(() => api('/api/human', 'POST', { token: e.data.human })).then((ok) =>
           finishRef.current(ok),
