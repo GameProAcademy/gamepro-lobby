@@ -50,7 +50,7 @@ export function createApp() {
     for (const [k, v] of Object.entries(h)) c.res.headers.set(k, v);
   });
 
-  app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/health', (c) => c.json({ ok: true, version: c.env.VERSION ?? 'dev' }));
 
   // CSRF: toda escrita da API exige mesma origem e JSON (além do cookie SameSite=Lax).
   app.use('*', async (c, next) => {

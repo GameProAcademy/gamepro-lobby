@@ -1,10 +1,19 @@
 # Estado em 22/12/2026
 
-Nada está publicado. "Pronto" = com persistência real e coberto por teste automatizado, em ambiente local.
+No ar em https://lobby.gamepro.gg, só para contas de teste liberadas no GamePro ID e sem indexação.
+"Pronto" = com persistência real e coberto por teste automatizado.
+
+## Validado em produção, com duas contas reais
+
+Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo nos dois sentidos, tópico, resposta com aviso ao vivo, mensagem direta, XP, conquista e subida de nível.
+
+Só testado fora de produção: logout global, LFG, eventos, moderação, banimento e exclusão de conta.
+
+Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 
 ## Pronto
 
-- Login OIDC (contra provedor de teste), logout e logout global
+- Login OIDC, logout e logout global
 - Perfis, jogos favoritos, privacidade, exportação e exclusão de conta
 - Amigos, bloqueios e presença
 - Comunidades: públicas, com aprovação e por convite; cargos, permissões, convites, canais, auditoria
@@ -34,5 +43,4 @@ Nada está publicado. "Pronto" = com persistência real e coberto por teste auto
 
 ## Bloqueios
 
-- Cloudflare: inventário e publicação aguardam liberação do dono
-- GamePro ID: cadastro do app e liberação do produto `lobby`
+- A conta super admin (`hyMYI9`) está configurada como administradora, mas ainda não entra: o produto `lobby` está `reserved` no GamePro ID e o painel não permite criar exceção para a própria conta. Resolve com a abertura do produto ou com uma mudança pequena no Core.

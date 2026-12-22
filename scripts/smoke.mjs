@@ -3,23 +3,19 @@ import assert from 'node:assert/strict';
 
 const origin = process.argv[2] ?? 'https://lobby.gamepro.gg';
 const get = (path, init) => fetch(origin + path, { redirect: 'manual', ...init });
-for (let i = 0; ; i++) {
-  // Cinco respostas JSON seguidas: durante a propagação, parte da borda ainda responde a versão anterior.
-  let good = 0;
-  while (good < 5) {
-    const ok = await get('/ready')
-      .then((r) => r.json())
-      .then(
-        (j) => j.ready === true,
-        () => false,
-      );
-    if (!ok) break;
-    good++;
-  }
-  if (good === 5) break;
-  if (i >= 30) throw new Error('/ready não respondeu: Worker, certificado ou banco');
-  await new Promise((r) => setTimeout(r, 10_000));
+const version = process.argv[3];
+// Durante a propagação, parte da rede ainda responde a versão anterior: espera 10 respostas seguidas do commit publicado.
+for (let i = 0, streak = 0; streak < 10; i++) {
+  if (i >= 200)
+    throw new Error(`versão ${version ?? 'atual'} não estabilizou: Worker, certificado ou propagação`);
+  const now = await get('/health').then(
+    (r) => r.json().catch(() => ({})),
+    () => ({}),
+  );
+  streak = now.ok && (!version || now.version === version) ? streak + 1 : 0;
+  await new Promise((r) => setTimeout(r, streak ? 500 : 3000));
 }
+assert.deepEqual(await (await get('/ready')).json(), { ready: true });
 const home = await get('/');
 assert.equal(home.status, 200);
 const html = await home.text();

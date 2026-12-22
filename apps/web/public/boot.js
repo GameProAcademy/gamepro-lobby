@@ -1,19 +1,23 @@
 // Durante um deploy, o HTML novo pode pedir um arquivo a um ponto da rede que ainda tem a versão anterior.
 // Recarrega até 3 vezes, com intervalo crescente. Fica fora do pacote porque o próprio pacote pode ser o arquivo ausente.
+function retry() {
+  try {
+    const last = JSON.parse(sessionStorage.getItem('boot') || '{"n":0,"at":0}');
+    const n = Date.now() - last.at > 60000 ? 0 : last.n;
+    if (n >= 3) return;
+    sessionStorage.setItem('boot', JSON.stringify({ n: n + 1, at: Date.now() }));
+    setTimeout(() => location.reload(), 1500 * (n + 1));
+  } catch {
+    // Sem sessionStorage não há como limitar as tentativas; melhor não recarregar.
+  }
+}
 addEventListener(
   'error',
   (e) => {
     const url = e.target && (e.target.src || e.target.href);
-    if (!url || !String(url).includes('/assets/')) return;
-    try {
-      const last = JSON.parse(sessionStorage.getItem('boot') || '{"n":0,"at":0}');
-      const n = Date.now() - last.at > 60000 ? 0 : last.n;
-      if (n >= 3) return;
-      sessionStorage.setItem('boot', JSON.stringify({ n: n + 1, at: Date.now() }));
-      setTimeout(() => location.reload(), 1500 * (n + 1));
-    } catch {
-      // Sem sessionStorage não há como limitar as tentativas; melhor não recarregar.
-    }
+    if (url && String(url).includes('/assets/')) retry();
   },
   true,
 );
+// Tela carregada sob demanda por uma aba aberta antes do deploy.
+addEventListener('vite:preloadError', retry);

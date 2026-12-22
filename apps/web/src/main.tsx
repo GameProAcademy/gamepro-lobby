@@ -130,6 +130,7 @@ function Shell() {
         if (e.t === 'notify') {
           refresh('/api/notifications');
           refresh('/api/me');
+          refresh('/api/topics/'); // tópico aberto mostra a resposta sem recarregar
         }
         if (e.t === 'dm') refresh('/api/conversations');
       },
