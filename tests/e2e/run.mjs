@@ -271,6 +271,38 @@ try {
     });
     assert.equal(failures, 2, 'falhou uma vez e recarregou uma vez');
   });
+  await it('administração: suspende e restaura pela tela; quem não é da equipe não vê', async () => {
+    const carla = await person('carla', { width: 1440, height: 900 }, 'reduce');
+    await carla.goto(`${ORIGIN}/admin`);
+    await carla.getByText('Contas novas em 7 dias').waitFor();
+    await carla.getByRole('tab', { name: 'Usuários' }).click();
+    await carla.getByRole('searchbox').fill('bruno');
+    const row = carla.getByRole('listitem').filter({ hasText: '@bruno' });
+    await row.getByRole('button', { name: 'Suspender' }).click();
+    const dlg = carla.getByRole('dialog');
+    await field(dlg, 'Motivo (a pessoa vê)').fill('teste do painel');
+    await dlg.getByRole('button', { name: 'Suspender' }).click();
+    await row.getByText('Suspenso até').waitFor();
+    await bruno.goto(`${ORIGIN}/notifications`);
+    await bruno.getByText('Sua conta foi suspensa').waitFor();
+    await row.getByRole('button', { name: 'Encerrar suspensão' }).click();
+    await field(dlg, 'Motivo (a pessoa vê)').fill('fim do teste');
+    await dlg.getByRole('button', { name: 'Encerrar suspensão' }).click();
+    await row.getByRole('button', { name: 'Suspender' }).waitFor();
+    await carla.getByRole('tab', { name: 'Auditoria' }).click();
+    await carla.getByText('Suspendeu uma conta').first().waitFor();
+    for (const width of [360, 768, 1440]) {
+      await carla.setViewportSize({ width, height: 900 });
+      for (const name of ['Visão geral', 'Usuários', 'Denúncias', 'Jogos', 'Auditoria']) {
+        await carla.getByRole('tab', { name }).click();
+        await carla.waitForTimeout(250);
+        assert.ok((await overflow(carla)) <= 0, `rolagem lateral em ${name} a ${width}px`);
+        if (width !== 768) await carla.screenshot({ path: `/tmp/admin-${width}-${name}.png` });
+      }
+    }
+    await alice.goto(`${ORIGIN}/admin`);
+    await alice.getByText('Isto não existe').waitFor();
+  });
   await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
     const routes = [

@@ -50,7 +50,7 @@ const LfgDetail = lazy(() => play().then((m) => ({ default: m.LfgDetail })));
 const Events = lazy(() => play().then((m) => ({ default: m.Events })));
 const EventDetail = lazy(() => play().then((m) => ({ default: m.EventDetail })));
 const Games = lazy(() => play().then((m) => ({ default: m.Games })));
-const Admin = lazy(() => play().then((m) => ({ default: m.Admin })));
+const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
 type Item = { to: string; key: Key; icon: typeof House; auth?: boolean };
 const NAV: Item[] = [

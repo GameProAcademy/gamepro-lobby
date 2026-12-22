@@ -5,7 +5,7 @@ No ar em https://lobby.gamepro.gg, só para contas de teste liberadas no GamePro
 
 ## Validado em produção, com duas contas reais
 
-Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo nos dois sentidos, tópico, resposta com aviso ao vivo, mensagem direta, XP, conquista e subida de nível.
+Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo nos dois sentidos, tópico, resposta com aviso ao vivo, mensagem direta, XP, conquista, subida de nível e entrada do super admin (`hyMYI9`) na Administração, com o produto ainda `reserved` (gamepro-core #101).
 
 Só testado fora de produção: logout global, LFG, eventos, moderação, banimento e exclusão de conta.
 
@@ -22,14 +22,15 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - LFG e eventos multi-game
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
 - Notificações no app com preferências; denúncias e moderação
+- Painel da equipe: métricas, usuários (busca, suspensão, funções), denúncias, jogos e auditoria
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
 ## Parcial
 
-- Grupos de mensagem, criação de cargos, sanções e cadastro de jogos pela equipe: existem na API, sem tela
+- Grupos de mensagem e criação de cargos: existem na API, sem tela
 - Ranking por comunidade: existe na API, sem tela
 - Threads: há resposta a mensagem e a comentário, não uma visão separada
-- Painel admin: métricas, denúncias e auditoria; sem gestão de usuários, conquistas ou XP
+- Painel admin: sem gestão de conquistas ou de XP
 - Eventos: sem lembretes, recorrência ou calendário
 - Watch Party: só como tipo de evento
 
@@ -40,7 +41,3 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Sala de Watch Party com player, GIFs, Web Push, apelação, Turnstile
 - Alertas de operação, teste de carga, auditoria de acessibilidade com leitor de tela
 - Voz: fase 2 do produto
-
-## Bloqueios
-
-- A conta super admin (`hyMYI9`) está configurada como administradora, mas ainda não entra: o produto `lobby` está `reserved` no GamePro ID e o painel não permite criar exceção para a própria conta. Resolve com a abertura do produto ou com uma mudança pequena no Core.

@@ -15,7 +15,7 @@ import {
   type Notice,
 } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
-import { useDates, useT, type Key } from '../i18n';
+import { hasKey, useDates, useT, type Key } from '../i18n';
 import {
   Avatar,
   Confirm,
@@ -524,8 +524,10 @@ export function Ranking() {
   );
 }
 
-const noticeKey = (n: Notice): Key =>
-  n.category === 'friend' && n.data.accepted
+const noticeKey = (n: Notice): Key => {
+  const mod = `n_mod_${String(n.data.action)}`;
+  if (n.category === 'moderation' && hasKey(mod)) return mod;
+  return n.category === 'friend' && n.data.accepted
     ? 'n_friend_ok'
     : n.category === 'reply' && n.data.solution
       ? 'n_solution'
@@ -534,6 +536,7 @@ const noticeKey = (n: Notice): Key =>
           ? 'n_lfg_yes'
           : 'n_lfg_no'
         : `n_${n.category}`;
+};
 export function Notifications() {
   const t = useT();
   const act = useAct();

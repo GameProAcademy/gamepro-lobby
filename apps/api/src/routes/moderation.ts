@@ -2,7 +2,7 @@ import { input } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { audit, communityAccess, conversationAccess, mustCan, mustStaff, notify } from '../access';
-import { body, int, me, notFound, uuid, writer, type App } from '../http';
+import { body, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 
 export function moderationRoutes(app: Hono<App>) {
   app.post('/api/reports', async (c) => {
@@ -104,15 +104,39 @@ export function moderationRoutes(app: Hono<App>) {
       metrics: await db.one(
         `select (select count(*) from users where iss <> 'deleted') as users, (select count(*) from users where created_at > now() - interval '7 days') as new_users_7d,
            (select count(distinct user_id) from sessions where created_at > now() - interval '7 days') as signed_in_7d,
-           (select count(*) from communities where deleted_at is null) as communities, (select count(*) from topics where deleted_at is null) as topics,
+           (select count(*) from communities where deleted_at is null) as communities, (select count(*) from topics t join communities c on c.id = t.community_id where t.deleted_at is null and c.deleted_at is null) as topics,
            (select count(*) from messages where created_at > now() - interval '1 day') as messages_24h, (select count(*) from lfg_sessions) as lfg,
            (select count(*) from events) as events, (select count(*) from reports where status = 'open') as open_reports,
            pg_database_size(current_database()) as db_bytes`,
       ),
       audit: await db.q(
-        'select e.id, e.action, e.target, e.reason, e.created_at, u.handle as actor from audit_events e left join users u on u.id = e.actor_id order by e.id desc limit 50',
+        `select e.id, e.action, e.reason, e.created_at, u.handle as actor, t.handle as target
+           from audit_events e left join users u on u.id = e.actor_id
+           left join users t on (e.action like 'user.%' or e.action like 'member.%') and t.id::text = e.target
+          order by e.id desc limit 50`,
       ),
     });
+  });
+  app.get('/api/admin/users', async (c) => {
+    mustStaff(me(c), 'moderator');
+    const q = (c.req.query('q') ?? '')
+      .trim()
+      .slice(0, 40)
+      .replace(/[\\%_]/g, '\\$&');
+    const only = c.req.query('only') ?? '';
+    const page = int(c.req.query('page') ?? '1');
+    const rows = await c.get('db').q(
+      `select ${USER_CARD('u')} as card, u.gamepro_id, u.staff_role, u.created_at, u.last_seen_at,
+              case when u.suspended_until > now() then u.suspended_until end as suspended_until,
+              (select count(*) from reports r where r.target_type = 'user' and r.target_id = u.id::text and r.status = 'open') as reports
+         from users u
+        where u.iss <> 'deleted'
+          and ($1 = '' or (u.handle || ' ' || u.display_name) ilike '%' || $1 || '%' or u.gamepro_id = $1)
+          and ($2 <> 'suspended' or u.suspended_until > now()) and ($2 <> 'staff' or u.staff_role is not null)
+        order by u.last_seen_at desc, u.id limit 31 offset $3`,
+      [q, only, (page - 1) * 30],
+    );
+    return c.json({ users: rows.slice(0, 30), more: rows.length > 30 });
   });
   app.post('/api/admin/users/:id', async (c) => {
     const user = await writer(c);
@@ -157,6 +181,16 @@ export function moderationRoutes(app: Hono<App>) {
       await notify(c, db, target, 'moderation', null, '/', { action: p.action, reason: p.reason });
     });
     return c.json({ ok: true });
+  });
+  app.get('/api/admin/games', async (c) => {
+    mustStaff(me(c), 'admin');
+    return c.json({
+      games: await c
+        .get('db')
+        .q(
+          'select id, name, genre, accent, modes, ranks, roles, regions, max_party, active from games order by sort_order, name',
+        ),
+    });
   });
   app.put('/api/admin/games/:id', async (c) => {
     const user = await writer(c);

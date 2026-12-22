@@ -33,7 +33,6 @@ import {
   useAct,
   useGame,
 } from '../ui';
-import { Moderation } from './community';
 
 const soon = (h: number) => {
   const d = new Date(Date.now() + h * 3_600_000);
@@ -688,50 +687,6 @@ export function Games() {
           </section>
         ))}
       </div>
-    </>
-  );
-}
-
-export function Admin() {
-  const t = useT();
-  const me = useMe();
-  const { num, ago } = useDates();
-  const q = useApi<{
-    metrics: Record<string, number>;
-    audit: { id: number; action: string; actor: string | null; reason: string | null; created_at: string }[];
-  }>(me?.staff_role && me.staff_role !== 'moderator' ? '/api/admin/overview' : null);
-  if (!me?.staff_role) return <Empty text={t('notFound')} />;
-  return (
-    <>
-      <PageHead title={t('admin')} />
-      {q.data && (
-        <dl className="panel mb-8 grid grid-cols-2 gap-x-6 gap-y-5 p-6 sm:grid-cols-3 xl:grid-cols-5">
-          {Object.entries(q.data.metrics).map(([k, v]) => (
-            <div key={k}>
-              <dt className="text-sm text-dim">{k}</dt>
-              <dd className="font-display text-2xl font-semibold tabular-nums">
-                {k === 'db_bytes' ? `${num(Math.round(v / 1_048_576))} MB` : num(v)}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <Moderation />
-      {q.data && (
-        <>
-          <h2 className="mt-8 mb-3 text-lg">{t('auditLog')}</h2>
-          <ul className="panel divide-y divide-line/70">
-            {q.data.audit.map((e) => (
-              <li key={e.id} className="flex flex-wrap gap-x-4 px-4 py-2.5">
-                <span className="font-medium">{e.action}</span>
-                <span className="text-dim">@{e.actor ?? '–'}</span>
-                <span className="text-dim">{e.reason}</span>
-                <span className="ml-auto text-sm text-dim">{ago(e.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
     </>
   );
 }
