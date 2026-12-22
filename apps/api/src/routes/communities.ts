@@ -320,15 +320,47 @@ export function communityRoutes(app: Hono<App>) {
       // Ninguém cria cargo mais forte que o próprio: só o dono concede "administer".
       if (p.permissions.includes('administer') && a.community.owner_id !== user.id)
         throw forbidden('hierarchy');
-      await db.q(
-        `insert into community_roles (community_id, name, permissions, position) values ($1,$2,$3,10)
-         on conflict (community_id, name) do update set permissions = excluded.permissions where community_roles.position < 30`,
-        [a.community.id, p.name, p.permissions],
+      const n = await db.one<{ n: number }>(
+        'select count(*) as n from community_roles where community_id = $1',
+        [a.community.id],
       );
+      // Cargo existente só muda se estiver abaixo do de quem edita; o cargo Admin (30) é fixo.
+      const saved = await db.one(
+        `insert into community_roles (community_id, name, permissions, position) values ($1,$2,$3,10)
+         on conflict (community_id, name) do update set permissions = excluded.permissions
+           where community_roles.position < least($4::bigint, 30) returning id`,
+        [a.community.id, p.name, p.permissions, a.position],
+      );
+      if (!saved) throw forbidden('hierarchy');
+      if ((n?.n ?? 0) > 25) throw new ApiError(409, 'limit_reached');
       await audit(db, user, 'role.save', p.name, {
         communityId: a.community.id,
         metadata: { permissions: p.permissions },
       });
+    });
+    return c.json({ ok: true });
+  });
+
+  app.delete('/api/communities/:slug/roles/:id', async (c) => {
+    const user = await writer(c);
+    const id = uuid(c.req.param('id'));
+    await c.get('db').tx(async (db) => {
+      const a = await communityAccess(db, { slug: c.req.param('slug') }, user);
+      mustCan(a, 'administer');
+      const role = await db.one<{ name: string; position: number; is_default: boolean }>(
+        'select name, position, is_default from community_roles where id = $1 and community_id = $2 for update',
+        [id, a.community.id],
+      );
+      if (!role) throw notFound();
+      if (role.is_default || role.position >= Math.min(a.position, 30)) throw forbidden('hierarchy');
+      // Quem tinha o cargo volta ao de membro comum.
+      await db.q(
+        `update memberships set role_id = (select id from community_roles where community_id = $1 and is_default)
+          where community_id = $1 and role_id = $2`,
+        [a.community.id, id],
+      );
+      await db.q('delete from community_roles where id = $1', [id]);
+      await audit(db, user, 'role.delete', role.name, { communityId: a.community.id });
     });
     return c.json({ ok: true });
   });

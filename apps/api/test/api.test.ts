@@ -533,6 +533,75 @@ describe('amigos, LFG e eventos', () => {
   });
 });
 
+describe('grupos, cargos e ranking da comunidade', () => {
+  it('grupo: chama gente, sai na hora e perde o acesso; DM não tem saída', async () => {
+    const id = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id], name: 'Trio de treino' }))
+      .body.id;
+    const read = async (c: string) => (await call(c, 'GET', `/api/conversations/${id}/messages`)).status;
+    expect(await read(carla)).toBe(404);
+    expect((await call(carla, 'POST', `/api/conversations/${id}/members`, { userId: C.id })).status).toBe(
+      404,
+    );
+    expect((await call(bruno, 'POST', `/api/conversations/${id}/members`, { userId: C.id })).status).toBe(
+      200,
+    );
+    expect(await read(carla)).toBe(200);
+    kicks.length = 0;
+    await call(carla, 'DELETE', `/api/conversations/${id}/members/me`, {});
+    expect([await read(carla), kicks]).toEqual([404, [C.id]]);
+    await call(carla, 'PATCH', '/api/me', { dmPolicy: 'nobody' });
+    expect((await call(bruno, 'POST', `/api/conversations/${id}/members`, { userId: C.id })).body.error).toBe(
+      'dm_closed',
+    );
+    await call(carla, 'PATCH', '/api/me', { dmPolicy: 'everyone' });
+    const dm = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id] })).body.id;
+    expect((await call(alice, 'DELETE', `/api/conversations/${dm}/members/me`, {})).status).toBe(404);
+  });
+  it('cargos: ninguém mexe em cargo igual ou acima; excluir devolve a pessoa a membro', async () => {
+    await sql.query(`update communities set created_at = now() - interval '2 days' where owner_id = $1`, [
+      A.id,
+    ]);
+    const c = (
+      await call(alice, 'POST', '/api/communities', { name: 'Escola de Cargos', visibility: 'private' })
+    ).body.slug;
+    const base = `/api/communities/${c}`;
+    const page = async () => (await call(alice, 'GET', base)).body;
+    const role = async (name: string) => (await page()).roles.find((r: Json) => r.name === name);
+    await call(bruno, 'POST', `${base}/join`, {});
+    await call(alice, 'POST', `${base}/members/${B.id}`, { action: 'approve' });
+    await call(alice, 'POST', `${base}/roles`, { name: 'Capitão', permissions: ['administer'] });
+    await call(alice, 'POST', `${base}/members/${B.id}`, {
+      action: 'role',
+      roleId: (await role('Capitão')).id,
+    });
+    // Capitão (10) administra, mas Moderator (20) está acima dele e Admin (30) é fixo até para a dona.
+    const save = (who: string, name: string) =>
+      call(who, 'POST', `${base}/roles`, { name, permissions: ['reply'] });
+    expect((await save(bruno, 'Moderator')).body.error).toBe('hierarchy');
+    expect((await role('Moderator')).permissions).toContain('moderate');
+    expect((await save(bruno, 'Capitão')).body.error).toBe('hierarchy');
+    expect((await save(alice, 'Admin')).body.error).toBe('hierarchy');
+    const drop = async (who: string, name: string) =>
+      (await call(who, 'DELETE', `${base}/roles/${(await role(name)).id}`, {})).status;
+    expect([await drop(bruno, 'Moderator'), await drop(alice, 'Member'), await drop(alice, 'Admin')]).toEqual(
+      [403, 403, 403],
+    );
+    expect(await drop(alice, 'Capitão')).toBe(200);
+    expect((await page()).members.find((m: Json) => m.card.id === B.id).role).toBe('Member');
+    // Ranking de comunidade privada: só membros.
+    const id = (await page()).community.id;
+    await sql.query(
+      `insert into xp_transactions (user_id, action, ref, amount, community_id) values ($1,'topic_created','t-rank',30,$2), ($3,'topic_created','t-rank',90,$2)`,
+      [B.id, id, C.id],
+    );
+    const rank = await call(bruno, 'GET', `/api/leaderboard?community=${id}`);
+    expect(rank.body.rows.map((r: Json) => r.card.handle)).toContain('bruno');
+    expect(rank.body.rows.map((r: Json) => r.card.handle)).not.toContain('carla');
+    await call(bruno, 'POST', `${base}/leave`, {});
+    expect((await call(bruno, 'GET', `/api/leaderboard?community=${id}`)).status).toBe(404);
+  });
+});
+
 describe('imagens', () => {
   const photo = new Uint8Array(readFileSync(new URL('./fixtures/gps.webp', import.meta.url)));
   const upload = async (cookie: string, data: Uint8Array = photo, headers: Record<string, string> = {}) => {

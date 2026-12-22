@@ -1,12 +1,38 @@
 import { REACTIONS } from '@lobby/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, Pin, Reply as ReplyIcon, Search, Send, SmilePlus, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Pencil,
+  Pin,
+  Plus,
+  Reply as ReplyIcon,
+  Search,
+  Send,
+  SmilePlus,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { api, openSocket, useApi, useMe, type Card, type ChatPage, type Message, type Picture } from '../api';
 import { useDates, useT } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
-import { Avatar, Confirm, Empty, Load, PageHead, Prose, Report, useAct } from '../ui';
+import {
+  Avatar,
+  Confirm,
+  Empty,
+  Field,
+  Form,
+  Load,
+  Modal,
+  PageHead,
+  Person,
+  Prose,
+  Report,
+  str,
+  useAct,
+} from '../ui';
 
 interface Pending {
   clientId: string;
@@ -41,6 +67,7 @@ function Room({ id }: { id: string }) {
   const [editing, setEditing] = useState<Message | null>(null);
   const [removing, setRemoving] = useState<Message | null>(null);
   const [picker, setPicker] = useState<number | null>(null);
+  const [group, setGroup] = useState(false);
   const [find, setFind] = useState<string | null>(null);
   const found = useApi<ChatPage>(find && find.length > 1 ? `${base}?q=${encodeURIComponent(find)}` : null);
   const box = useRef<HTMLDivElement>(null);
@@ -228,6 +255,11 @@ function Room({ id }: { id: string }) {
                   {online ? (present > 1 ? `${present} ${t('hereNow')}` : t('connected')) : t('reconnecting')}
                 </p>
               </div>
+              {c.kind === 'group' && (
+                <button className="icon-btn" aria-label={t('groupPeople')} onClick={() => setGroup(true)}>
+                  <Users size={19} />
+                </button>
+              )}
               <button
                 className="icon-btn"
                 aria-label={t('search')}
@@ -494,6 +526,7 @@ function Room({ id }: { id: string }) {
                 </div>
               </form>
             )}
+            {group && <GroupPeople id={id} others={c.others} onClose={() => setGroup(false)} />}
             {removing && (
               <Confirm
                 title={t('remove')}
@@ -510,8 +543,127 @@ function Room({ id }: { id: string }) {
   );
 }
 
+interface FriendRow {
+  card: Card;
+  status: string;
+}
+const useFriends = () =>
+  useApi<{ friends: FriendRow[] }>('/api/friends').data?.friends.filter((f) => f.status === 'accepted') ?? [];
+
+function GroupPeople({ id, others, onClose }: { id: string; others: Card[]; onClose: () => void }) {
+  const t = useT();
+  const act = useAct();
+  const go = useNavigate();
+  const qc = useQueryClient();
+  const [leaving, setLeaving] = useState(false);
+  const more = useFriends().filter((f) => !others.some((o) => o.id === f.card.id));
+  const refresh = () =>
+    qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/api/conv') });
+  if (leaving)
+    return (
+      <Confirm
+        title={t('leaveGroup')}
+        text={t('leaveGroupText')}
+        action={t('leaveGroup')}
+        onClose={() => setLeaving(false)}
+        onOk={async () => {
+          if (await act(() => api(`/api/conversations/${id}/members/me`, 'DELETE'))) {
+            void go('/messages');
+            void refresh();
+          }
+        }}
+      />
+    );
+  return (
+    <Modal title={t('groupPeople')} onClose={onClose}>
+      <ul className="grid gap-3">
+        {others.map((o) => (
+          <li key={o.id}>
+            <Person user={o} size={38} sub={`@${o.handle}`} />
+          </li>
+        ))}
+      </ul>
+      {more.length > 0 && others.length < 9 && (
+        <>
+          <h3 className="mt-6 mb-3 font-display text-lg font-semibold">{t('addFriend')}</h3>
+          <ul className="grid gap-3">
+            {more.map((f) => (
+              <li key={f.card.id} className="flex items-center justify-between gap-3">
+                <Person user={f.card} size={38} />
+                <button
+                  className="btn-soft"
+                  onClick={() =>
+                    void act(async () => {
+                      await api(`/api/conversations/${id}/members`, 'POST', { userId: f.card.id });
+                      await refresh();
+                    })
+                  }
+                >
+                  {t('addToGroup')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <button className="btn-bad mt-6" onClick={() => setLeaving(true)}>
+        {t('leaveGroup')}
+      </button>
+    </Modal>
+  );
+}
+
+function NewGroup({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const act = useAct();
+  const go = useNavigate();
+  const friends = useFriends();
+  return (
+    <Modal title={t('newGroup')} onClose={onClose}>
+      {friends.length ? (
+        <Form
+          action={t('newGroup')}
+          onSubmit={(f) =>
+            act(async () => {
+              const r = await api<{ id: string }>('/api/conversations', 'POST', {
+                name: str(f, 'name'),
+                userIds: f.getAll('who'),
+              });
+              void go(`/messages/${r.id}`);
+            })
+          }
+        >
+          <Field label={t('name')}>
+            <input name="name" className="field" required maxLength={60} />
+          </Field>
+          <fieldset className="grid gap-1">
+            <legend className="label">{t('friends')}</legend>
+            {friends.map((f) => (
+              <label
+                key={f.card.id}
+                className="flex min-h-12 items-center gap-3 rounded-lg px-2 hover:bg-raise"
+              >
+                <input type="checkbox" name="who" value={f.card.id} className="size-5 accent-lime" />
+                <Avatar user={f.card} size={34} />
+                <span className="truncate">{f.card.name}</span>
+              </label>
+            ))}
+          </fieldset>
+        </Form>
+      ) : (
+        <Empty text={t('groupNeedsFriends')}>
+          <Link className="btn-soft" to="/friends">
+            {t('findPlayers')}
+          </Link>
+        </Empty>
+      )}
+    </Modal>
+  );
+}
+
 export function Inbox() {
   const t = useT();
+  const [open, setOpen] = useState(false);
   const { ago } = useDates();
   const q = useApi<{
     conversations: {
@@ -525,7 +677,13 @@ export function Inbox() {
   }>('/api/conversations');
   return (
     <div className="max-w-4xl">
-      <PageHead title={t('messages')} />
+      <PageHead title={t('messages')}>
+        <button className="btn-main" onClick={() => setOpen(true)}>
+          <Plus size={18} />
+          {t('newGroup')}
+        </button>
+      </PageHead>
+      {open && <NewGroup onClose={() => setOpen(false)} />}
       <Load q={q}>
         {(d) =>
           d.conversations.length ? (

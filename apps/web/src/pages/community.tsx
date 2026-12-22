@@ -1,4 +1,5 @@
 import { Hash, Lock, Mail, Pencil, Plus, UserPlus, Users } from 'lucide-react';
+import { PERMISSIONS } from '@lobby/shared';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -13,6 +14,7 @@ import {
 } from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
+import { RankList } from '../rank';
 import {
   AuditList,
   Confirm,
@@ -174,6 +176,96 @@ export function Communities() {
   );
 }
 
+type RoleRow = CommunityPage['roles'][number];
+function Roles({
+  page,
+  run,
+}: {
+  page: CommunityPage;
+  run: (path: string, method: string, data?: unknown, done?: Key) => Promise<boolean>;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState<RoleRow | 'new' | null>(null);
+  const [drop, setDrop] = useState<RoleRow | null>(null);
+  const owner = page.community.isOwner;
+  const role = open === 'new' ? null : open;
+  return (
+    <>
+      <div className="mb-4 flex justify-end">
+        <button className="btn-main" onClick={() => setOpen('new')}>
+          <Plus size={18} />
+          {t('newRole')}
+        </button>
+      </div>
+      <ul className="panel divide-y divide-line/70">
+        {page.roles.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+            <div className="min-w-0 flex-1 basis-60">
+              <p className="font-medium">{r.name}</p>
+              <p className="text-sm text-dim">
+                {r.permissions.map((p) => t(`can_${p}` as Key)).join(', ') || t('can_nothing')}
+              </p>
+            </div>
+            {r.position < 30 && (
+              <div className="flex gap-2">
+                <button className="btn-soft" onClick={() => setOpen(r)}>
+                  {t('edit')}
+                </button>
+                {!r.is_default && (
+                  <button className="btn-ghost" onClick={() => setDrop(r)}>
+                    {t('remove')}
+                  </button>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <Modal title={role?.name ?? t('newRole')} onClose={() => setOpen(null)}>
+          <Form
+            action={t('save')}
+            onSubmit={async (f) => {
+              const data = { name: role?.name ?? str(f, 'name'), permissions: f.getAll('can') };
+              if (await run('/roles', 'POST', data, 'saved')) setOpen(null);
+            }}
+          >
+            {!role && (
+              <Field label={t('name')}>
+                <input name="name" className="field" required maxLength={40} />
+              </Field>
+            )}
+            <fieldset className="grid gap-1">
+              <legend className="label">{t('roleCan')}</legend>
+              {PERMISSIONS.filter((p) => p !== 'administer' || owner).map((p) => (
+                <label key={p} className="flex min-h-11 items-center gap-3">
+                  <input
+                    type="checkbox"
+                    name="can"
+                    value={p}
+                    className="size-5 accent-lime"
+                    defaultChecked={role ? role.permissions.includes(p) : p === 'publish' || p === 'reply'}
+                  />
+                  {t(`can_${p}`)}
+                </label>
+              ))}
+            </fieldset>
+          </Form>
+        </Modal>
+      )}
+      {drop && (
+        <Confirm
+          title={`${t('remove')}: ${drop.name}`}
+          text={t('dropRoleText')}
+          action={t('remove')}
+          onClose={() => setDrop(null)}
+          onOk={() => run(`/roles/${drop.id}`, 'DELETE')}
+        />
+      )}
+    </>
+  );
+}
+
 function EditCommunity({
   c,
   onSave,
@@ -247,7 +339,7 @@ function EditCommunity({
   );
 }
 
-type Tab = 'topics' | 'memberList' | 'rules' | 'moderation';
+type Tab = 'topics' | 'memberList' | 'ranking' | 'communityRoles' | 'rules' | 'moderation';
 export function Community() {
   const { slug = '' } = useParams();
   const t = useT();
@@ -278,7 +370,9 @@ export function Community() {
         const tabs: Tab[] = [
           'topics',
           'memberList',
+          ...(me ? (['ranking'] as const) : []),
           'rules',
+          ...(can('administer') ? (['communityRoles'] as const) : []),
           ...(can('moderate') ? (['moderation'] as const) : []),
         ];
         return (
@@ -463,6 +557,8 @@ export function Community() {
                       ))}
                     </ul>
                   )}
+                  {tab === 'ranking' && <RankList community={c.id} />}
+                  {tab === 'communityRoles' && <Roles page={d} run={run} />}
                   {tab === 'moderation' && <Moderation slug={slug} />}
                 </div>
               </div>
