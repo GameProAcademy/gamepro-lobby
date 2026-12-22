@@ -231,6 +231,8 @@ export const IMAGES = {
   totalBytes: 2_000_000_000,
 } as const;
 
+export { mediaPage, parseMedia, type Media } from './media';
+
 // ───────────── Entradas validadas
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 const images = z.array(z.uuid()).max(IMAGES.perPost).default([]);
@@ -325,8 +327,13 @@ export const input = {
     kind: z.enum(EVENT_KINDS),
     title: text(3, 100),
     description: z.string().trim().max(4000).default(''),
-    startsAt: z.iso.datetime(),
-    endsAt: z.iso.datetime(),
+    /** Uma por data. Quem repete toda semana manda as datas prontas, no fuso da pessoa (horário de verão incluso). */
+    dates: z
+      .array(z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }))
+      .min(1)
+      .max(8),
+    /** Endereço do vídeo ou canal; obrigatório em "assistir juntos". */
+    media: z.string().max(300).nullish(),
     capacity: z.number().int().min(2).max(10000).nullish(),
   }),
   report: z.object({

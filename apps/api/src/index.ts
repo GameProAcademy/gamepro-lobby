@@ -2,7 +2,7 @@ import { createApp } from './app';
 import type { Env } from './env';
 import { purgeImages } from './routes/images';
 
-export { Room, UserHub } from './realtime';
+export { Clock, Room, UserHub } from './realtime';
 const app = createApp();
 export default {
   fetch: app.fetch,

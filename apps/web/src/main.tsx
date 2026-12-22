@@ -49,6 +49,7 @@ const LfgPage = lazy(() => play().then((m) => ({ default: m.LfgPage })));
 const LfgDetail = lazy(() => play().then((m) => ({ default: m.LfgDetail })));
 const Events = lazy(() => play().then((m) => ({ default: m.Events })));
 const EventDetail = lazy(() => play().then((m) => ({ default: m.EventDetail })));
+const Watch = lazy(() => import('./pages/watch').then((m) => ({ default: m.Watch })));
 const Games = lazy(() => play().then((m) => ({ default: m.Games })));
 const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
@@ -332,6 +333,7 @@ function Root() {
             <Route path="lfg/:id" element={<LfgDetail />} />
             <Route path="events" element={<Events />} />
             <Route path="events/:id" element={<EventDetail />} />
+            <Route path="watch/:id" element={<WatchDoor />} />
             <Route path="games" element={<Games />} />
             <Route path="admin" element={<Admin />} />
             <Route path="*" element={<Missing />} />
@@ -340,6 +342,17 @@ function Root() {
       </Toasts>
     </LocaleContext>
   );
+}
+/**
+ * A sala usa os scripts oficiais do YouTube e da Twitch, liberados só no documento de /watch (CSP em apps/api/src/app.ts).
+ * Quem chega navegando pelo app precisa carregar esse documento de verdade.
+ */
+const bornInRoom = location.pathname.startsWith('/watch/');
+function WatchDoor() {
+  useEffect(() => {
+    if (!bornInRoom) location.reload();
+  }, []);
+  return bornInRoom ? <Watch /> : <Loading />;
 }
 function Missing() {
   const t = useT();

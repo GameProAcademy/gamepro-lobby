@@ -39,8 +39,14 @@ export function createApp() {
     await next();
     if (c.res.status === 101) return;
     const ws = c.env.APP_ORIGIN.replace(/^http/, 'ws');
+    // Só a sala de vídeo carrega os players oficiais; o resto do site continua sem nenhum script de terceiros.
+    const room = c.req.path.startsWith('/watch/');
+    const scripts = room ? ' https://www.youtube.com https://player.twitch.tv' : '';
+    const frames = room
+      ? 'frame-src https://www.youtube.com https://player.twitch.tv https://player.kick.com; '
+      : '';
     const h: Record<string, string> = {
-      'content-security-policy': `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER}; connect-src 'self' ${ws}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER}; connect-src 'self' ${ws}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`,
       'strict-transport-security': 'max-age=31536000',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',

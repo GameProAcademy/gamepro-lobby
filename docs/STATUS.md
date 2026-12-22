@@ -19,7 +19,8 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Comunidades: públicas, com aprovação e por convite; cargos, permissões, convites, canais, auditoria
 - Fórum: tópicos, respostas, tags, categorias, reações, menções, enquetes, favoritos, solução, fixar/fechar, edição com histórico, busca, rascunho, HTML para buscadores
 - Chat e DMs ao vivo, com recuperação após queda
-- LFG e eventos multi-game
+- LFG e eventos multi-game: repetição semanal, lembrete 15 min antes, calendário mensal, arquivo .ics, convite a amigos
+- Assistir juntos: YouTube e vídeos gravados da Twitch sincronizados pelo anfitrião; Twitch ao vivo e Kick sem sincronia; chat e reações na sala
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
 - Notificações no app com preferências; denúncias e moderação
 - Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade
@@ -31,13 +32,12 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 
 - Threads: há resposta a mensagem e a comentário, não uma visão separada
 - Painel admin: sem gestão de conquistas ou de XP
-- Eventos: sem lembretes, recorrência ou calendário
-- Watch Party: só como tipo de evento
+- Assistir juntos: sem passar o controle a outra pessoa; o anfitrião é sempre quem criou
 
 ## Não iniciado
 
 - GIFs e imagens animadas; capa de evento e de vaga de time
 - GamePro AI: nenhuma tela; o campo `ai_enabled` existe, desligado
-- Sala de Watch Party com player, GIFs, Web Push, apelação, Turnstile
+- Web Push, apelação, Turnstile
 - Alertas de operação, teste de carga, auditoria de acessibilidade com leitor de tela
 - Voz: fase 2 do produto

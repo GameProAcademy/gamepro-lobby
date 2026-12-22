@@ -25,3 +25,10 @@ Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) 
 - Limites no servidor, com reserva exclusiva: 1,5 MB e 4096 px por imagem, 40 por dia e 100 MB por pessoa, 2 GB no total.
 - Cópia no navegador por até 1 h: quem perde o acesso pode rever a imagem nesse intervalo.
 - Não há detecção automática de conteúdo impróprio; depende de denúncia.
+
+## Sala de vídeo
+
+- Só players oficiais incorporados (YouTube, Twitch, Kick). Nada é retransmitido e nenhum anúncio, bloqueio ou restrição regional é contornado. O player só carrega quando a pessoa aperta o botão.
+- O link é lido por `packages/shared/src/media.ts`, que guarda provedor e identificador; endereço livre nunca chega ao player.
+- Os scripts do YouTube e da Twitch só são permitidos pela CSP no documento de `/watch/*`; no resto do site continuam barrados (há teste). Quem sai da sala navegando pelo app mantém a CSP dela até recarregar.
+- Só o anfitrião muda a reprodução. O chat exige presença confirmada, e a moderação da comunidade vale nele.

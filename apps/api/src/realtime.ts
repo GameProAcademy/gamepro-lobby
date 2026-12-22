@@ -1,5 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
+import { REACTIONS } from '@lobby/shared';
 import type { Env } from './env';
+import { remind } from './reminders';
 
 /**
  * Tempo real com WebSocket Hibernation. O Postgres é a verdade; estes objetos só distribuem eventos já
@@ -9,6 +11,7 @@ interface Who {
   id: string;
   name: string;
   typingAt?: number;
+  reactedAt?: number;
   /** Reautorização obrigatória: depois disso o cliente reconecta e passa de novo pela checagem do Worker. */
   exp: number;
 }
@@ -74,10 +77,17 @@ export class Room extends Sockets {
     });
   }
   override webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
-    // O único comando aceito do cliente é "digitando". Mensagens entram por HTTP, onde há validação e gravação.
-    if (raw !== 'typing') return ws.close(1008, 'policy');
+    // Do cliente só entram sinais que não são guardados: "digitando" e reação ao vivo (lista fixa de emojis).
+    // Mensagens entram por HTTP, onde há validação e gravação.
+    const emoji = REACTIONS.find((e) => raw === `react:${e}`);
+    if (raw !== 'typing' && !emoji) return ws.close(1008, 'policy');
     const who = ws.deserializeAttachment() as Who;
     if (who.exp < Date.now()) return ws.close(4001, 'reauth');
+    if (emoji) {
+      if (who.reactedAt && Date.now() - who.reactedAt < 700) return;
+      ws.serializeAttachment({ ...who, reactedAt: Date.now() });
+      return this.send({ t: 'cheer', emoji });
+    }
     if (who.typingAt && Date.now() - who.typingAt < 2000) return;
     ws.serializeAttachment({ ...who, typingAt: Date.now() });
     const data = JSON.stringify({ t: 'typing', id: who.id, name: who.name });
@@ -95,5 +105,19 @@ export class UserHub extends Sockets {
   }
   override webSocketMessage(ws: WebSocket): void {
     ws.close(1008, 'policy');
+  }
+}
+
+/** Um por evento: acorda uma vez para avisar os participantes. */
+export class Clock extends DurableObject<Env> {
+  async wake(eventId: string, at: number): Promise<void> {
+    await this.ctx.storage.put('event', eventId);
+    await this.ctx.storage.setAlarm(at);
+  }
+  override async alarm(): Promise<void> {
+    // Se falhar, o runtime repete o alarme sozinho; os avisos não duplicam.
+    const id = await this.ctx.storage.get<string>('event');
+    if (id) await remind(this.env, id);
+    await this.ctx.storage.deleteAll();
   }
 }

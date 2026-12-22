@@ -129,6 +129,22 @@ html[data-saving]::before {
     animation: none;
   }
 }
+@utility cheer {
+  animation: cheer 2.5s ease-out forwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes cheer {
+  from {
+    opacity: 1;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-3rem);
+  }
+}
 @keyframes rise {
   from {
     opacity: 0;

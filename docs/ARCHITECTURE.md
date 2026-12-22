@@ -26,3 +26,11 @@ Login: Worker <── OIDC, code + PKCE ──> id.gamepro.gg
 ## Fase 2: voz
 
 `Room` já concentra presença e autorização por conversa. A voz entra como um tipo de canal, com token de curta duração emitido pelo Worker depois da mesma checagem `conversationAccess`, e `kick` derrubando também a sala de voz. Provedor candidato: LiveKit Cloud. Preços e franquia **não foram conferidos** e precisam ser antes de decidir.
+
+## Lembretes de evento
+
+Um Durable Object `Clock` por evento marca um alarme para 15 min antes (ou para o início, se faltar menos). Uma varredura periódica por cron manteria o Neon acordado o mês inteiro e passaria das 100 CU-h gratuitas. Repetir o alarme não duplica avisos: a chave é `remind:<evento>`.
+
+## Sincronia da sala
+
+O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pela sala do chat. Cada tela calcula o ponto atual com a idade medida no servidor, corrige diferenças acima de 3 s e não mexe no player durante anúncio ou carregamento.
