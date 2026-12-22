@@ -9,6 +9,8 @@ export interface Env {
   SUPER_ADMIN_SUBS: string;
   FOUNDER_UNTIL: string;
   INDEXABLE?: string;
+  /** Commit publicado; o smoke espera por ele. */
+  VERSION?: string;
   ASSETS?: Fetcher;
   ROOMS?: DurableObjectNamespace<Room>;
   HUBS?: DurableObjectNamespace<UserHub>;

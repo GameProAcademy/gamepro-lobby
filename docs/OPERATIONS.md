@@ -2,7 +2,7 @@
 
 ## Publicar
 
-Actions › **Publicar em produção** › Run workflow, na `main`. O fluxo exige CI aprovado, aplica as migrations, publica o Worker em `lobby.gamepro.gg` e roda `scripts/smoke.mjs`. Na primeira vez, marcar `rotate_db_password`.
+Actions › **Publicar em produção** › Run workflow, na `main`. O fluxo exige CI aprovado, aplica as migrations, publica o Worker em `lobby.gamepro.gg` e roda `scripts/smoke.mjs`, que espera o commit publicado (`/health` › `version`) estabilizar na rede. Na primeira vez, marcar `rotate_db_password`.
 
 Segredos do ambiente `production` do GitHub:
 
@@ -17,7 +17,11 @@ O Worker não usa o dono do banco: `scripts/runtime-role.mjs` cria o papel `lobb
 
 App OAuth `gamepro-lobby-web` (público, produto `lobby`), redirect `https://lobby.gamepro.gg/auth/callback`, pós-logout `https://lobby.gamepro.gg/`, back-channel `https://lobby.gamepro.gg/auth/backchannel-logout`. Na fase de teste o produto continua `reserved` e só entram contas com exceção individual.
 
-No lançamento: abrir o produto no Admin do GamePro ID e trocar `INDEXABLE` para `"true"`.
+No lançamento: abrir o produto no Admin do GamePro ID e trocar `INDEXABLE` para `"true"` (e tirar `X-Robots-Tag` de `apps/web/public/_headers`).
+
+## Troca de versão
+
+Por alguns segundos após o deploy, partes da rede servem versões diferentes. Arquivo ausente em `/assets/` responde 404 sem cache e `boot.js` recarrega a página. Não usar o modo `single-page-application`: ele devolve HTML no lugar do CSS.
 
 ## Voltar atrás
 
