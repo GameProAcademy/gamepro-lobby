@@ -26,6 +26,7 @@ import {
   type Ctx,
 } from '../http';
 import { award } from '../xp';
+import { attach } from './images';
 
 const slugify = (name: string) =>
   name
@@ -74,7 +75,8 @@ export function communityRoutes(app: Hono<App>) {
       .replace(/[\\%_]/g, '\\$&');
     return c.json({
       communities: await c.get('db').q(
-        `select c.id, c.slug, c.name, c.description, c.game_id, c.visibility, c.member_count, c.featured, m.status
+        `select c.id, c.slug, c.name, c.description, c.game_id, c.visibility, c.member_count, c.featured, m.status,
+                (select i.id from images i where i.community_id = c.id) as cover
            from communities c left join memberships m on m.community_id = c.id and m.user_id = $1
           where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
             and ($2 = '' or c.name ilike '%' || $2 || '%' or c.description ilike '%' || $2 || '%')
@@ -107,6 +109,7 @@ export function communityRoutes(app: Hono<App>) {
         [slug, p.name, p.description, p.rules, p.gameId ?? null, p.visibility, user.id],
       );
       const id = com?.id;
+      if (p.cover) await attach(db, user, [p.cover], 'community', id ?? '');
       const roles = await db.q<{ id: string; name: string }>(
         `insert into community_roles (community_id, name, permissions, position, is_default) values
           ($1,'Admin','{administer}',30,false),
@@ -137,7 +140,7 @@ export function communityRoutes(app: Hono<App>) {
     const limited = a.community.visibility === 'private' && a.status !== 'active' && !user?.staff_role;
     if (!limited || a.status === 'banned') mustRead(a, user);
     const info = await db.one(
-      'select description, rules, member_count, created_at from communities where id = $1',
+      'select description, rules, member_count, created_at, (select i.id from images i where i.community_id = communities.id) as cover from communities where id = $1',
       [a.community.id],
     );
     const permissions = ALL_PERMISSIONS.filter((p) => a.can(p as never));
@@ -171,7 +174,7 @@ export function communityRoutes(app: Hono<App>) {
 
   app.patch('/api/communities/:slug', async (c) => {
     const user = await writer(c);
-    const p = await body(c, input.community.partial());
+    const p = await body(c, input.communityEdit);
     await c.get('db').tx(async (db) => {
       const a = await communityAccess(db, { slug: c.req.param('slug') }, user);
       mustCan(a, 'edit_community');
@@ -180,6 +183,15 @@ export function communityRoutes(app: Hono<App>) {
            visibility = coalesce($5,visibility) where id = $1`,
         [a.community.id, p.name, p.description, p.rules, p.visibility],
       );
+      if (p.cover !== undefined) {
+        // A capa anterior fica solta e a limpeza diária a apaga.
+        await db.q(
+          'update images set community_id = null where community_id = $1 and id is distinct from $2',
+          [a.community.id, p.cover],
+        );
+        const same = await db.one('select 1 as ok from images where community_id = $1', [a.community.id]);
+        if (p.cover && !same) await attach(db, user, [p.cover], 'community', a.community.id);
+      }
       await audit(db, user, 'community.edit', a.community.id, { communityId: a.community.id });
     });
     return c.json({ ok: true });

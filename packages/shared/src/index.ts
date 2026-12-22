@@ -221,8 +221,19 @@ export const REPORT_REASONS = [
   'other',
 ] as const;
 
+/** Teto total bem abaixo dos 10 GB gratuitos do R2, que são da conta inteira e divididos com outros produtos. */
+export const IMAGES = {
+  maxBytes: 1_500_000,
+  maxSide: 4096,
+  perPost: 4,
+  perDay: 40,
+  perUserBytes: 100_000_000,
+  totalBytes: 2_000_000_000,
+} as const;
+
 // ───────────── Entradas validadas
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
+const images = z.array(z.uuid()).max(IMAGES.perPost).default([]);
 export const input = {
   profile: z
     .object({
@@ -251,7 +262,18 @@ export const input = {
     rules: z.string().trim().max(4000).default(''),
     gameId: z.string().max(40).nullish(),
     visibility: z.enum(['public', 'private', 'invite']).default('public'),
+    cover: z.uuid().nullish(),
   }),
+  // Sem .partial() do schema acima: os valores padrão entrariam no lugar do que não foi enviado.
+  communityEdit: z
+    .object({
+      name: text(3, 60),
+      description: z.string().trim().max(1000),
+      rules: z.string().trim().max(4000),
+      visibility: z.enum(['public', 'private', 'invite']),
+      cover: z.uuid().nullable(),
+    })
+    .partial(),
   role: z.object({ name: text(1, 40), permissions: z.array(z.enum(PERMISSIONS)) }),
   channel: z.object({ name: text(1, 60), slowModeSeconds: z.number().int().min(0).max(21600).default(0) }),
   topic: z.object({
@@ -270,13 +292,17 @@ export const input = {
       .max(5)
       .default([]),
     poll: z.array(text(1, 80)).min(2).max(8).optional(),
+    images,
   }),
-  reply: z.object({ body: text(1, 10000), parentId: z.number().int().positive().nullish() }),
-  message: z.object({
-    clientId: z.uuid(),
-    body: text(1, 4000),
-    replyTo: z.number().int().positive().nullish(),
-  }),
+  reply: z.object({ body: text(1, 10000), parentId: z.number().int().positive().nullish(), images }),
+  message: z
+    .object({
+      clientId: z.uuid(),
+      body: z.string().trim().max(4000),
+      replyTo: z.number().int().positive().nullish(),
+      images,
+    })
+    .refine((m) => m.body || m.images.length),
   react: z.object({ emoji: z.enum(REACTIONS) }),
   lfg: z.object({
     gameId: z.string().max(40),

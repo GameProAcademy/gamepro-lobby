@@ -1,4 +1,12 @@
 import { createApp } from './app';
+import type { Env } from './env';
+import { purgeImages } from './routes/images';
 
 export { Room, UserHub } from './realtime';
-export default createApp();
+const app = createApp();
+export default {
+  fetch: app.fetch,
+  async scheduled(_event, env) {
+    console.log(JSON.stringify({ level: 'info', at: 'purge_images', removed: await purgeImages(env) }));
+  },
+} satisfies ExportedHandler<Env>;

@@ -22,6 +22,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - LFG e eventos multi-game
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
 - Notificações no app com preferências; denúncias e moderação
+- Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade
 - Painel da equipe: métricas, usuários (busca, suspensão, funções), denúncias, jogos e auditoria
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
@@ -36,7 +37,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 
 ## Não iniciado
 
-- Upload de imagens (capas, anexos): depende do R2
+- GIFs e imagens animadas; capa de evento e de vaga de time
 - GamePro AI: nenhuma tela; o campo `ai_enabled` existe, desligado
 - Sala de Watch Party com player, GIFs, Web Push, apelação, Turnstile
 - Alertas de operação, teste de carga, auditoria de acessibilidade com leitor de tela

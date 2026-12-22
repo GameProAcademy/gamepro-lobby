@@ -89,7 +89,7 @@ function Metrics({ data }: { data: Record<string, number> }) {
           <div key={k} className="flex flex-col justify-between gap-1">
             <dt className="text-sm text-dim">{hasKey(key) ? t(key) : k}</dt>
             <dd className="font-display text-2xl font-semibold tabular-nums">
-              {k === 'db_bytes' ? `${num(Math.round(v / 1_048_576))} MB` : num(v)}
+              {k.endsWith('_bytes') ? `${num(Math.round(v / 1_048_576))} MB` : num(v)}
             </dd>
           </div>
         );

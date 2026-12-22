@@ -2,6 +2,7 @@ import { input } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { audit, communityAccess, conversationAccess, mustCan, mustStaff, notify } from '../access';
+import { IMAGES_OF } from './images';
 import { body, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 
 export function moderationRoutes(app: Hono<App>) {
@@ -51,7 +52,10 @@ export function moderationRoutes(app: Hono<App>) {
            case r.target_type when 'topic' then (select title || ' — ' || left(body, 300) from topics where id::text = r.target_id)
              when 'reply' then (select left(body, 400) from replies where id::text = r.target_id)
              when 'message' then (select left(body, 400) from messages where id::text = r.target_id)
-             when 'user' then (select handle from users where id::text = r.target_id) end as content
+             when 'user' then (select handle from users where id::text = r.target_id) end as content,
+           case r.target_type when 'topic' then ${IMAGES_OF('topic', '(select id from topics where id::text = r.target_id)')}
+             when 'reply' then ${IMAGES_OF('reply', '(select id from replies where id::text = r.target_id)')}
+             when 'message' then ${IMAGES_OF('message', '(select id from messages where id::text = r.target_id)')} else '[]' end as images
          from reports r join users u on u.id = r.reporter_id left join communities c on c.id = r.community_id
          where r.status = 'open' and ($1::uuid is null or r.community_id = $1) order by r.id limit 100`,
         [community],
@@ -107,7 +111,7 @@ export function moderationRoutes(app: Hono<App>) {
            (select count(*) from communities where deleted_at is null) as communities, (select count(*) from topics t join communities c on c.id = t.community_id where t.deleted_at is null and c.deleted_at is null) as topics,
            (select count(*) from messages where created_at > now() - interval '1 day') as messages_24h, (select count(*) from lfg_sessions) as lfg,
            (select count(*) from events) as events, (select count(*) from reports where status = 'open') as open_reports,
-           pg_database_size(current_database()) as db_bytes`,
+           (select coalesce(sum(bytes), 0) from images)::bigint as image_bytes, pg_database_size(current_database()) as db_bytes`,
       ),
       audit: await db.q(
         `select e.id, e.action, e.reason, e.created_at, u.handle as actor, t.handle as target

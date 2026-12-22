@@ -17,3 +17,11 @@ Os limites por minuto usam o binding `ratelimits` da Cloudflare e **não são ex
 Não houve teste de intrusão externo nem teste de carga.
 
 Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros.
+
+## Imagens
+
+- Bucket R2 `gamepro-lobby-images`, privado. Toda leitura passa por `/media/:id`, que aplica a permissão do conteúdo: imagem de DM só para participantes; a equipe só vê com denúncia aberta daquela mensagem.
+- `apps/api/src/image.ts` identifica o formato pelo conteúdo (JPEG ou WebP estático), mede e regrava só os blocos de desenho. EXIF (GPS), XMP, comentários e dados após o fim são descartados.
+- Limites no servidor, com reserva exclusiva: 1,5 MB e 4096 px por imagem, 40 por dia e 100 MB por pessoa, 2 GB no total.
+- Cópia no navegador por até 1 h: quem perde o acesso pode rever a imagem nesse intervalo.
+- Não há detecção automática de conteúdo impróprio; depende de denúncia.

@@ -1,8 +1,18 @@
-import { Hash, Lock, Mail, Plus, UserPlus, Users } from 'lucide-react';
+import { Hash, Lock, Mail, Pencil, Plus, UserPlus, Users } from 'lucide-react';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, signIn, useApi, useMe, useSend, type CommunityCard, type CommunityPage } from '../api';
+import {
+  api,
+  signIn,
+  useApi,
+  useMe,
+  useSend,
+  type CommunityCard,
+  type CommunityPage,
+  type Picture,
+} from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import {
   AuditList,
   Confirm,
@@ -32,7 +42,19 @@ export function CommunityTile({ c }: { c: CommunityCard }) {
   const t = useT();
   const { num } = useDates();
   return (
-    <Link to={`/c/${c.slug}`} style={spine(g?.accent)} className="panel spine row-link flex flex-col p-5">
+    <Link
+      to={`/c/${c.slug}`}
+      style={spine(g?.accent)}
+      className="panel spine row-link flex flex-col overflow-hidden p-5"
+    >
+      {c.cover && (
+        <img
+          src={mediaUrl(c.cover)}
+          alt=""
+          loading="lazy"
+          className="-mx-5 -mt-5 mb-4 h-28 w-[calc(100%+2.5rem)] max-w-none object-cover"
+        />
+      )}
       <span className="flex items-center gap-2 font-display text-lg font-medium">
         {c.visibility !== 'public' && (
           <Lock size={16} className="shrink-0 text-dim" aria-label={t(`v_${c.visibility}`)} />
@@ -59,6 +81,7 @@ export function Communities() {
   const [q, setQ] = useState('');
   const [game, setGame] = useState('');
   const [open, setOpen] = useState(false);
+  const cover = useImages(1, 1600);
   const list = useApi<{ communities: CommunityCard[] }>(
     `/api/communities?game=${game}&q=${encodeURIComponent(q)}`,
   );
@@ -111,6 +134,7 @@ export function Communities() {
                       rules: str(f, 'rules'),
                       gameId: orNull(f, 'game'),
                       visibility: str(f, 'visibility'),
+                      ...(cover.ids[0] ? { cover: cover.ids[0] } : {}),
                     })
                   ).slug;
                 })
@@ -141,10 +165,85 @@ export function Communities() {
             <Field label={t('rules')}>
               <textarea name="rules" className="field" rows={3} maxLength={4000} />
             </Field>
+            <PickButton images={cover}>{t('addCover')}</PickButton>
+            <Picked images={cover} />
           </Form>
         </Modal>
       )}
     </>
+  );
+}
+
+function EditCommunity({
+  c,
+  onSave,
+  onClose,
+}: {
+  c: CommunityPage['community'];
+  onSave: (data: object) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const cover = useImages(1, 1600);
+  const [old, setOld] = useState(c.cover);
+  return (
+    <Modal title={t('editCommunity')} onClose={onClose}>
+      <Form
+        action={t('save')}
+        onSubmit={async (f) => {
+          const next = cover.ids[0] ?? old;
+          const ok = await onSave({
+            name: str(f, 'name'),
+            description: str(f, 'description'),
+            rules: str(f, 'rules'),
+            visibility: str(f, 'visibility'),
+            ...(next === c.cover ? {} : { cover: next }),
+          });
+          if (ok) onClose();
+        }}
+      >
+        <Field label={t('name')}>
+          <input name="name" className="field" required minLength={3} maxLength={60} defaultValue={c.name} />
+        </Field>
+        <Field label={t('description')}>
+          <textarea
+            name="description"
+            className="field"
+            rows={2}
+            maxLength={1000}
+            defaultValue={c.description}
+          />
+        </Field>
+        <Field label={t('visibility')}>
+          <select name="visibility" className="field" defaultValue={c.visibility}>
+            {(['public', 'private', 'invite'] as const).map((v) => (
+              <option key={v} value={v}>
+                {t(`v_${v}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={t('rules')}>
+          <textarea name="rules" className="field" rows={3} maxLength={4000} defaultValue={c.rules} />
+        </Field>
+        {old && !cover.list.length && (
+          <img
+            src={mediaUrl(old)}
+            alt={t('imagePreview')}
+            className="h-28 w-full rounded-lg border border-line object-cover"
+          />
+        )}
+        <Picked images={cover} />
+        <div className="flex flex-wrap gap-2">
+          <PickButton images={cover}>{t(old ? 'changeCover' : 'addCover')}</PickButton>
+          {old && !cover.list.length && (
+            <button type="button" className="btn-ghost" onClick={() => setOld(null)}>
+              {t('removeCover')}
+            </button>
+          )}
+        </div>
+      </Form>
+    </Modal>
   );
 }
 
@@ -158,7 +257,7 @@ export function Community() {
   const act = useAct();
   const toast = use(ToastContext);
   const [tab, setTab] = useState<Tab>('topics');
-  const [modal, setModal] = useState<'topic' | 'channel' | null>(null);
+  const [modal, setModal] = useState<'topic' | 'channel' | 'edit' | null>(null);
   const [sanction, setSanction] = useState<{
     id: string;
     action: 'timeout' | 'kick' | 'ban' | 'unban';
@@ -191,8 +290,21 @@ export function Community() {
                 backgroundImage: `linear-gradient(100deg, ${g?.accent ?? '#a4ee65'}1f, transparent 55%)`,
               }}
             >
+              {c.cover && (
+                <img
+                  src={mediaUrl(c.cover)}
+                  alt=""
+                  className="-mx-5 -mt-5 mb-5 h-36 w-[calc(100%+2.5rem)] max-w-none object-cover sm:-mx-7 sm:-mt-7 sm:h-56 sm:w-[calc(100%+3.5rem)]"
+                />
+              )}
               <PageHead title={c.name}>
                 <div className="flex flex-wrap gap-2">
+                  {can('edit_community') && (
+                    <button className="btn-soft" onClick={() => setModal('edit')}>
+                      <Pencil size={17} />
+                      {t('edit')}
+                    </button>
+                  )}
                   {!me ? (
                     <button className="btn-main" onClick={() => signIn(locale)}>
                       {t('signIn')}
@@ -356,6 +468,13 @@ export function Community() {
               </div>
             )}
             {modal === 'topic' && <NewTopic onClose={() => setModal(null)} communityId={c.id} />}
+            {modal === 'edit' && (
+              <EditCommunity
+                c={c}
+                onClose={() => setModal(null)}
+                onSave={async (data) => Boolean(await run('', 'PATCH', data, 'saved'))}
+              />
+            )}
             {modal === 'channel' && (
               <Modal title={t('newChannel')} onClose={() => setModal(null)}>
                 <Form
@@ -401,6 +520,7 @@ interface ReportRow {
   created_at: string;
   reporter: string;
   content: string | null;
+  images: Picture[];
 }
 export function Moderation({ slug }: { slug?: string }) {
   const t = useT();
@@ -435,6 +555,7 @@ export function Moderation({ slug }: { slug?: string }) {
                       {r.content}
                     </blockquote>
                   )}
+                  <Gallery images={r.images} by={t('reports')} />
                   {r.details && <p className="mt-2">{r.details}</p>}
                   <div className="mt-3 flex gap-2">
                     <button className="btn-soft" onClick={() => setOpen({ id: r.id, status: 'actioned' })}>

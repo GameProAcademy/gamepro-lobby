@@ -96,6 +96,11 @@ export function peopleRoutes(app: Hono<App>) {
         'lfg_applications',
       ])
         await db.q(`delete from ${t} where user_id = $1`, [user.id]);
+      // Todas as imagens saem do ar já e são apagadas na próxima limpeza.
+      await db.q(
+        `update images set message_id = null, topic_id = null, reply_id = null, community_id = null, created_at = 'epoch' where owner_id = $1`,
+        [user.id],
+      );
       await db.q('delete from friendships where $1 in (user_a, user_b)', [user.id]);
       await db.q('delete from blocks where $1 in (blocker_id, blocked_id)', [user.id]);
       await db.q(
@@ -126,6 +131,7 @@ export function peopleRoutes(app: Hono<App>) {
       messages: await list(
         'select id, conversation_id, body, created_at from messages where author_id = $1 and deleted_at is null',
       ),
+      images: await list('select id, width, height, bytes, created_at from images where owner_id = $1'),
       xp: await list('select action, amount, created_at from xp_transactions where user_id = $1'),
     });
   });

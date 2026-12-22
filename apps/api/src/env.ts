@@ -14,6 +14,7 @@ export interface Env {
   ASSETS?: Fetcher;
   ROOMS?: DurableObjectNamespace<Room>;
   HUBS?: DurableObjectNamespace<UserHub>;
+  IMAGES?: R2Bucket;
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
 }
