@@ -16,7 +16,8 @@ export interface Player {
 }
 interface Events {
   ready: () => void;
-  change: (playing: boolean) => void;
+  /** `position`: quando o provedor informa para onde foi; a Twitch avisa antes de atualizar o próprio relógio. */
+  change: (playing: boolean, position?: number) => void;
   blocked: () => void;
   failed: () => void;
 }
@@ -34,7 +35,7 @@ interface TwitchPlayer {
   seek: (s: number) => void;
   getCurrentTime: () => number;
   isPaused: () => boolean;
-  addEventListener: (name: string, fn: () => void) => void;
+  addEventListener: (name: string, fn: (e?: { position?: number }) => void) => void;
 }
 declare global {
   interface Window {
@@ -125,11 +126,12 @@ export async function mountPlayer(box: HTMLElement, src: Source, on: Events): Pr
     autoplay: false,
     ...(src.synced ? { video: src.id.slice(1) } : { channel: src.id }),
   });
-  const listen = (name: string, fn: () => void) => p.addEventListener(Twitch.Player[name] ?? '', fn);
+  const listen = (name: string, fn: (e?: { position?: number }) => void) =>
+    p.addEventListener(Twitch.Player[name] ?? '', fn);
   listen('READY', on.ready);
   listen('PLAY', () => on.change(true));
   listen('PAUSE', () => on.change(false));
-  listen('SEEK', () => on.change(!p.isPaused()));
+  listen('SEEK', (e) => on.change(!p.isPaused(), e?.position));
   listen('PLAYBACK_BLOCKED', on.blocked);
   return {
     play: () => p.play(),

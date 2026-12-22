@@ -295,7 +295,10 @@ export const signIn = (locale: string) => {
 /** WebSocket com reconexão progressiva. 4003 = perdeu o acesso: não insiste. */
 export function openSocket(
   path: string,
-  on: { event: (e: Record<string, unknown>) => void; state?: (open: boolean) => void },
+  on: {
+    event: (e: Record<string, unknown>) => void;
+    /** `lost`: perdeu o acesso, não adianta insistir. */ state?: (open: boolean, lost?: boolean) => void;
+  },
 ) {
   let ws: WebSocket | undefined,
     tries = 0,
@@ -315,8 +318,9 @@ export function openSocket(
     ws.onclose = (e) => {
       clearInterval(beat);
       if (dead) return;
-      on.state?.(false);
-      if (e.code !== 4003)
+      const lost = e.code === 4003;
+      on.state?.(false, lost);
+      if (!lost)
         timer = window.setTimeout(
           connect,
           Math.min(30_000, 800 * 2 ** tries++) * (0.7 + Math.random() * 0.6),

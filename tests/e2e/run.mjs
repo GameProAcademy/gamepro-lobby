@@ -205,7 +205,7 @@ try {
       [slug, boss.rows[0].id],
     );
     assert.equal(status, 200);
-    await bruno.getByText('Reconectando…').waitFor();
+    await bruno.getByText('Você não tem mais acesso a esta conversa.').waitFor();
     await alice.getByText('Fechado, levo mais um!').waitFor();
     await alice.evaluate(
       async ([s, id]) =>
@@ -227,9 +227,10 @@ try {
     await bruno.goto(alice.url());
     await bruno.getByRole('button', { name: 'Quero jogar' }).click();
     await bruno.getByText('Candidatura enviada').first().waitFor();
-    await alice.reload();
+    // Sem recarregar: a página aberta mostra o candidato e, do outro lado, a resposta.
     await alice.getByRole('button', { name: 'Aceitar' }).click();
     await alice.getByText('Completa').waitFor();
+    await bruno.getByText('Completa').waitFor();
   });
   await it('evento criado aparece para outra pessoa', async () => {
     await alice.goto(`${ORIGIN}/events`);
@@ -500,6 +501,43 @@ try {
       assert.ok(i >= 0, `faltou a recusa: ${text}`);
       problems.splice(i, 1);
     }
+    // Twitch: o player pode pedir login antes de ficar pronto, avisa o avanço com o relógio atrasado e pode ter o
+    // início barrado pelo navegador sem dizer nada. Nos três casos a sala não pode travar.
+    const twitch = `
+      window.Twitch = { Player: class {
+        static READY = 'ready'; static PLAY = 'play'; static PAUSE = 'pause'; static SEEK = 'seek'; static PLAYBACK_BLOCKED = 'blocked';
+        constructor(el) { this.f = {}; this.t = 0; this.on = false; this.at = Date.now(); window.tw = this; el.textContent = 'aviso da Twitch'; }
+        addEventListener(n, f) { this.f[n] = f; } fire(n, e) { this.f[n]?.(e); }
+        getCurrentTime() { return this.t + (this.on ? (Date.now() - this.at) / 1000 : 0); }
+        isPaused() { return !this.on; }
+        start() { this.t = this.getCurrentTime(); this.at = Date.now(); this.on = true; this.fire('play'); }
+        jump(t) { this.fire('seek'); setTimeout(() => { this.t = t; this.at = Date.now(); }, 200); }
+        play() { if (!window.barred) this.start(); } pause() { this.on = false; this.fire('pause'); }
+        seek(t) { this.t = t; this.at = Date.now(); }
+      } };`;
+    for (const page of [alice, bruno])
+      await page.route('https://player.twitch.tv/js/embed/v1.js', (r) =>
+        r.fulfill({ contentType: 'text/javascript', body: twitch }),
+      );
+    await bruno.setViewportSize({ width: 900, height: 900 });
+    await bruno.evaluate(() => (window.barred = true));
+    await alice.getByRole('button', { name: 'Trocar vídeo' }).click();
+    const other = alice.getByRole('dialog');
+    await field(other, 'Link do vídeo ou canal').fill('https://www.twitch.tv/videos/2960555530');
+    await other.getByRole('button', { name: 'Trocar vídeo' }).click();
+    for (const page of [alice, bruno]) {
+      await page.getByText('regras dele: Twitch').waitFor();
+      await page.getByRole('button', { name: 'Carregar o vídeo' }).click();
+      await page.getByText('regras dele: Twitch').waitFor({ state: 'hidden' });
+      await page.getByText('aviso da Twitch').waitFor();
+      await page.evaluate(() => window.tw.fire('ready'));
+    }
+    await alice.evaluate(() => window.tw.start());
+    await bruno.getByText('Seu navegador segurou o início').waitFor();
+    await alice.evaluate(() => window.tw.jump(2700));
+    await until(bruno, () => window.tw.getCurrentTime() > 2699, 'avanço da Twitch chega');
+    await bruno.evaluate(() => window.tw.start());
+    await bruno.getByText('Você acompanha o anfitrião').waitFor();
     // Calendário e arquivo
     await alice.goto(`${ORIGIN}/events`);
     await alice.getByRole('button', { name: 'Calendário' }).click();
