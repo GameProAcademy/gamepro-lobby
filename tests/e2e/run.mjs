@@ -254,6 +254,23 @@ try {
       topic.split('/').pop(),
     ]);
   });
+  await it('arquivo de outra versão dá 404 sem cache, e a página se recupera sozinha', async () => {
+    const res = await fetch(`${ORIGIN}/assets/index-antigo.css`);
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const guest = await person('visitante', { width: 1280, height: 800 }, 'reduce');
+    let failures = 0;
+    await guest.route('**/assets/*.css', (r) =>
+      failures++ ? r.fallback() : r.fulfill({ status: 404, body: 'not found' }),
+    );
+    await guest.goto(`${ORIGIN}/communities`);
+    // Só o CSS carregado escurece o fundo.
+    await guest.waitForFunction(() => {
+      const bg = window.getComputedStyle(document.body).backgroundColor;
+      return !!document.querySelector('h1') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)';
+    });
+    assert.equal(failures, 2, 'falhou uma vez e recarregou uma vez');
+  });
   await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
     const routes = [

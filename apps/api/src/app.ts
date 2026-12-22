@@ -109,6 +109,11 @@ export function createApp() {
 
   app.use('/t/:id', withDb);
   app.get('/t/:id', (c) => publicPage(c));
-  app.get('*', async (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));
+  // Só chega aqui o que não é arquivo desta versão: rota do app recebe o index.html; arquivo ausente, 404 sem cache.
+  app.get('*', async (c) => {
+    if (!c.env.ASSETS || /^\/assets\/|\.\w+$/.test(c.req.path))
+      return c.text('not found', 404, { 'cache-control': 'no-store' });
+    return c.env.ASSETS.fetch(new Request(new URL('/', c.req.url)));
+  });
   return app;
 }

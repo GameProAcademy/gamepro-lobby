@@ -33,4 +33,15 @@ export default ts.config(
       },
     },
   },
+  {
+    files: ['apps/web/public/boot.js'],
+    languageOptions: {
+      globals: {
+        addEventListener: 'readonly',
+        sessionStorage: 'readonly',
+        location: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+  },
 );
