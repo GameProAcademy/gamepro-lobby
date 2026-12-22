@@ -28,6 +28,14 @@ export async function startOidc({ port = 0, clientId = 'gamepro-lobby-web', redi
         jwks_uri: `${issuer}/oauth/jwks`,
         end_session_endpoint: `${issuer}/oauth/logout`,
       });
+    // Dublê do siteverify do Turnstile.
+    if (url.pathname === '/siteverify') {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const b = new URLSearchParams(raw);
+      const [ok, hostname, action] = (b.get('response') ?? '').split('|');
+      return json(200, { success: ok === 'ok' && b.get('secret') === 'segredo', hostname, action });
+    }
     if (url.pathname === '/oauth/jwks') return json(200, { keys: [jwk] });
     if (url.pathname === '/oauth/logout')
       return res.writeHead(303, { location: url.searchParams.get('post_logout_redirect_uri') }).end();

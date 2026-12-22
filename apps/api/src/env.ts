@@ -20,6 +20,10 @@ export interface Env {
   AI?: { run(model: string, input: object, options?: object): Promise<unknown> };
   /** Par VAPID em JWK (segredo). Sem ela, os avisos no aparelho ficam desligados. */
   VAPID_KEY?: string;
+  /** Turnstile: chave pública (vars), segredo do Worker e, só nos testes, outro endereço de conferência. */
+  TURNSTILE_SITEKEY?: string;
+  TURNSTILE_SECRET?: string;
+  TURNSTILE_URL?: string;
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
 }

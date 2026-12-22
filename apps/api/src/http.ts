@@ -14,6 +14,7 @@ export interface User {
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
   suspended_until: Date | null;
   ai_enabled: boolean;
+  human_until: Date | null;
 }
 export type App = {
   Bindings: Env;

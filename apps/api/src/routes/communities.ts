@@ -12,6 +12,7 @@ import {
   type Access,
 } from '../access';
 import type { Db } from '../db';
+import { publisher } from '../human';
 import {
   after,
   ApiError,
@@ -92,7 +93,7 @@ export function communityRoutes(app: Hono<App>) {
   });
 
   app.post('/api/communities', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(c, input.community);
     const base = slugify(p.name);
     if (base.length < 3) throw new ApiError(422, 'invalid_input');

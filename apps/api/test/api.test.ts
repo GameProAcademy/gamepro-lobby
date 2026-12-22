@@ -1023,6 +1023,47 @@ describe('avisos no aparelho', () => {
   });
 });
 
+describe('verificação contra robôs', () => {
+  it('pede uma vez para publicar; ler e ajustar a conta seguem livres; token de outro site não vale', async () => {
+    env.TURNSTILE_SECRET = 'segredo';
+    env.TURNSTILE_URL = `${oidc.issuer}/siteverify`;
+    env.TURNSTILE_SITEKEY = '0x4AAAAAAAteste';
+    try {
+      const post = () =>
+        call(alice, 'POST', `/api/conversations/${channel}/messages`, {
+          clientId: randomUUID(),
+          body: 'oi, sou gente',
+        });
+      expect((await post()).body.error).toBe('human_required');
+      expect((await call(alice, 'GET', '/api/topics')).status).toBe(200);
+      expect((await call(alice, 'PATCH', '/api/me', { bio: 'Jogo de suporte há dez anos' })).status).toBe(
+        200,
+      );
+      const prove = (token: string) => call(alice, 'POST', '/api/human', { token });
+      for (const bad of ['nao|lobby.test|publish', 'ok|golpe.example|publish', 'ok|lobby.test|login', 'x'])
+        expect((await prove(bad)).body.error, bad).toBe('human_failed');
+      env.TURNSTILE_URL = 'http://127.0.0.1:1/';
+      expect((await prove('ok|lobby.test|publish')).body.error).toBe('human_unavailable');
+      env.TURNSTILE_URL = `${oidc.issuer}/siteverify`;
+      expect((await post()).body.error).toBe('human_required');
+      expect((await prove('ok|lobby.test|publish')).status).toBe(200);
+      expect((await post()).status).toBe(201);
+      await sql.query(`update users set human_until = now() - interval '1 minute' where id = $1`, [A.id]);
+      expect((await post()).body.error).toBe('human_required');
+      // Só esta página carrega o script de fora, e só o Lobby a embute.
+      const csp = async (p: string) =>
+        (await call('', 'GET', p)).res.headers.get('content-security-policy') ?? '';
+      expect(await csp('/human')).toMatch(
+        /script-src 'self' https:\/\/challenges\.cloudflare\.com;.*frame-ancestors 'self'/,
+      );
+      expect(await csp('/api/topics')).not.toContain('challenges.cloudflare.com');
+      expect(await csp('/api/topics')).toContain("frame-ancestors 'none'");
+    } finally {
+      delete env.TURNSTILE_SECRET;
+    }
+  });
+});
+
 describe('GamePro AI', () => {
   let asks: { model: string; system: string; content: string }[] = [];
   let reply: (model: string) => unknown = () => ({});

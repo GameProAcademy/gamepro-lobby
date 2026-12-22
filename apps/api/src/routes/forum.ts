@@ -13,6 +13,7 @@ import {
   notify,
 } from '../access';
 import type { Db } from '../db';
+import { publisher } from '../human';
 import {
   after,
   ApiError,
@@ -93,7 +94,7 @@ export function forumRoutes(app: Hono<App>) {
   });
 
   app.post('/api/topics', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(c, input.topic);
     const id = await c.get('db').tx(async (db) => {
       const a = await communityAccess(db, { id: p.communityId }, user);
@@ -223,7 +224,7 @@ export function forumRoutes(app: Hono<App>) {
   });
 
   app.post('/api/topics/:id/replies', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(c, input.reply);
     const id = await c.get('db').tx(async (db) => {
       const { topic, access } = await topicAccess(db, int(c.req.param('id')), user);

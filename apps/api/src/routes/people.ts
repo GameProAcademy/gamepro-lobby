@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
 import { sessionHash } from '../auth';
 import { publicKey, pushService } from '../push';
+import { publisher } from '../human';
 import { ApiError, body, forbidden, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 import { award, metrics } from '../xp';
 
@@ -274,7 +275,7 @@ export function peopleRoutes(app: Hono<App>) {
   });
 
   app.post('/api/friends/:id', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const other = uuid(c.req.param('id'));
     if (other === user.id) throw new ApiError(422, 'invalid_input');
     const status = await c.get('db').tx(async (db) => {

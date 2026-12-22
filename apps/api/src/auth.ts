@@ -52,7 +52,7 @@ export async function loadUser(c: Ctx, db: Db): Promise<User | null> {
   const token = getCookie(c, SESSION);
   if (!token) return null;
   const user = await db.one<User>(
-    `select u.id, u.sub, u.handle, u.display_name, u.avatar_url, u.locale, u.staff_role, u.suspended_until, u.ai_enabled
+    `select u.id, u.sub, u.handle, u.display_name, u.avatar_url, u.locale, u.staff_role, u.suspended_until, u.ai_enabled, u.human_until
        from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()`,
     [await sha256(token)],
   );
