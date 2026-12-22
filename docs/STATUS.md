@@ -9,7 +9,9 @@ Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo no
 
 GamePro AI com o modelo real: resumo, pergunta com fonte, rascunho e opinião sobre denúncia; ignorou instrução plantada numa resposta.
 
-Só testado fora de produção: logout global, LFG, eventos, moderação, banimento e exclusão de conta.
+Também: vaga de time do anúncio à partida concluída; denúncia, remoção, fechar tópico, silêncio, banimento com o chat aberto e expulsão; Kick e Twitch ao vivo no player oficial.
+
+Só testado fora de produção: logout global, exclusão de conta e a entrega de aviso num aparelho de verdade.
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 
@@ -24,6 +26,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - LFG e eventos multi-game: repetição semanal, lembrete 15 min antes, calendário mensal, arquivo .ics, convite a amigos
 - Assistir juntos: YouTube e vídeos gravados da Twitch sincronizados pelo anfitrião; Twitch ao vivo e Kick sem sincronia; chat e reações na sala
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
+- Avisos no aparelho com o Lobby fechado (Web Push), por aparelho, e instalação na tela de início
 - Notificações no app com preferências; denúncias e moderação
 - Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade
 - Grupos de mensagem, cargos com permissões e ranking por comunidade
@@ -40,6 +43,6 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 ## Não iniciado
 
 - GIFs e imagens animadas; capa de evento e de vaga de time
-- Web Push, apelação, Turnstile
+- Apelação, Turnstile
 - Alertas de operação, teste de carga, auditoria de acessibilidade com leitor de tela
 - Voz: fase 2 do produto

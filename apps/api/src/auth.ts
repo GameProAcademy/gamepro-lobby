@@ -58,6 +58,12 @@ export async function loadUser(c: Ctx, db: Db): Promise<User | null> {
   );
   return user ?? null;
 }
+/** Hash da sessão atual, a que o aparelho fica preso. */
+export async function sessionHash(c: Ctx): Promise<string> {
+  const token = getCookie(c, SESSION);
+  if (!token) throw new ApiError(401, 'login_required');
+  return sha256(token);
+}
 export const hasSessionCookie = (c: Ctx) => Boolean(getCookie(c, SESSION));
 
 async function upsertUser(db: Db, env: Env, claims: JWTPayload, acceptLanguage: string): Promise<string> {

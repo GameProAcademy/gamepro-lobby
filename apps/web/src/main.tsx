@@ -1,3 +1,4 @@
+import { turnOff, useKeepPush } from './push';
 import { LOCALES, type Locale } from '@lobby/shared';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -144,9 +145,11 @@ function Shell() {
     });
     return () => s.close();
   }, [id, qc]);
+  useKeepPush(id);
   const nav = NAV.filter((n) => !n.auth || me);
   const signOut = () =>
     act(async () => {
+      await turnOff().catch(() => {});
       location.href = (await api<{ url: string }>('/auth/logout', 'POST')).url;
     });
   const extra = (

@@ -43,3 +43,12 @@ O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pel
 - Gasto: antes de chamar, reserva o pior caso em `ai_days`; depois troca pelo gasto real. O teto (`AI.dailyNeurons`, 8.000) fica abaixo dos 10.000 gratuitos, que são da conta inteira. Outro produto que passe a usar Workers AI na mesma conta divide essa cota: rever o teto.
 - Cache: só resumos, com chave = hash do texto lido. Edição, remoção, idioma ou bloqueio mudam a chave.
 - Perguntas: busca textual do Postgres em comunidades públicas; sem resultado, nem chama o modelo.
+
+## Avisos no aparelho
+
+`apps/api/src/push.ts` cifra (RFC 8291) e entrega; `apps/web/public/sw.js` mostra. O service worker não guarda páginas.
+
+- Cada aparelho fica preso à sessão (`push_devices.session`): sair, sair de tudo, sessão vencida ou conta apagada param os avisos sem código extra.
+- `notify()` grava o aviso e, depois do commit, entrega aos aparelhos. Reações e status "Ocupado" não tocam.
+- Teto de 45 entregas por execução (o plano gratuito permite 50 chamadas externas). Um lembrete de evento com mais aparelhos que isso avisa os 45 mais recentes; os demais veem no app. Para passar disso, dividir em vários alarmes ou usar Queues.
+- A frase de cada aviso mora em `packages/shared/src/notices.ts`, a mesma para a tela e para o aparelho.

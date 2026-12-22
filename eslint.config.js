@@ -34,6 +34,18 @@ export default ts.config(
     },
   },
   {
+    // Código que roda dentro do navegador e do service worker, via evaluate().
+    files: ['tests/e2e/*.mjs'],
+    languageOptions: {
+      globals: Object.fromEntries(
+        ['btoa', 'localStorage', 'PushManager', 'PushEvent', 'ExtendableEvent', 'self'].map((k) => [
+          k,
+          'readonly',
+        ]),
+      ),
+    },
+  },
+  {
     files: ['apps/web/public/boot.js'],
     languageOptions: {
       globals: {
