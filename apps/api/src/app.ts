@@ -45,6 +45,7 @@ export function createApp() {
       'permissions-policy': 'camera=(), microphone=(), geolocation=()',
       'cross-origin-opener-policy': 'same-origin',
     };
+    if (c.env.INDEXABLE !== 'true') h['x-robots-tag'] = 'noindex, nofollow';
     c.res = new Response(c.res.body, c.res);
     for (const [k, v] of Object.entries(h)) c.res.headers.set(k, v);
   });

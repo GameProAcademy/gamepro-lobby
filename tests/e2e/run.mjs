@@ -1,6 +1,6 @@
 // Ponta a ponta: Worker real (workerd) + Durable Objects + Postgres + login OIDC, com pessoas diferentes.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { chromium } from 'playwright';
@@ -18,9 +18,16 @@ execFileSync('node', ['scripts/migrate.mjs'], {
   env: { ...process.env, DATABASE_URL: DB },
   stdio: 'inherit',
 });
+// O Worker roda com o papel restrito de produção, não com o dono do banco.
+execFileSync('node', ['scripts/runtime-role.mjs', `${SHOTS}/.runtime.json`], {
+  env: { ...process.env, DATABASE_URL: DB },
+  stdio: 'inherit',
+});
+const runtimeUrl = JSON.parse(readFileSync(`${SHOTS}/.runtime.json`, 'utf8')).DATABASE_URL;
+rmSync(`${SHOTS}/.runtime.json`);
 const oidc = await startOidc({ port: 9911, redirectUri: `${ORIGIN}/auth/callback` });
 const vars = {
-  DATABASE_URL: DB,
+  DATABASE_URL: runtimeUrl,
   APP_ORIGIN: ORIGIN,
   OIDC_ISSUER: oidc.issuer,
   SUPER_ADMIN_SUBS: 'sub-carla',
