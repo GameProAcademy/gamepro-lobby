@@ -131,7 +131,8 @@ try {
     await alice.goto(`${ORIGIN}/communities`);
     await alice.getByRole('button', { name: 'Criar comunidade' }).click();
     const dlg = alice.getByRole('dialog');
-    await field(dlg, 'Nome').fill('Arena Tática');
+    await alice.keyboard.type('Arena Tática'); // digitar logo ao abrir precisa cair no primeiro campo
+    assert.equal(await field(dlg, 'Nome').inputValue(), 'Arena Tática');
     await field(dlg, 'Descrição').fill('Treinos, estratégias e partidas toda noite.');
     await dlg.locator('select[name=game]').selectOption('cs2');
     await dlg.getByRole('button', { name: 'Criar comunidade' }).click();
