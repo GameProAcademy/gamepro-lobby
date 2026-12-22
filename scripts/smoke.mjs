@@ -22,7 +22,20 @@ for (let i = 0; ; i++) {
 }
 const home = await get('/');
 assert.equal(home.status, 200);
-assert.match(await home.text(), /id="root"/);
+const html = await home.text();
+assert.match(html, /id="root"/);
+const files = html.match(/\/assets\/[\w.-]+/g) ?? [];
+assert.ok(files.length >= 2, 'JS e CSS no HTML');
+for (const file of files) {
+  const r = await get(file);
+  assert.equal(r.status, 200, file);
+  assert.match(r.headers.get('content-type') ?? '', file.endsWith('.css') ? /css/ : /javascript/, file);
+}
+// Arquivo de outra versão nunca pode voltar como HTML nem ficar em cache.
+const missing = await get('/assets/nao-existe.css');
+assert.equal(missing.status, 404);
+assert.equal(missing.headers.get('cache-control'), 'no-store');
+assert.match(await (await get('/c/qualquer')).text(), /id="root"/);
 assert.match(home.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
 assert.deepEqual(await (await get('/api/me')).json(), { user: null });
 assert.ok((await (await get('/api/games')).json()).games.length >= 4, 'jogos');

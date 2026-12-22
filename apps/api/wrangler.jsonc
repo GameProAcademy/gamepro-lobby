@@ -9,8 +9,10 @@
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    // O resto (HTML, JS, fontes) sai da borda mais próxima da pessoa; cabeçalhos em apps/web/public/_headers.
+    // Arquivo existente sai direto da borda (cabeçalhos em apps/web/public/_headers). O que não existe cai no Worker,
+    // que separa rota do app (index.html) de arquivo de outra versão (404). Com o modo SPA automático, um CSS pedido
+    // durante a propagação de um deploy voltava como HTML com cache de um ano.
+    "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/auth/*", "/ws/*", "/t/*", "/health", "/ready"],
   },
   // Ao lado do Neon: cada requisição faz várias consultas; de São Paulo, cada uma custava ~120 ms.
