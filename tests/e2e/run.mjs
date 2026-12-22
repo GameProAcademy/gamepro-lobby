@@ -270,8 +270,9 @@ try {
     await guest.goto(`${ORIGIN}/communities`);
     // Só o CSS carregado escurece o fundo.
     await guest.waitForFunction(() => {
+      if (!document.querySelector('h1')) return false; // recarregando
       const bg = window.getComputedStyle(document.body).backgroundColor;
-      return !!document.querySelector('h1') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)';
+      return bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)';
     });
     assert.equal(failures, 2, 'falhou uma vez e recarregou uma vez');
   });
