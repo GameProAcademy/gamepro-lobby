@@ -1,0 +1,160 @@
+import { PERMISSIONS, type NotificationCategory, type Permission } from '@lobby/shared';
+import type { Db } from './db';
+import { after, ApiError, forbidden, notFound, type Ctx, type User } from './http';
+
+export interface Community {
+  id: string;
+  slug: string;
+  name: string;
+  game_id: string | null;
+  visibility: 'public' | 'private' | 'invite';
+  owner_id: string;
+}
+export interface Access {
+  community: Community;
+  status: 'active' | 'pending' | 'banned' | null;
+  can: (p: Permission) => boolean;
+  muted: boolean;
+  position: number;
+}
+
+/** Única porta de autorização das comunidades. Privada + não membro = 404 (não revela que existe). */
+export async function communityAccess(db: Db, ref: { id: string } | { slug: string }, user: User | null): Promise<Access> {
+  const community = await db.one<Community>(
+    `select id, slug, name, game_id, visibility, owner_id from communities
+      where ${'id' in ref ? 'id' : 'slug'} = $1 and deleted_at is null`,
+    ['id' in ref ? ref.id : ref.slug],
+  );
+  if (!community) throw notFound();
+  const m = user
+    ? await db.one<{ status: 'active' | 'pending' | 'banned'; permissions: string[]; position: number; muted: boolean }>(
+        `select m.status, r.permissions, r.position, coalesce(m.timeout_until > now(), false) as muted
+           from memberships m join community_roles r on r.id = m.role_id where m.community_id = $1 and m.user_id = $2`,
+        [community.id, user.id],
+      )
+    : undefined;
+  const owner = user?.id === community.owner_id;
+  const staff = Boolean(user?.staff_role);
+  const active = m?.status === 'active';
+  return {
+    community,
+    status: m?.status ?? null,
+    muted: Boolean(m?.muted) && !owner,
+    position: owner || staff ? Number.MAX_SAFE_INTEGER : active ? (m?.position ?? 0) : -1,
+    can: (p) =>
+      owner ||
+      // Equipe da plataforma modera qualquer comunidade, mas não publica nem administra em nome dela.
+      (staff && p === 'moderate') ||
+      (active && ((m?.permissions.includes(p) ?? false) || (m?.permissions.includes('administer') ?? false))),
+  };
+}
+export function mustRead(a: Access, user: User | null): void {
+  if (a.status === 'banned') throw forbidden('banned');
+  if (a.community.visibility !== 'public' && a.status !== 'active' && !user?.staff_role) throw notFound();
+}
+export function mustCan(a: Access, p: Permission): void {
+  if (a.status === 'banned') throw forbidden('banned');
+  if (!a.can(p)) throw a.status === 'active' ? forbidden() : forbidden('join_first');
+  if (a.muted) throw forbidden('timeout');
+}
+export const ALL_PERMISSIONS: readonly string[] = PERMISSIONS;
+
+export async function conversationAccess(db: Db, id: string, user: User) {
+  const conv = await db.one<{
+    id: string;
+    kind: 'channel' | 'dm' | 'group';
+    community_id: string | null;
+    name: string | null;
+    slow_mode_seconds: number;
+  }>(`select id, kind, community_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`, [id]);
+  if (!conv) throw notFound();
+  if (conv.community_id) {
+    const access = await communityAccess(db, { id: conv.community_id }, user);
+    if (access.status === 'banned') throw forbidden('banned');
+    if (access.status !== 'active' && !user.staff_role) throw access.community.visibility === 'public' ? forbidden('join_first') : notFound();
+    return { conv, access };
+  }
+  // DMs e grupos: só participantes. Nem a equipe lê.
+  if (!(await db.one('select 1 as ok from conversation_members where conversation_id = $1 and user_id = $2', [id, user.id])))
+    throw notFound();
+  return { conv, access: null };
+}
+
+export const blockedBetween = async (db: Db, a: string, b: string) =>
+  Boolean(
+    await db.one(
+      `select 1 as ok from blocks where (blocker_id = $1 and blocked_id = $2) or (blocker_id = $2 and blocked_id = $1)`,
+      [a, b],
+    ),
+  );
+export const areFriends = async (db: Db, a: string, b: string) =>
+  Boolean(
+    await db.one(
+      `select 1 as ok from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid) and status = 'accepted'`,
+      [a, b],
+    ),
+  );
+
+/** Notificação in-app: respeita preferências e bloqueios, não duplica e avisa em tempo real após o commit. */
+export async function notify(
+  c: Ctx,
+  db: Db,
+  userId: string,
+  category: NotificationCategory,
+  actorId: string | null,
+  link: string,
+  data: Record<string, unknown> = {},
+  dedupeKey: string | null = null,
+): Promise<void> {
+  if (userId === actorId) return;
+  const row = await db.one(
+    `insert into notifications (user_id, category, actor_id, link, data, dedupe_key)
+     select $1,$2,$3,$4,$5,$6
+      where not exists (select 1 from notification_prefs where user_id = $1 and category = $2 and not enabled)
+        and not exists (select 1 from blocks where blocker_id = $1 and blocked_id = $3)
+     on conflict (user_id, dedupe_key) do nothing returning id`,
+    [userId, category, actorId, link, JSON.stringify(data), dedupeKey],
+  );
+  if (row) after(c, () => push(c, userId, { t: 'notify' }));
+}
+export async function push(c: Ctx, userId: string, event: object): Promise<void> {
+  await c.env.HUBS?.getByName(userId).send(event);
+}
+export async function broadcast(c: Ctx, conversationId: string, event: object): Promise<void> {
+  await c.env.ROOMS?.getByName(conversationId).send(event);
+}
+export const celebrateSoon = (c: Ctx, userId: string) => after(c, () => push(c, userId, { t: 'celebrate' }));
+
+/** @menções: no máximo 10 por texto, só para quem pode ver o conteúdo. */
+export async function mentioned(db: Db, text: string, communityId: string | null): Promise<string[]> {
+  const handles = [...new Set([...text.matchAll(/(?:^|\s)@([a-z0-9_]{3,24})\b/g)].map((m) => m[1]))].slice(0, 10);
+  if (!handles.length) return [];
+  const rows = await db.q<{ id: string }>(
+    `select u.id from users u where u.handle = any($1) and ($2::uuid is null or exists
+       (select 1 from memberships m where m.community_id = $2 and m.user_id = u.id and m.status = 'active'))`,
+    [handles, communityId],
+  );
+  return rows.map((r) => r.id);
+}
+
+export async function audit(
+  db: Db,
+  actor: User,
+  action: string,
+  target: string,
+  opts: { communityId?: string | null; reason?: string | null; metadata?: object } = {},
+): Promise<void> {
+  await db.q(`insert into audit_events (actor_id, community_id, action, target, reason, metadata) values ($1,$2,$3,$4,$5,$6)`, [
+    actor.id,
+    opts.communityId ?? null,
+    action,
+    target,
+    opts.reason ?? null,
+    JSON.stringify(opts.metadata ?? {}),
+  ]);
+}
+export function mustStaff(user: User, min: 'moderator' | 'admin' | 'super_admin'): void {
+  const rank = { moderator: 1, admin: 2, super_admin: 3 };
+  // 404: o painel não se anuncia para quem não é da equipe.
+  if (!user.staff_role || rank[user.staff_role] < rank[min]) throw new ApiError(404, 'not_found');
+}

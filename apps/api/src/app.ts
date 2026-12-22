@@ -1,0 +1,96 @@
+import { Hono, type MiddlewareHandler } from 'hono';
+import { authRoutes, hasSessionCookie, loadUser } from './auth';
+import { connect } from './db';
+import { ApiError, type App } from './http';
+import { chatRoutes } from './routes/chat';
+import { communityRoutes } from './routes/communities';
+import { forumRoutes } from './routes/forum';
+import { moderationRoutes } from './routes/moderation';
+import { peopleRoutes } from './routes/people';
+import { playRoutes } from './routes/play';
+import { publicPage } from './seo';
+
+const MAX_BODY = 64 * 1024;
+
+export function createApp() {
+  const app = new Hono<App>();
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) return c.json({ error: err.code }, err.status);
+    const pg = (err as { code?: unknown }).code;
+    // Nunca registra corpo, cookies ou parâmetros: só método, rota e o tipo do erro.
+    console.error(JSON.stringify({ level: 'error', method: c.req.method, path: new URL(c.req.url).pathname, name: err.name, pg: typeof pg === 'string' ? pg : undefined }));
+    // 23505/40001/40P01 = corrida entre requisições: o cliente pode repetir.
+    if (pg === '23505' || pg === '40001' || pg === '40P01') return c.json({ error: 'retry' }, 409);
+    return c.json({ error: 'internal' }, 500);
+  });
+
+  app.use('*', async (c, next) => {
+    await next();
+    if (c.res.status === 101) return;
+    const ws = c.env.APP_ORIGIN.replace(/^http/, 'ws');
+    const h: Record<string, string> = {
+      'content-security-policy': `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER}; connect-src 'self' ${ws}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'strict-transport-security': 'max-age=31536000',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+      'cross-origin-opener-policy': 'same-origin',
+    };
+    c.res = new Response(c.res.body, c.res);
+    for (const [k, v] of Object.entries(h)) c.res.headers.set(k, v);
+  });
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  // CSRF: toda escrita da API exige mesma origem e JSON (além do cookie SameSite=Lax).
+  app.use('*', async (c, next) => {
+    if (!['GET', 'HEAD'].includes(c.req.method) && c.req.path !== '/auth/backchannel-logout') {
+      if (c.req.header('origin') !== c.env.APP_ORIGIN) throw new ApiError(403, 'origin');
+      if (!c.req.header('content-type')?.startsWith('application/json')) throw new ApiError(415, 'json_required');
+    }
+    if (Number(c.req.header('content-length') ?? 0) > MAX_BODY) throw new ApiError(413, 'too_large');
+    await next();
+  });
+
+  const withDb: MiddlewareHandler<App> = async (c, next) => {
+    c.set('after', []);
+    c.set('user', null);
+    // Visitante sem sessão perguntando "quem sou eu" não acorda o banco.
+    if (c.req.method === 'GET' && c.req.path === '/api/me' && !hasSessionCookie(c)) return c.json({ user: null });
+    const { db, close } = await connect(c.env.DATABASE_URL);
+    try {
+      c.set('db', db);
+      c.set('user', await loadUser(c, db));
+      await next();
+    } finally {
+      await close();
+    }
+    if (c.req.path.startsWith('/api/')) c.header('cache-control', 'no-store');
+    const jobs = c.get('after');
+    if (jobs.length && !c.error)
+      c.executionCtx.waitUntil(Promise.allSettled(jobs.map((job) => job())).then((r) => {
+        for (const x of r) if (x.status === 'rejected') console.error(JSON.stringify({ level: 'error', at: 'realtime', name: String((x.reason as Error).name) }));
+      }));
+  };
+  for (const p of ['/api/*', '/ws/*', '/auth/callback', '/auth/logout', '/auth/backchannel-logout']) app.use(p, withDb);
+
+  app.get('/ready', withDb, async (c) => {
+    await c.get('db').one('select 1 as ok');
+    return c.json({ ready: true });
+  });
+
+  authRoutes(app);
+  peopleRoutes(app);
+  communityRoutes(app);
+  forumRoutes(app);
+  chatRoutes(app);
+  playRoutes(app);
+  moderationRoutes(app);
+  app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
+
+  app.use('/t/:id', withDb);
+  app.get('/t/:id', (c) => publicPage(c));
+  app.get('*', async (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));
+  return app;
+}

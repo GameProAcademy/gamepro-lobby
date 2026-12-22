@@ -1,0 +1,16 @@
+import type { Room, UserHub } from './realtime';
+
+export interface Env {
+  DATABASE_URL: string;
+  APP_ORIGIN: string;
+  OIDC_ISSUER: string;
+  OIDC_CLIENT_ID: string;
+  /** `sub` do GamePro ID (separados por vírgula) que entram como super_admin do Lobby. */
+  SUPER_ADMIN_SUBS: string;
+  FOUNDER_UNTIL: string;
+  ASSETS?: Fetcher;
+  ROOMS?: DurableObjectNamespace<Room>;
+  HUBS?: DurableObjectNamespace<UserHub>;
+  RL_WRITE?: RateLimit;
+  RL_AUTH?: RateLimit;
+}

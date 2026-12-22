@@ -1,0 +1,321 @@
+import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startOidc } from '../../../tests/mock-oidc.mjs';
+import { createApp } from '../src/app';
+import { safeReturn } from '../src/auth';
+import type { Env } from '../src/env';
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL;
+if (!DATABASE_URL || !/localhost|127\.0\.0\.1/.test(DATABASE_URL)) throw new Error('TEST_DATABASE_URL local é obrigatória');
+const ORIGIN = 'https://lobby.test';
+const app = createApp();
+const sql = new pg.Client({ connectionString: DATABASE_URL });
+let oidc: Awaited<ReturnType<typeof startOidc>>;
+let env: Env;
+const events: { room: string; event: { t: string } }[] = [];
+const kicks: string[] = [];
+
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- respostas variadas, só em teste
+const jobs: Promise<unknown>[] = [];
+const ctx = { waitUntil: (p: Promise<unknown>) => void jobs.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
+
+async function call(cookie: string, method: string, path: string, data?: unknown, headers: Record<string, string> = {}) {
+  const res = await app.request(
+    ORIGIN + path,
+    { method, headers: { cookie, ...(method === 'GET' ? {} : { origin: ORIGIN, 'content-type': 'application/json' }), ...headers }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) },
+    env,
+    ctx,
+  );
+  await Promise.all(jobs.splice(0));
+  const text = await res.text();
+  return { status: res.status, body: (text.startsWith('{') ? JSON.parse(text) : {}) as Json, res };
+}
+const cookieOf = (res: Response, name: string) => res.headers.getSetCookie().find((c) => c.startsWith(name))?.split(';')[0] ?? '';
+
+async function login(as: string) {
+  const start = await app.request(`${ORIGIN}/auth/login?to=/games`, {}, env, ctx);
+  const loginCookie = cookieOf(start, '__Host-lobby_login');
+  const auth = await fetch(`${start.headers.get('location')}&as=${as}`, { redirect: 'manual' });
+  const back = new URL(auth.headers.get('location') ?? '');
+  const done = await app.request(ORIGIN + back.pathname + back.search, { headers: { cookie: loginCookie } }, env, ctx);
+  return { cookie: cookieOf(done, '__Host-lobby_session'), done, callback: back, loginCookie };
+}
+
+let alice = '', bruno = '', carla = '';
+let A: Json, B: Json, C: Json;
+let slug = '', communityId = '', channel = '';
+
+beforeAll(async () => {
+  await sql.connect();
+  await sql.query('drop schema public cascade; create schema public');
+  execFileSync('node', ['../../scripts/migrate.mjs'], { env: { ...process.env, DATABASE_URL } });
+  oidc = await startOidc({ redirectUri: `${ORIGIN}/auth/callback` });
+  const stub = (room: string) => ({ send: async (event: { t: string }) => void events.push({ room, event }), kick: async (u: string) => void kicks.push(u), online: async () => true });
+  env = {
+    DATABASE_URL, APP_ORIGIN: ORIGIN, OIDC_ISSUER: oidc.issuer, OIDC_CLIENT_ID: 'gamepro-lobby-web', SUPER_ADMIN_SUBS: 'sub-carla', FOUNDER_UNTIL: '2099-01-01T00:00:00Z',
+    ROOMS: { getByName: stub } as unknown as NonNullable<Env['ROOMS']>, HUBS: { getByName: stub } as unknown as NonNullable<Env['HUBS']>,
+  };
+  [alice, bruno, carla] = [(await login('alice')).cookie, (await login('bruno')).cookie, (await login('carla')).cookie];
+  [A, B, C] = await Promise.all([alice, bruno, carla].map(async (c) => (await call(c, 'GET', '/api/me')).body.user as Json)) as [Json, Json, Json];
+});
+afterAll(async () => {
+  await sql.end();
+  await oidc.close();
+});
+
+describe('identidade', () => {
+  it('cria a conta pelo sub, sem e-mail nem token no banco, e volta ao destino', async () => {
+    const { done } = await login('alice');
+    expect(done.headers.get('location')).toBe('/games');
+    expect(done.headers.getSetCookie().join()).toMatch(/__Host-lobby_session=[^;]+;.*HttpOnly; Secure; SameSite=Lax/);
+    expect(A).toMatchObject({ handle: 'alice', locale: 'pt-BR', level: 1 });
+    const cols = await sql.query(`select column_name from information_schema.columns where table_name in ('users','sessions')`);
+    expect(cols.rows.map((r) => r.column_name).join()).not.toMatch(/email|access_token|refresh/);
+  });
+  it('recusa state trocado e code reutilizado', async () => {
+    const l = await login('alice');
+    const reuse = await app.request(ORIGIN + l.callback.pathname + l.callback.search, { headers: { cookie: l.loginCookie } }, env, ctx);
+    expect(reuse.headers.get('location')).toBe('/?auth_error=failed');
+    const csrf = await app.request(`${ORIGIN}/auth/callback?code=x&state=outro`, { headers: { cookie: l.loginCookie } }, env, ctx);
+    expect(csrf.headers.get('location')).toBe('/?auth_error=expired');
+  });
+  it('não redireciona para fora', () => {
+    for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com', '/auth/logout', undefined]) expect(safeReturn(bad)).toBe('/');
+    expect(safeReturn('/t/1?x=2')).toBe('/t/1?x=2');
+  });
+  it('back-channel logout encerra a sessão, só com token válido e uma única vez', async () => {
+    const { cookie } = await login('bruno');
+    const ev = { 'http://schemas.openid.net/event/backchannel-logout': {} };
+    const post = (logout_token: string) => app.request(`${ORIGIN}/auth/backchannel-logout`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ logout_token }) }, env, ctx);
+    expect((await post(await oidc.sign({ sid: 'sid-bruno', jti: 'a', events: ev }, { aud: 'outro-app' }))).status).toBe(400);
+    expect((await post(await oidc.sign({ sid: 'sid-bruno', jti: 'a' }))).status).toBe(400);
+    expect((await call(cookie, 'GET', '/api/me')).body.user).not.toBeNull();
+    const token = await oidc.sign({ sid: 'sid-bruno', jti: 'b', events: ev });
+    expect((await post(token)).status).toBe(200);
+    expect((await call(cookie, 'GET', '/api/me')).body.user).toBeNull();
+    expect((await post(token)).status).toBe(400);
+    bruno = (await login('bruno')).cookie;
+  });
+  it('CSRF: escrita de outra origem ou sem JSON é recusada', async () => {
+    expect((await call(alice, 'PATCH', '/api/me', { bio: 'x' }, { origin: 'https://evil.com' })).status).toBe(403);
+    expect((await call(alice, 'PATCH', '/api/me', { bio: 'x' }, { 'content-type': 'text/plain' })).status).toBe(415);
+    expect((await call('', 'PATCH', '/api/me', { bio: 'x' })).status).toBe(401);
+  });
+});
+
+describe('gamificação', () => {
+  const xp = async (c: string) => (await call(c, 'GET', '/api/me')).body.user.xp as number;
+  it('perfil completo dá XP e conquistas uma vez só, com popup único', async () => {
+    const profile = { bio: 'Jogo de suporte e adoro treinar utilitárias.', games: [{ gameId: 'cs2', rank: '15000-19999', role: 'AWPer' }, { gameId: 'lol', rank: 'inventado', role: 'Mid' }] };
+    expect((await call(alice, 'PATCH', '/api/me', profile)).status).toBe(200);
+    const after1 = await xp(alice);
+    expect(after1).toBe(100 + 25 + 100); // ação + Primeiro Passo + Membro Fundador
+    await call(alice, 'PATCH', '/api/me', profile);
+    expect(await xp(alice)).toBe(after1);
+    const me = (await call(alice, 'GET', '/api/me')).body.user;
+    expect(me.games.find((g: Json) => g.gameId === 'lol').rank).toBeNull();
+    const pop = (await call(alice, 'GET', '/api/celebrations')).body.items as Json[];
+    expect(pop.map((p) => p.kind)).toEqual(expect.arrayContaining(['xp', 'level', 'achievement']));
+    for (const p of pop) await call(alice, 'POST', `/api/celebrations/${p.id}/seen`, {});
+    expect((await call(alice, 'GET', '/api/celebrations')).body.items).toHaveLength(0);
+  });
+  it('o navegador não consegue informar XP', async () => {
+    const before = await xp(alice);
+    await call(alice, 'PATCH', '/api/me', { xp: 99999, level: 60 });
+    expect(await xp(alice)).toBe(before);
+  });
+});
+
+describe('comunidades e isolamento', () => {
+  it('cria, entra e aplica permissões no servidor', async () => {
+    const r = await call(alice, 'POST', '/api/communities', { name: 'Clã Lendário', gameId: 'cs2', description: 'Treino diário' });
+    expect(r.status).toBe(201);
+    slug = r.body.slug;
+    expect(slug).toBe('cla-lendario');
+    const d = (await call(bruno, 'GET', `/api/communities/${slug}`)).body;
+    communityId = d.community.id;
+    channel = d.channels[0].id;
+    expect((await call(bruno, 'POST', '/api/topics', { communityId, title: 'Sem ser membro', body: 'oi' })).body.error).toBe('join_first');
+    expect((await call(bruno, 'POST', `/api/communities/${slug}/join`, {})).body.status).toBe('active');
+    await call(bruno, 'POST', `/api/communities/${slug}/join`, {});
+    expect((await call(alice, 'GET', `/api/communities/${slug}`)).body.community.member_count).toBe(2);
+    expect((await call(bruno, 'POST', `/api/communities/${slug}/channels`, { name: 'x' })).status).toBe(403);
+    expect((await call(bruno, 'POST', `/api/communities/${slug}/members/${A.id}`, { action: 'ban', reason: 'golpe' })).status).toBe(403);
+  });
+  it('privada: conteúdo, tópico e chat invisíveis para quem é de fora (IDOR)', async () => {
+    const s = (await call(alice, 'POST', '/api/communities', { name: 'Sala Secreta', visibility: 'private' })).body.slug;
+    const d = (await call(alice, 'GET', `/api/communities/${s}`)).body;
+    const t = (await call(alice, 'POST', '/api/topics', { communityId: d.community.id, title: 'Estratégia secreta', body: 'nada de contar' })).body.id;
+    for (const c of [bruno, '']) {
+      expect((await call(c, 'GET', `/api/topics/${t}`)).status).toBe(404);
+      expect((await call(c, 'GET', '/api/topics?q=secreta')).body.topics).toHaveLength(0);
+    }
+    expect((await call(bruno, 'GET', `/api/communities/${s}`)).body).toMatchObject({ community: { limited: true, rules: '' }, channels: [], members: [] });
+    expect((await call(bruno, 'GET', `/api/conversations/${d.channels[0].id}/messages`)).status).toBe(404);
+    expect((await call(bruno, 'POST', `/api/conversations/${d.channels[0].id}/messages`, { clientId: randomUUID(), body: 'oi' })).status).toBe(404);
+    expect((await call(bruno, 'PUT', `/api/reactions/topic/${t}`, { emoji: '🔥' })).status).toBe(404);
+    expect((await call(bruno, 'POST', `/api/communities/${s}/join`, {})).body.status).toBe('pending');
+    expect((await call(bruno, 'GET', `/api/topics/${t}`)).status).toBe(404);
+    const code = (await call(alice, 'POST', `/api/communities/${s}/invites`, {})).body.code;
+    expect((await call(bruno, 'POST', `/api/invites/${code}/accept`, {})).body.slug).toBe(s);
+    expect((await call(bruno, 'GET', `/api/topics/${t}`)).status).toBe(200);
+  });
+  it('admin da comunidade não cria cargo com poder total nem mexe em cargo igual', async () => {
+    const roles = (await call(alice, 'GET', `/api/communities/${slug}`)).body.roles as Json[];
+    const admin = roles.find((r) => r.name === 'Admin')?.id;
+    expect((await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, { action: 'role', roleId: admin })).status).toBe(200);
+    expect((await call(bruno, 'POST', `/api/communities/${slug}/roles`, { name: 'Rei', permissions: ['administer'] })).body.error).toBe('hierarchy');
+    expect((await call(bruno, 'POST', `/api/communities/${slug}/members/${A.id}`, { action: 'kick', reason: 'golpe' })).body.error).toBe('hierarchy');
+    const member = roles.find((r) => r.is_default)?.id;
+    await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, { action: 'role', roleId: member });
+  });
+});
+
+describe('fórum', () => {
+  let topic = 0, reply = 0;
+  it('publica, responde, notifica, reage e marca solução com XP para quem ajudou', async () => {
+    // O antispam recusa dois tópicos em 20 s; o anterior "aconteceu" há uma hora.
+    expect((await call(alice, 'POST', '/api/topics', { communityId, title: 'Rápido demais', body: 'spam' })).body.error).toBe('slow_down');
+    await sql.query(`update topics set created_at = now() - interval '1 hour'`);
+    topic = (await call(alice, 'POST', '/api/topics', { communityId, title: 'Como treinar smokes?', body: 'Quero melhorar minhas utilitárias em Mirage, alguém ajuda?', category: 'questions', tags: ['mirage'], poll: ['Mapa', 'Servidor'] })).body.id;
+    reply = (await call(bruno, 'POST', `/api/topics/${topic}/replies`, { body: 'Treina dez minutos por dia no mapa vazio, @alice' })).body.id;
+    const n = (await call(alice, 'GET', '/api/notifications')).body.items as Json[];
+    expect(n[0]).toMatchObject({ category: 'reply', actor: { handle: 'bruno' } });
+    expect(n.filter((x) => x.link.includes(`#r${reply}`))).toHaveLength(1); // dono + menção = um aviso só
+    expect((await call(bruno, 'PUT', `/api/topics/${topic}/solution/${reply}`, {})).status).toBe(403);
+    const before = (await call(bruno, 'GET', '/api/me')).body.user.xp;
+    await call(alice, 'PUT', `/api/topics/${topic}/solution/${reply}`, {});
+    await call(alice, 'PUT', `/api/topics/${topic}/solution/${reply}`, {});
+    expect((await call(bruno, 'GET', '/api/me')).body.user.xp).toBe(before + 50);
+    await call(bruno, 'PUT', `/api/topics/${topic}/vote`, { option: 1 });
+    expect((await call(bruno, 'PUT', `/api/topics/${topic}/vote`, { option: 5 })).status).toBe(404);
+    expect((await call(bruno, 'GET', `/api/topics/${topic}`)).body.poll).toMatchObject({ mine: 1, votes: { 1: 1 } });
+    expect((await call('', 'GET', '/api/topics?q=utilit%C3%A1rias')).body.topics).toHaveLength(1);
+  });
+  it('antifarming: pôr e tirar reação não rende XP repetido', async () => {
+    const xp = async () => (await call(alice, 'GET', '/api/me')).body.user.xp as number;
+    const start = await xp();
+    for (let i = 0; i < 6; i++) await call(bruno, 'PUT', `/api/reactions/topic/${topic}`, { emoji: '🔥' });
+    expect(await xp()).toBe(start + 3);
+  });
+  it('antifarming: intervalo mínimo entre respostas e repetição bloqueada', async () => {
+    const before = (await call(bruno, 'GET', '/api/me')).body.user.xp;
+    expect((await call(bruno, 'POST', `/api/topics/${topic}/replies`, { body: 'Outra resposta longa o bastante para valer' })).status).toBe(201);
+    expect((await call(bruno, 'POST', `/api/topics/${topic}/replies`, { body: 'Outra resposta longa o bastante para valer' })).status).toBe(429);
+    expect((await call(bruno, 'GET', '/api/me')).body.user.xp).toBe(before);
+  });
+  it('concessões simultâneas não passam do limite nem duplicam', async () => {
+    const ts = await Promise.all(Array.from({ length: 8 }, () => call(carla, 'POST', `/api/communities/${slug}/join`, {})));
+    expect(ts.every((t) => t.status === 200)).toBe(true);
+    const r = await sql.query(`select count(*)::int n from xp_transactions where user_id = $1 and action = 'community_joined'`, [C.id]);
+    expect(r.rows[0].n).toBe(1);
+    const m = await sql.query('select member_count, (select count(*)::int from memberships where community_id = c.id) real from communities c where id = $1', [communityId]);
+    expect(m.rows[0].member_count).toBe(m.rows[0].real);
+  });
+  it('editar é só do autor; moderação remove e estorna o XP com ledger consistente', async () => {
+    expect((await call(alice, 'PATCH', `/api/replies/${reply}`, { body: 'hackeado' })).status).toBe(403);
+    const before = (await call(bruno, 'GET', '/api/me')).body.user.xp;
+    expect((await call(alice, 'DELETE', `/api/replies/${reply}`, {})).status).toBe(200);
+    expect((await call(bruno, 'GET', '/api/me')).body.user.xp).toBe(before - 10 - 50);
+    const bad = await sql.query('select p.user_id from user_progress p join xp_transactions x using (user_id) group by p.user_id, p.xp having p.xp <> sum(x.amount)');
+    expect(bad.rowCount).toBe(0);
+  });
+});
+
+describe('chat e DMs', () => {
+  const send = (c: string, conv: string, body: string, clientId: string = randomUUID()) => call(c, 'POST', `/api/conversations/${conv}/messages`, { clientId, body });
+  it('só distribui depois de gravar; reenvio não duplica; recupera após queda', async () => {
+    const id = randomUUID();
+    events.length = 0;
+    const first = await send(alice, channel, 'bora treinar?', id);
+    const again = await send(alice, channel, 'bora treinar?', id);
+    expect([first.status, again.status]).toEqual([201, 200]);
+    expect(again.body.message.id).toBe(first.body.message.id);
+    expect(events.filter((e) => e.event.t === 'message')).toHaveLength(1);
+    await send(bruno, channel, 'bora!');
+    const missed = await call(alice, 'GET', `/api/conversations/${channel}/messages?after=${first.body.message.id}`);
+    expect(missed.body.messages.map((m: Json) => m.body)).toEqual(['bora!']);
+  });
+  it('DM: uma conversa por par, terceiros e equipe não leem, bloqueio impede envio', async () => {
+    const dm = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id] })).body.id;
+    expect((await call(bruno, 'POST', '/api/conversations', { userIds: [A.id] })).body.id).toBe(dm);
+    await send(alice, dm, 'segredo');
+    expect(C.staff_role).toBe('super_admin');
+    expect((await call(carla, 'GET', `/api/conversations/${dm}/messages`)).status).toBe(404);
+    expect((await call(bruno, 'GET', '/api/conversations')).body.conversations[0]).toMatchObject({ unread: 1, preview: 'segredo' });
+    await call(bruno, 'PUT', `/api/blocks/${A.id}`, {});
+    expect((await send(alice, dm, 'oi?')).body.error).toBe('blocked');
+    expect((await call(alice, 'GET', '/api/users/bruno')).status).toBe(404);
+    await call(bruno, 'DELETE', `/api/blocks/${A.id}`, {});
+  });
+  it('timeout e banimento cortam na hora e derrubam a conexão', async () => {
+    await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, { action: 'timeout', minutes: 5, reason: 'flood no chat' });
+    expect((await send(bruno, channel, 'e agora?')).body.error).toBe('timeout');
+    await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, { action: 'ban', reason: 'reincidente' });
+    expect(kicks).toContain(B.id);
+    expect((await call(bruno, 'GET', `/api/conversations/${channel}/messages`)).status).toBe(403);
+    await call(bruno, 'POST', `/api/communities/${slug}/leave`, {});
+    expect((await call(bruno, 'POST', `/api/communities/${slug}/join`, {})).body.error).toBe('banned');
+    await call(alice, 'POST', `/api/communities/${slug}/members/${B.id}`, { action: 'unban', reason: 'apelação aceita' });
+    await call(bruno, 'POST', `/api/communities/${slug}/join`, {});
+  });
+  it('WebSocket exige a origem do Lobby', async () => {
+    expect((await call(alice, 'GET', `/ws/rooms/${channel}`, undefined, { upgrade: 'websocket', origin: 'https://evil.com' })).status).toBe(403);
+    expect((await call('', 'GET', '/ws/me', undefined, { upgrade: 'websocket', origin: ORIGIN })).status).toBe(401);
+  });
+});
+
+describe('amigos, LFG e eventos', () => {
+  it('pedido cruzado vira amizade', async () => {
+    expect((await call(alice, 'POST', `/api/friends/${B.id}`, {})).body.status).toBe('pending');
+    expect((await call(alice, 'POST', `/api/friends/${B.id}`, {})).body.status).toBe('pending');
+    expect((await call(bruno, 'POST', `/api/friends/${A.id}`, {})).body.status).toBe('accepted');
+  });
+  it('LFG valida por jogo, respeita vagas e conclui com XP', async () => {
+    const base = { gameId: 'valorant', title: 'Rank hoje', language: 'pt-BR', slots: 1, startsAt: new Date(Date.now() - 60_000).toISOString() };
+    expect((await call(alice, 'POST', '/api/lfg', { ...base, rankMin: '30000+' })).status).toBe(422); // rank de CS2 em Valorant
+    const id = (await call(alice, 'POST', '/api/lfg', { ...base, rankMin: 'Gold', roles: ['Duelist'], region: 'BR' })).body.id;
+    for (const c of [bruno, carla]) await call(c, 'POST', `/api/lfg/${id}/apply`, { note: 'topo' });
+    expect((await call(bruno, 'POST', `/api/lfg/${id}/applications/${B.id}`, { accept: true })).status).toBe(403);
+    const both = await Promise.all([B.id, C.id].map((u) => call(alice, 'POST', `/api/lfg/${id}/applications/${u}`, { accept: true })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const before = (await call(alice, 'GET', '/api/me')).body.user.xp;
+    expect((await call(alice, 'POST', `/api/lfg/${id}/finish`, { completed: true })).status).toBe(200);
+    expect((await call(alice, 'GET', '/api/me')).body.user.xp).toBe(before + 40 + 50);
+    expect((await call(alice, 'POST', `/api/lfg/${id}/finish`, { completed: true })).status).toBe(409);
+  });
+  it('evento respeita a capacidade em disputa simultânea', async () => {
+    const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    const id = (await call(alice, 'POST', '/api/events', { kind: 'training', title: 'Treino de utilitárias', startsAt: at(1), endsAt: at(2), capacity: 2 })).body.id;
+    const r = await Promise.all([bruno, carla].map((c) => call(c, 'PUT', `/api/events/${id}/join`, {})));
+    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect((await call(alice, 'GET', `/api/events/${id}`)).body.event.participant_count).toBe(2);
+  });
+});
+
+describe('administração e privacidade', () => {
+  it('painel responde 404 para quem não é da equipe e registra auditoria', async () => {
+    expect((await call(alice, 'GET', '/api/admin/overview')).status).toBe(404);
+    expect((await call(alice, 'POST', `/api/admin/users/${C.id}`, { action: 'role', role: 'admin', reason: 'golpe' })).status).toBe(404);
+    expect((await call(carla, 'POST', `/api/admin/users/${B.id}`, { action: 'suspend', days: 1, reason: 'teste de sanção' })).status).toBe(200);
+    expect((await call(bruno, 'PATCH', '/api/me', { bio: 'x' })).body.error).toBe('suspended');
+    await call(carla, 'POST', `/api/admin/users/${B.id}`, { action: 'restore', reason: 'fim do teste' });
+    const o = (await call(carla, 'GET', '/api/admin/overview')).body;
+    expect(o.audit.map((e: Json) => e.action)).toEqual(expect.arrayContaining(['user.suspend', 'user.restore']));
+  });
+  it('denúncia entra na fila certa', async () => {
+    await call(bruno, 'POST', '/api/reports', { targetType: 'user', targetId: C.id, reason: 'spam' });
+    expect((await call(bruno, 'GET', '/api/reports')).status).toBe(404);
+    const q = (await call(carla, 'GET', '/api/reports')).body.reports;
+    expect((await call(carla, 'POST', `/api/reports/${q[0].id}`, { status: 'dismissed', reason: 'sem evidência' })).status).toBe(200);
+  });
+  it('excluir a conta apaga dados pessoais e encerra a sessão', async () => {
+    expect((await call(bruno, 'DELETE', '/api/me', { confirm: 'errado' })).status).toBe(422);
+    expect((await call(bruno, 'DELETE', '/api/me', { confirm: 'bruno' })).status).toBe(200);
+    expect((await call(bruno, 'GET', '/api/me')).body.user).toBeNull();
+    const u = await sql.query('select iss, sub, gamepro_id, avatar_url, display_name from users where id = $1', [B.id]);
+    expect(u.rows[0]).toMatchObject({ iss: 'deleted', gamepro_id: null, display_name: 'Deleted player' });
+  });
+});

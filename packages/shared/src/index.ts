@@ -1,0 +1,190 @@
+import { z } from 'zod';
+
+export const LOCALES = ['pt-BR', 'pt-PT', 'en', 'es', 'fr'] as const;
+export type Locale = (typeof LOCALES)[number];
+
+/** Escolhe um dos 5 idiomas GamePro a partir de uma lista de preferências (Accept-Language/navigator). */
+export function pickLocale(prefs: readonly string[]): Locale {
+  for (const raw of prefs) {
+    const tag = raw.trim().toLowerCase();
+    const exact = LOCALES.find((l) => l.toLowerCase() === tag);
+    if (exact) return exact;
+    const base = tag.split('-')[0];
+    if (base === 'pt') return 'pt-BR';
+    const same = LOCALES.find((l) => l === base);
+    if (same) return same;
+  }
+  return 'en';
+}
+
+// ───────────── Permissões de comunidade
+export const PERMISSIONS = [
+  'publish',
+  'reply',
+  'manage_channels',
+  'manage_members',
+  'moderate',
+  'manage_invites',
+  'manage_events',
+  'edit_community',
+  'administer',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+// ───────────── XP: única fonte das regras (o servidor concede; a tela só mostra)
+export interface XpRule {
+  xp: number;
+  /** Máximo de concessões por dia (UTC). */
+  daily: number;
+  /** Intervalo mínimo entre concessões da mesma ação, em segundos. */
+  cooldown: number;
+}
+export const XP_RULES = {
+  profile_completed: { xp: 100, daily: 1, cooldown: 0 },
+  community_joined: { xp: 15, daily: 3, cooldown: 0 },
+  community_created: { xp: 50, daily: 1, cooldown: 0 },
+  topic_created: { xp: 30, daily: 3, cooldown: 300 },
+  reply_created: { xp: 10, daily: 15, cooldown: 30 },
+  chat_active: { xp: 5, daily: 1, cooldown: 0 },
+  reaction_received: { xp: 3, daily: 20, cooldown: 0 },
+  solution_given: { xp: 50, daily: 5, cooldown: 0 },
+  event_joined: { xp: 20, daily: 3, cooldown: 0 },
+  lfg_completed: { xp: 40, daily: 3, cooldown: 0 },
+} as const satisfies Record<string, XpRule>;
+export type XpAction = keyof typeof XP_RULES;
+
+/** XP total para chegar ao nível n: 0, 100, 300, 600, 1000… */
+export const xpForLevel = (level: number): number => 50 * level * (level - 1);
+export const levelForXp = (xp: number): number => Math.floor((1 + Math.sqrt(1 + xp / 12.5)) / 2);
+
+export const TIERS = [
+  { id: 'rookie', from: 1, color: '#9aa79a' },
+  { id: 'scout', from: 5, color: '#7fc8a9' },
+  { id: 'striker', from: 10, color: '#5cc8ee' },
+  { id: 'vanguard', from: 16, color: '#6f9bff' },
+  { id: 'elite', from: 23, color: '#a98bff' },
+  { id: 'champion', from: 31, color: '#f28fd0' },
+  { id: 'master', from: 40, color: '#ff9b61' },
+  { id: 'titan', from: 50, color: '#ffd166' },
+  { id: 'legend', from: 60, color: '#a4ee65' },
+] as const;
+export type TierId = (typeof TIERS)[number]['id'];
+export const tierForLevel = (level: number) => TIERS.findLast((t) => level >= t.from) ?? TIERS[0];
+
+// ───────────── Conquistas: critério = contador do servidor >= meta
+export type Metric =
+  | 'profile'
+  | 'communities'
+  | 'topics'
+  | 'replies'
+  | 'owned_members'
+  | 'solutions'
+  | 'lfg_completed'
+  | 'events'
+  | 'level'
+  | 'games'
+  | 'founder';
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
+export interface Achievement {
+  id: string;
+  icon: string;
+  category: 'identity' | 'social' | 'forum' | 'play' | 'progress';
+  rarity: Rarity;
+  xp: number;
+  metric: Metric;
+  goal: number;
+}
+export const ACHIEVEMENTS = [
+  { id: 'first_step', icon: 'footprints', category: 'identity', rarity: 'common', xp: 25, metric: 'profile', goal: 1 },
+  { id: 'social_player', icon: 'users', category: 'social', rarity: 'common', xp: 25, metric: 'communities', goal: 1 },
+  { id: 'first_topic', icon: 'message', category: 'forum', rarity: 'common', xp: 25, metric: 'topics', goal: 1 },
+  { id: 'talker', icon: 'messages', category: 'forum', rarity: 'rare', xp: 50, metric: 'replies', goal: 25 },
+  { id: 'community_builder', icon: 'castle', category: 'social', rarity: 'epic', xp: 150, metric: 'owned_members', goal: 25 },
+  { id: 'helpful_player', icon: 'hand', category: 'forum', rarity: 'rare', xp: 75, metric: 'solutions', goal: 3 },
+  { id: 'team_finder', icon: 'crosshair', category: 'play', rarity: 'rare', xp: 50, metric: 'lfg_completed', goal: 1 },
+  { id: 'event_hunter', icon: 'calendar', category: 'play', rarity: 'rare', xp: 50, metric: 'events', goal: 5 },
+  { id: 'game_explorer', icon: 'compass', category: 'social', rarity: 'rare', xp: 50, metric: 'games', goal: 3 },
+  { id: 'veteran', icon: 'shield', category: 'progress', rarity: 'legendary', xp: 250, metric: 'level', goal: 20 },
+  { id: 'founding_member', icon: 'crown', category: 'identity', rarity: 'mythic', xp: 100, metric: 'founder', goal: 1 },
+] as const satisfies readonly Achievement[];
+export type AchievementId = (typeof ACHIEVEMENTS)[number]['id'];
+
+export const REACTIONS = ['🔥', '👏', '😂', '❤️', '🎯', '👀'] as const;
+export const NOTIFICATION_CATEGORIES = [
+  'mention', 'reply', 'reaction', 'friend', 'invite', 'event', 'lfg', 'message', 'moderation',
+] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+export const TOPIC_CATEGORIES = ['general', 'guides', 'questions', 'news', 'showcase'] as const;
+export const EVENT_KINDS = ['community', 'tournament', 'training', 'meetup', 'session', 'watch_party'] as const;
+export const REPORT_REASONS = ['spam', 'harassment', 'hate', 'cheating', 'sexual', 'illegal', 'other'] as const;
+
+// ───────────── Entradas validadas
+const text = (min: number, max: number) => z.string().trim().min(min).max(max);
+export const input = {
+  profile: z
+    .object({
+      displayName: text(1, 60),
+      handle: z.string().regex(/^[a-z0-9_]{3,24}$/),
+      bio: z.string().trim().max(500),
+      locale: z.enum(LOCALES),
+      presence: z.enum(['online', 'away', 'busy', 'invisible']),
+      isPrivate: z.boolean(),
+      dmPolicy: z.enum(['everyone', 'friends', 'nobody']),
+      aiEnabled: z.boolean(),
+      games: z
+        .array(z.object({ gameId: z.string().max(40), rank: z.string().max(40).nullish(), role: z.string().max(40).nullish() }))
+        .max(20),
+    })
+    .partial(),
+  community: z.object({
+    name: text(3, 60),
+    description: z.string().trim().max(1000).default(''),
+    rules: z.string().trim().max(4000).default(''),
+    gameId: z.string().max(40).nullish(),
+    visibility: z.enum(['public', 'private', 'invite']).default('public'),
+  }),
+  role: z.object({ name: text(1, 40), permissions: z.array(z.enum(PERMISSIONS)) }),
+  channel: z.object({ name: text(1, 60), slowModeSeconds: z.number().int().min(0).max(21600).default(0) }),
+  topic: z.object({
+    communityId: z.uuid(),
+    title: text(5, 140),
+    body: text(1, 20000),
+    category: z.enum(TOPIC_CATEGORIES).default('general'),
+    tags: z.array(z.string().trim().toLowerCase().regex(/^[\p{L}\p{N}-]{2,24}$/u)).max(5).default([]),
+    poll: z.array(text(1, 80)).min(2).max(8).optional(),
+  }),
+  reply: z.object({ body: text(1, 10000), parentId: z.number().int().positive().nullish() }),
+  message: z.object({ clientId: z.uuid(), body: text(1, 4000), replyTo: z.number().int().positive().nullish() }),
+  react: z.object({ emoji: z.enum(REACTIONS) }),
+  lfg: z.object({
+    gameId: z.string().max(40),
+    title: text(3, 100),
+    description: z.string().trim().max(1000).default(''),
+    mode: z.string().max(40).nullish(),
+    rankMin: z.string().max(40).nullish(),
+    rankMax: z.string().max(40).nullish(),
+    region: z.string().max(20).nullish(),
+    language: z.enum(LOCALES),
+    roles: z.array(z.string().max(40)).max(10).default([]),
+    slots: z.number().int().min(1).max(99),
+    startsAt: z.iso.datetime(),
+    durationMinutes: z.number().int().min(15).max(720).default(60),
+    micRequired: z.boolean().default(false),
+  }),
+  event: z.object({
+    communityId: z.uuid().nullish(),
+    gameId: z.string().max(40).nullish(),
+    kind: z.enum(EVENT_KINDS),
+    title: text(3, 100),
+    description: z.string().trim().max(4000).default(''),
+    startsAt: z.iso.datetime(),
+    endsAt: z.iso.datetime(),
+    capacity: z.number().int().min(2).max(10000).nullish(),
+  }),
+  report: z.object({
+    targetType: z.enum(['user', 'topic', 'reply', 'message', 'community', 'lfg', 'event']),
+    targetId: z.string().min(1).max(64),
+    reason: z.enum(REPORT_REASONS),
+    details: z.string().trim().max(1000).default(''),
+  }),
+};
