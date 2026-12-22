@@ -412,7 +412,7 @@ try {
     const fake = `
       window.YT = { Player: class {
         constructor(el, o) { this.o = o; this.t = 0; this.on = false; this.at = Date.now(); window.fake = this;
-          el.textContent = 'video ' + o.videoId; setTimeout(() => o.events.onReady(), 50); }
+          el.textContent = 'video ' + o.videoId; setTimeout(() => o.events.onReady(), 1500); }
         getCurrentTime() { return this.t + (this.on ? (Date.now() - this.at) / 1000 : 0); }
         getPlayerState() { return this.on ? 1 : 2; }
         set(on, t = this.getCurrentTime()) { this.t = t; this.at = Date.now(); this.on = on; setTimeout(() => this.o.events.onStateChange({ data: on ? 1 : 2 })); }
