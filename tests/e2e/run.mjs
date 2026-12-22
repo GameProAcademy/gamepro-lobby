@@ -50,7 +50,8 @@ let log = '';
 worker.stdout.on('data', (d) => (log += d));
 worker.stderr.on('data', (d) => (log += d));
 const browser = await chromium.launch(
-  process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : {},
+  // Chromium completo: a versão reduzida (headless shell) nega notificações sem perguntar.
+  process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : { channel: 'chromium' },
 );
 const problems = [];
 let step = 'início';
