@@ -1,6 +1,7 @@
 // Ponta a ponta: Worker real (workerd) + Durable Objects + Postgres + login OIDC, com pessoas diferentes.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { chromium } from 'playwright';
@@ -270,6 +271,95 @@ try {
       return !!document.querySelector('h1') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)';
     });
     assert.equal(failures, 2, 'falhou uma vez e recarregou uma vez');
+  });
+  await it('imagem: capa, tópico e chat; a foto encolhe, perde o GPS e abre em tela cheia', async () => {
+    const photo = `${SHOTS}/foto.jpg`;
+    // Foto grande de verdade, com EXIF de localização, gerada no próprio navegador.
+    const raw = await alice.evaluate(async () => {
+      const c = Object.assign(document.createElement('canvas'), { width: 3000, height: 2000 });
+      const g = c.getContext('2d');
+      const grad = g.createLinearGradient(0, 0, 3000, 2000);
+      grad.addColorStop(0, '#0b3d2e');
+      grad.addColorStop(1, '#a4ee65');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 3000, 2000);
+      const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+      return [...new Uint8Array(await b.arrayBuffer())];
+    });
+    const note = Buffer.from('Exif\0\0GPS-SECRETO');
+    writeFileSync(
+      photo,
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, note.length + 2]),
+        note,
+        Buffer.from(raw).subarray(2),
+      ]),
+    );
+    const loaded = async (page, img) => {
+      await img.waitFor();
+      await img.scrollIntoViewIfNeeded();
+      for (let i = 0; i < 50; i++) {
+        if (await img.evaluate((e) => e.complete && e.naturalWidth > 0)) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error('imagem não carregou');
+    };
+    // Capa
+    await alice.goto(`${ORIGIN}/c/${slug}`);
+    await alice.getByRole('button', { name: 'Editar' }).click();
+    const dlg = alice.getByRole('dialog');
+    await dlg.getByTestId('pick').setInputFiles(photo);
+    await dlg.getByRole('button', { name: 'Tirar imagem' }).waitFor();
+    await dlg.getByRole('button', { name: 'Salvar alterações' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    await loaded(alice, alice.locator('main section img').first());
+    await alice.screenshot({ path: `${SHOTS}/capa.png` });
+    // Resposta no tópico, vista por outra pessoa
+    await alice.goto(ORIGIN + topic);
+    await alice.getByTestId('pick').setInputFiles([photo, photo]);
+    await alice.getByRole('button', { name: 'Tirar imagem' }).nth(1).waitFor();
+    await alice.locator('#reply').fill('Segue o print da tática que usamos ontem.');
+    await alice.locator('form').getByRole('button', { name: 'Responder' }).click();
+    await bruno.goto(ORIGIN + topic);
+    const img = bruno.getByRole('img', { name: /Imagem de Alice/ }).first();
+    await loaded(bruno, img);
+    const src = await img.getAttribute('src');
+    const got = await bruno.evaluate(async (u) => {
+      const r = await fetch(u);
+      const b = new Uint8Array(await r.arrayBuffer());
+      return {
+        type: r.headers.get('content-type'),
+        size: b.length,
+        text: String.fromCharCode(...b.slice(0, 4000)),
+      };
+    }, src);
+    assert.equal(got.type, 'image/webp');
+    assert.ok(got.size < 500_000 && !got.text.includes('SECRETO'));
+    assert.equal(await img.getAttribute('width'), '1920');
+    await img.click();
+    await bruno.getByRole('dialog', { name: /1\/2/ }).waitFor();
+    await bruno.keyboard.press('ArrowRight');
+    await bruno.getByRole('dialog', { name: /2\/2/ }).waitFor();
+    await bruno.screenshot({ path: `${SHOTS}/tela-cheia.png` });
+    await bruno.keyboard.press('Escape');
+    assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral no tópico com imagens');
+    // Chat: só imagem, ao vivo
+    await alice.goto(`${ORIGIN}/c/${slug}`);
+    await bruno.goto(`${ORIGIN}/c/${slug}`);
+    await bruno.getByRole('button', { name: 'Entrar', exact: true }).click(); // tinha sido banido e desbanido antes
+    await bruno.getByRole('button', { name: 'Sair da comunidade' }).waitFor();
+    const room = await alice.locator('main aside a').first().getAttribute('href');
+    await Promise.all([alice.goto(ORIGIN + room), bruno.goto(ORIGIN + room)]);
+    await bruno.getByText('2 aqui agora').waitFor();
+    await alice.getByTestId('pick').setInputFiles(photo);
+    await alice.getByRole('button', { name: 'Tirar imagem' }).waitFor();
+    await alice.getByRole('button', { name: 'Enviar' }).click();
+    await loaded(bruno, bruno.getByRole('img', { name: /Imagem de Alice/ }).last());
+    await bruno.screenshot({ path: `${SHOTS}/chat-imagem.png` });
+    // Arquivo que não é imagem de verdade
+    writeFileSync(photo, 'isto não é uma foto');
+    await alice.getByTestId('pick').setInputFiles(photo);
+    await alice.getByText('Não consegui ler esta imagem').waitFor();
   });
   await it('administração: suspende e restaura pela tela; quem não é da equipe não vê', async () => {
     const carla = await person('carla', { width: 1440, height: 900 }, 'reduce');

@@ -30,6 +30,7 @@ import {
   type TopicPage,
 } from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import {
   Avatar,
   Confirm,
@@ -84,6 +85,14 @@ export function TopicRow({ t: x }: { t: TopicCard }) {
             )}
           </span>
         </span>
+        {x.image && (
+          <img
+            src={mediaUrl(x.image)}
+            alt=""
+            loading="lazy"
+            className="h-20 w-28 shrink-0 self-center rounded-lg border border-line object-cover max-sm:size-16"
+          />
+        )}
         <span className="grid shrink-0 content-center gap-1.5 text-sm text-dim tabular-nums">
           <span className="flex items-center gap-1.5">
             <MessageSquare size={16} aria-label={t('replies')} />
@@ -351,6 +360,7 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
   const act = useAct();
   const { data } = useApi<{ communities: CommunityCard[] }>('/api/communities?mine=1');
   const [draft, setDraft] = useState(readDraft);
+  const images = useImages();
   const keep = (d: { title?: string; body?: string }) => {
     setDraft(d);
     try {
@@ -391,6 +401,7 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
                     .split(',')
                     .map((s) => s.trim().toLowerCase().replace(/\s+/g, '-'))
                     .filter(Boolean),
+                  images: images.ids,
                   ...(poll.length ? { poll } : {}),
                 })
               ).id;
@@ -432,6 +443,8 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
             onChange={(e) => keep({ ...draft, body: e.target.value })}
           />
         </Field>
+        <PickButton images={images}>{t('addImage')}</PickButton>
+        <Picked images={images} />
         {draft.body && <p className="-mt-2 text-sm text-dim">{t('draftKept')}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('category')}>
@@ -530,6 +543,7 @@ export function Topic() {
   } | null>(null);
   const [removing, setRemoving] = useState<{ type: 'topics' | 'replies'; id: number } | null>(null);
   const [text, setText] = useState('');
+  const images = useImages();
   const send = useSend((v: [string, string, unknown?]) => api(v[0], v[1], v[2]), ['/api/topics']);
   const run = (path: string, method: string, data?: unknown, done?: Key) =>
     act(() => send.mutateAsync([path, method, data]), done);
@@ -569,6 +583,7 @@ export function Topic() {
                 />
               </div>
               <Prose text={x.body} />
+              <Gallery images={x.images} by={x.author.name} />
               {x.tags.length > 0 && (
                 <p className="mt-4 flex flex-wrap gap-2">
                   {x.tags.map((g) => (
@@ -719,6 +734,7 @@ export function Topic() {
                             </p>
                           )}
                           <Prose text={r.body} />
+                          <Gallery images={r.images} by={r.author.name} />
                           <div className="mt-3 flex flex-wrap items-center gap-1">
                             <Reactions
                               list={rx('reply', r.id)}
@@ -802,9 +818,11 @@ export function Topic() {
                       void run(`/api/topics/${id}/replies`, 'POST', {
                         body: text,
                         parentId: parent?.id ?? null,
+                        images: images.ids,
                       }).then((ok) => {
                         if (ok) {
                           setText('');
+                          images.setList([]);
                           setParent(null);
                         }
                       });
@@ -831,9 +849,16 @@ export function Topic() {
                       value={text}
                       onChange={(e) => setText(e.target.value)}
                     />
-                    <button className="btn-main justify-self-end" disabled={send.isPending || !text.trim()}>
-                      {t('reply')}
-                    </button>
+                    <Picked images={images} />
+                    <div className="flex items-center justify-between gap-3">
+                      <PickButton images={images} className="icon-btn" />
+                      <button
+                        className="btn-main"
+                        disabled={send.isPending || images.busy > 0 || !text.trim()}
+                      >
+                        {t('reply')}
+                      </button>
+                    </div>
                   </form>
                 ) : x.locked ? (
                   <p className="text-dim">{t('locked')}</p>

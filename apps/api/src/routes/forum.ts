@@ -26,6 +26,7 @@ import {
   type User,
 } from '../http';
 import { award, reverse } from '../xp';
+import { attach, IMAGES_OF } from './images';
 
 /** Comunidades cujo conteúdo a pessoa pode ler ($1 = usuário). */
 const READABLE = `(c.deleted_at is null and (c.visibility = 'public' or exists
@@ -69,7 +70,8 @@ export function forumRoutes(app: Hono<App>) {
     const category = TOPIC_CATEGORIES.find((k) => k === c.req.query('category')) ?? null;
     const rows = await c.get('db').q(
       `select t.id, t.title, left(t.body, 220) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked, t.solution_id is not null as solved,
-              t.reply_count, t.reaction_count, t.created_at, t.last_activity_at, c.slug, c.name as community, ${USER_CARD('u')} as author
+              t.reply_count, t.reaction_count, t.created_at, t.last_activity_at,
+              (select i.id from images i where i.topic_id = t.id order by i.position limit 1) as image, c.slug, c.name as community, ${USER_CARD('u')} as author
          from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id
         where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')}
           and ($2 = '' or t.search @@ websearch_to_tsquery('simple', $2)) and ($3::text is null or t.game_id = $3)
@@ -106,6 +108,7 @@ export function forumRoutes(app: Hono<App>) {
         [a.community.id, user.id, a.community.game_id, p.category, p.title, p.body, [...new Set(p.tags)]],
       );
       const id = t?.id ?? 0;
+      await attach(db, user, p.images, 'topic', id);
       if (p.poll) await db.q('insert into polls (topic_id, options) values ($1,$2)', [id, p.poll]);
       for (const m of await mentioned(db, p.body, a.community.id))
         await notify(c, db, m, 'mention', user.id, `/t/${id}`, { title: p.title }, `mention:t${id}`);
@@ -127,12 +130,13 @@ export function forumRoutes(app: Hono<App>) {
     const cursor = Math.max(Number(c.req.query('after')) || 0, 0);
     const full = await db.one(
       `select t.id, t.title, t.body, t.category, t.tags, t.game_id, t.pinned, t.locked, t.solution_id, t.reply_count, t.created_at, t.edited_at,
-              ${USER_CARD('u')} as author, exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $2) as favorite
+              ${IMAGES_OF('topic', 't.id')} as images, ${USER_CARD('u')} as author, exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $2) as favorite
          from topics t join users u on u.id = t.author_id where t.id = $1`,
       [topic.id, user?.id ?? null],
     );
     const replies = await db.q<{ id: number }>(
       `select r.id, r.parent_id, case when r.deleted_at is null then r.body else '' end as body, r.deleted_at is not null as deleted,
+              case when r.deleted_at is null then ${IMAGES_OF('reply', 'r.id')} else '[]' end as images,
               r.created_at, r.edited_at, ${USER_CARD('u')} as author
          from replies r join users u on u.id = r.author_id
         where r.topic_id = $2 and r.id > $3 and ${NOT_BLOCKED('r.author_id')} order by r.id limit 51`,
@@ -244,6 +248,7 @@ export function forumRoutes(app: Hono<App>) {
         [topic.id, user.id, p.parentId ?? null, p.body],
       );
       const id = r?.id ?? 0;
+      await attach(db, user, p.images, 'reply', id);
       await db.q('update topics set reply_count = reply_count + 1, last_activity_at = now() where id = $1', [
         topic.id,
       ]);

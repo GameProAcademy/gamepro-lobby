@@ -3,14 +3,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Pencil, Pin, Reply as ReplyIcon, Search, Send, SmilePlus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, openSocket, useApi, useMe, type Card, type ChatPage, type Message } from '../api';
+import { api, openSocket, useApi, useMe, type Card, type ChatPage, type Message, type Picture } from '../api';
 import { useDates, useT } from '../i18n';
+import { Gallery, Picked, PickButton, useImages } from '../images';
 import { Avatar, Confirm, Empty, Load, PageHead, Prose, Report, useAct } from '../ui';
 
 interface Pending {
   clientId: string;
   body: string;
   replyTo: number | null;
+  images: Picture[];
   failed: boolean;
 }
 
@@ -34,6 +36,7 @@ function Room({ id }: { id: string }) {
   const [present, setPresent] = useState(0);
   const [typing, setTyping] = useState<Record<string, { name: string; at: number }>>({});
   const [text, setText] = useState('');
+  const images = useImages();
   const [replying, setReplying] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [removing, setRemoving] = useState<Message | null>(null);
@@ -89,7 +92,7 @@ function Room({ id }: { id: string }) {
           setTyping((x) => ({ ...x, [m.author.id]: { name: '', at: 0 } }));
         }
         if (e.t === 'delete')
-          setList((l) => l.map((m) => (m.id === e.id ? { ...m, deleted: true, body: '' } : m)));
+          setList((l) => l.map((m) => (m.id === e.id ? { ...m, deleted: true, body: '', images: [] } : m)));
         if (e.t === 'reaction')
           void api<ChatPage>(`${base}?after=${Number(e.id) - 1}`)
             .then((r) => merge(r.messages))
@@ -138,6 +141,7 @@ function Room({ id }: { id: string }) {
         clientId: p.clientId,
         body: p.body,
         replyTo: p.replyTo,
+        images: p.images.map((i) => i.id),
       });
       merge([r.message]);
     });
@@ -149,7 +153,7 @@ function Room({ id }: { id: string }) {
   };
   const submit = async () => {
     const value = text.trim();
-    if (!value) return;
+    if (editing ? !value : (!value && !images.list.length) || images.busy) return;
     if (editing) {
       if (
         await act(async () =>
@@ -167,10 +171,12 @@ function Room({ id }: { id: string }) {
     stick.current = true;
     setText('');
     setReplying(null);
+    images.setList([]);
     await deliver({
       clientId: crypto.randomUUID(),
       body: value,
       replyTo: replying?.id ?? null,
+      images: images.list,
       failed: false,
     });
   };
@@ -282,7 +288,7 @@ function Room({ id }: { id: string }) {
                         {m.parent && (
                           <p className="truncate text-sm text-dim">
                             <ReplyIcon size={14} className="mr-1 inline" />
-                            {m.parent.name}: {m.parent.body}
+                            {m.parent.name}: {m.parent.body || t('image')}
                           </p>
                         )}
                         {!grouped && (
@@ -300,7 +306,8 @@ function Room({ id }: { id: string }) {
                           <p className="text-dim italic">{t('removed')}</p>
                         ) : (
                           <>
-                            <Prose text={m.body} />
+                            {m.body && <Prose text={m.body} />}
+                            <Gallery images={m.images} by={m.author.name} />
                             {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
                           </>
                         )}
@@ -346,7 +353,7 @@ function Room({ id }: { id: string }) {
                               >
                                 <ReplyIcon size={17} />
                               </button>
-                              {mine && (
+                              {mine && m.body && (
                                 <button
                                   className="icon-btn size-10"
                                   aria-label={t('edit')}
@@ -396,7 +403,8 @@ function Room({ id }: { id: string }) {
                       <li key={p.clientId} className="mt-2 flex gap-3 px-2 opacity-70">
                         <span className="w-10 shrink-0">{me && <Avatar user={me} />}</span>
                         <div>
-                          <Prose text={p.body} />
+                          {p.body && <Prose text={p.body} />}
+                          <Gallery images={p.images} by={me?.name ?? ''} />
                           {p.failed ? (
                             <button className="text-sm text-danger underline" onClick={() => void deliver(p)}>
                               {t('notSent')}
@@ -423,7 +431,9 @@ function Room({ id }: { id: string }) {
                 {(replying ?? editing) && (
                   <p className="mb-2 flex items-center justify-between gap-2 px-1 text-sm text-dim">
                     <span className="truncate">
-                      {editing ? t('edit') : `${t('replyTo')} ${replying?.author.name}: ${replying?.body}`}
+                      {editing
+                        ? t('edit')
+                        : `${t('replyTo')} ${replying?.author.name}: ${replying?.body || t('image')}`}
                     </span>
                     <button
                       type="button"
@@ -439,7 +449,13 @@ function Room({ id }: { id: string }) {
                     </button>
                   </p>
                 )}
+                {!editing && (
+                  <div className="mb-2 px-1 empty:hidden">
+                    <Picked images={images} />
+                  </div>
+                )}
                 <div className="flex items-end gap-2">
+                  {!editing && <PickButton images={images} className="icon-btn size-11 shrink-0" />}
                   <textarea
                     id="msg"
                     rows={1}
@@ -455,6 +471,12 @@ function Room({ id }: { id: string }) {
                         sock.current?.send('typing');
                       }
                     }}
+                    onPaste={(e) => {
+                      if (!editing && e.clipboardData.files.length) {
+                        e.preventDefault();
+                        void images.add([...e.clipboardData.files]);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault();
@@ -465,7 +487,7 @@ function Room({ id }: { id: string }) {
                   <button
                     className="btn-main size-11 shrink-0 px-0"
                     aria-label={t('send')}
-                    disabled={!text.trim()}
+                    disabled={images.busy > 0 || (!text.trim() && (editing !== null || !images.list.length))}
                   >
                     <Send size={19} />
                   </button>
@@ -516,7 +538,9 @@ export function Inbox() {
                       <span className="block truncate font-medium">
                         {c.name ?? c.others.map((o) => o.name).join(', ')}
                       </span>
-                      <span className="block truncate text-dim">{c.preview}</span>
+                      <span className="block truncate text-dim">
+                        {c.preview === '' ? t('image') : c.preview}
+                      </span>
                     </span>
                     <span className="grid justify-items-end gap-1 text-sm text-dim">
                       {c.last_message_at && ago(c.last_message_at)}

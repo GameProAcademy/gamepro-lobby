@@ -1,10 +1,12 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import { authRoutes, hasSessionCookie, loadUser } from './auth';
 import { connect } from './db';
+import { IMAGES } from '@lobby/shared';
 import { ApiError, type App } from './http';
 import { chatRoutes } from './routes/chat';
 import { communityRoutes } from './routes/communities';
 import { forumRoutes } from './routes/forum';
+import { imageRoutes } from './routes/images';
 import { moderationRoutes } from './routes/moderation';
 import { peopleRoutes } from './routes/people';
 import { playRoutes } from './routes/play';
@@ -52,14 +54,18 @@ export function createApp() {
 
   app.get('/health', (c) => c.json({ ok: true, version: c.env.VERSION ?? 'dev' }));
 
-  // CSRF: toda escrita da API exige mesma origem e JSON (além do cookie SameSite=Lax).
+  // CSRF: toda escrita da API exige mesma origem e JSON (além do cookie SameSite=Lax). O envio de imagem exige
+  // image/*, que, como o JSON, um formulário de outro site não consegue mandar.
   app.use('*', async (c, next) => {
+    const image = c.req.method === 'POST' && c.req.path === '/api/images';
     if (!['GET', 'HEAD'].includes(c.req.method) && c.req.path !== '/auth/backchannel-logout') {
       if (c.req.header('origin') !== c.env.APP_ORIGIN) throw new ApiError(403, 'origin');
-      if (!c.req.header('content-type')?.startsWith('application/json'))
+      if (!c.req.header('content-type')?.startsWith(image ? 'image/' : 'application/json'))
         throw new ApiError(415, 'json_required');
     }
-    if (Number(c.req.header('content-length') ?? 0) > MAX_BODY) throw new ApiError(413, 'too_large');
+    const size = c.req.header('content-length');
+    if (image && !size) throw new ApiError(411, 'length_required');
+    if (Number(size ?? 0) > (image ? IMAGES.maxBytes : MAX_BODY)) throw new ApiError(413, 'too_large');
     await next();
   });
 
@@ -90,7 +96,14 @@ export function createApp() {
         }),
       );
   };
-  for (const p of ['/api/*', '/ws/*', '/auth/callback', '/auth/logout', '/auth/backchannel-logout'])
+  for (const p of [
+    '/api/*',
+    '/media/*',
+    '/ws/*',
+    '/auth/callback',
+    '/auth/logout',
+    '/auth/backchannel-logout',
+  ])
     app.use(p, withDb);
 
   app.get('/ready', withDb, async (c) => {
@@ -105,6 +118,7 @@ export function createApp() {
   chatRoutes(app);
   playRoutes(app);
   moderationRoutes(app);
+  imageRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   app.use('/t/:id', withDb);

@@ -27,9 +27,11 @@ import {
   type App,
 } from '../http';
 import { award } from '../xp';
+import { attach, IMAGES_OF } from './images';
 
 const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.deleted_at is null then m.body else '' end as body, m.deleted_at is not null as deleted,
     m.reply_to, m.pinned, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
+    case when m.deleted_at is null then ${IMAGES_OF('message', 'm.id')} else '[]' end as images,
     (select coalesce(json_agg(json_build_object('emoji', emoji, 'users', users)), '[]') from
       (select emoji, array_agg(user_id) as users from reactions where target_type = 'message' and target_id = m.id group by emoji) r) as reactions,
     (select json_build_object('body', left(case when p.deleted_at is null then p.body else '' end, 120), 'name', pu.display_name)
@@ -182,6 +184,7 @@ export function chatRoutes(app: Hono<App>) {
         [id, user.id, p.clientId, p.body, p.replyTo ?? null],
       );
       if (!row) throw new ApiError(409, 'retry');
+      await attach(db, user, p.images, 'message', row.id);
       await db.q('update conversations set last_message_at = now() where id = $1', [id]);
       const link = access ? `/c/${access.community.slug}/chat/${id}` : `/messages/${id}`;
       if (access) {
@@ -217,7 +220,10 @@ export function chatRoutes(app: Hono<App>) {
 
   app.patch('/api/messages/:id', async (c) => {
     const user = await writer(c);
-    const p = await body(c, z.object({ body: input.message.shape.body, pinned: z.boolean() }).partial());
+    const p = await body(
+      c,
+      z.object({ body: z.string().trim().min(1).max(4000), pinned: z.boolean() }).partial(),
+    );
     const msg = await c.get('db').tx(async (db) => {
       const m = await db.one<{ id: number; conversation_id: string; author_id: string; body: string }>(
         'select id, conversation_id, author_id, body from messages where id = $1 and deleted_at is null',

@@ -23,6 +23,12 @@ No lançamento: abrir o produto no Admin do GamePro ID e trocar `INDEXABLE` para
 
 Por alguns segundos após o deploy, partes da rede servem versões diferentes. Arquivo ausente em `/assets/` responde 404 sem cache e `boot.js` recarrega a página. Não usar o modo `single-page-application`: ele devolve HTML no lugar do CSS.
 
+## Imagens
+
+A faixa gratuita do R2 (10 GB) é da conta Cloudflare inteira; em 22/12/2026 os outros produtos usavam 2,3 GB. O teto do Lobby é `IMAGES.totalBytes` em `packages/shared`. Uso atual em Administração › Visão geral.
+
+A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de conteúdo removido há 30 dias. Registro no log: `purge_images`.
+
 ## Voltar atrás
 
 `wrangler rollback` volta o código. As migrations são aditivas, então a versão anterior continua funcionando. Para dados, o Neon Free restaura as últimas 6 horas.

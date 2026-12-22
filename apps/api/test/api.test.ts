@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startOidc } from '../../../tests/mock-oidc.mjs';
 import { createApp } from '../src/app';
 import { safeReturn } from '../src/auth';
 import type { Env } from '../src/env';
+import { purgeImages } from '../src/routes/images';
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!DATABASE_URL || !/localhost|127\.0\.0\.1/.test(DATABASE_URL))
@@ -17,6 +19,7 @@ let oidc: Awaited<ReturnType<typeof startOidc>>;
 let env: Env;
 const events: { room: string; event: { t: string } }[] = [];
 const kicks: string[] = [];
+const files = new Map<string, Uint8Array>();
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- respostas variadas, só em teste
 const jobs: Promise<unknown>[] = [];
@@ -97,6 +100,14 @@ beforeAll(async () => {
     SUPER_ADMIN_SUBS: 'sub-carla',
     FOUNDER_UNTIL: '2099-01-01T00:00:00Z',
     ROOMS: { getByName: stub } as unknown as NonNullable<Env['ROOMS']>,
+    IMAGES: {
+      put: async (k: string, v: Uint8Array) => void files.set(k, v),
+      get: async (k: string) => {
+        const f = files.get(k);
+        return f ? { body: new Blob([new Uint8Array(f)]).stream(), size: f.length } : null;
+      },
+      delete: async (ks: string[]) => ks.forEach((k) => files.delete(k)),
+    } as unknown as NonNullable<Env['IMAGES']>,
     HUBS: { getByName: stub } as unknown as NonNullable<Env['HUBS']>,
   };
   [alice, bruno, carla] = [
@@ -522,6 +533,169 @@ describe('amigos, LFG e eventos', () => {
   });
 });
 
+describe('imagens', () => {
+  const photo = new Uint8Array(readFileSync(new URL('./fixtures/gps.webp', import.meta.url)));
+  const upload = async (cookie: string, data: Uint8Array = photo, headers: Record<string, string> = {}) => {
+    const res = await app.request(
+      `${ORIGIN}/api/images`,
+      {
+        method: 'POST',
+        headers: {
+          cookie,
+          origin: ORIGIN,
+          'content-type': 'image/webp',
+          'content-length': String(data.length),
+          ...headers,
+        },
+        body: new Uint8Array(data),
+      },
+      env,
+      ctx,
+    );
+    return { status: res.status, body: (await res.json()) as Json };
+  };
+  const put = async (cookie: string) => (await upload(cookie)).body.image.id as string;
+  const see = async (cookie: string, id: string) => (await call(cookie, 'GET', `/media/${id}`)).status;
+  const say = (cookie: string, conv: string, images: string[], body = '') =>
+    call(cookie, 'POST', `/api/conversations/${conv}/messages`, { clientId: randomUUID(), body, images });
+  let room = '';
+
+  it('envio: exige login, mesma origem, tipo de imagem, tamanho e conteúdo válido', async () => {
+    expect((await upload('')).status).toBe(401);
+    expect((await upload(alice, photo, { origin: 'https://golpe.example' })).status).toBe(403);
+    expect((await upload(alice, photo, { 'content-type': 'text/plain' })).status).toBe(415);
+    expect((await upload(alice, photo, { 'content-length': '1500001' })).status).toBe(413);
+    expect((await upload(alice, new Uint8Array(Buffer.from('<svg onload=alert(1)>')))).body.error).toBe(
+      'image_invalid',
+    );
+    const id = await put(alice);
+    expect(Buffer.from(files.get(id) ?? []).toString('latin1')).not.toMatch(/SECRET/);
+    // Ainda não publicada: só a dona vê.
+    expect([await see(alice, id), await see(bruno, id), await see('', id)]).toEqual([200, 404, 404]);
+  });
+  it('mensagem: só com imagem vale; vazia, imagem alheia ou já usada não', async () => {
+    room = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id, C.id], name: 'Trio' })).body.id;
+    expect((await say(alice, room, [])).status).toBe(422);
+    const id = await put(alice);
+    expect((await say(bruno, room, [id])).body.error).toBe('image_gone');
+    const sent = await say(alice, room, [id]);
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.images).toEqual([{ id, width: 24, height: 16 }]);
+    expect((await say(alice, room, [id])).body.error).toBe('image_gone');
+    expect(
+      (await sql.query(`select count(*)::int as n from messages where conversation_id = $1`, [room])).rows[0]
+        .n,
+    ).toBe(1);
+  });
+  it('DM: quem não participa não vê, nem a equipe; denúncia aberta libera só para a equipe', async () => {
+    const dm = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id] })).body.id;
+    const id = await put(alice);
+    const message = (await say(alice, dm, [id], 'olha isso')).body.message.id;
+    expect([await see(alice, id), await see(bruno, id), await see(carla, id), await see('', id)]).toEqual([
+      200, 200, 404, 404,
+    ]);
+    await call(bruno, 'POST', '/api/reports', {
+      targetType: 'message',
+      targetId: String(message),
+      reason: 'other',
+    });
+    const report = (await call(carla, 'GET', '/api/reports')).body.reports.find(
+      (r: Json) => r.target_id === String(message),
+    );
+    expect(report.images[0].id).toBe(id);
+    expect(await see(carla, id)).toBe(200);
+    await call(carla, 'POST', `/api/reports/${report.id}`, { status: 'dismissed', reason: 'sem problema' });
+    expect(await see(carla, id)).toBe(404);
+    await call(alice, 'DELETE', `/api/messages/${message}`, {});
+    expect(await see(bruno, id)).toBe(404);
+  });
+  it('fórum e capa seguem a visibilidade da comunidade; editar um campo não mexe nos outros', async () => {
+    const cover = await put(alice);
+    const made = (
+      await call(alice, 'POST', '/api/communities', {
+        name: 'Clube Fechado',
+        description: 'só convidados',
+        visibility: 'invite',
+        cover,
+      })
+    ).body.slug;
+    const page = async () => (await call(alice, 'GET', `/api/communities/${made}`)).body.community;
+    await sql.query(`update topics set created_at = now() - interval '1 minute'`);
+    const topicImage = await put(alice);
+    const topic = (
+      await call(alice, 'POST', '/api/topics', {
+        communityId: (await page()).id,
+        title: 'Foto do treino',
+        body: 'veja a foto',
+        images: [topicImage],
+      })
+    ).body.id;
+    expect((await call(alice, 'GET', `/api/topics/${topic}`)).body.topic.images[0].id).toBe(topicImage);
+    for (const id of [cover, topicImage])
+      expect([await see(alice, id), await see(bruno, id), await see('', id)]).toEqual([200, 404, 404]);
+    // Antes, editar só o nome devolvia a comunidade para "pública" e apagava a descrição.
+    await call(alice, 'PATCH', `/api/communities/${made}`, { name: 'Clube Muito Fechado' });
+    expect(await page()).toMatchObject({
+      name: 'Clube Muito Fechado',
+      visibility: 'invite',
+      description: 'só convidados',
+      cover,
+    });
+    await call(alice, 'PATCH', `/api/communities/${made}`, { visibility: 'public' });
+    expect([await see('', cover), await see('', topicImage)]).toEqual([200, 200]);
+    expect((await call(bruno, 'PATCH', `/api/communities/${made}`, { cover: null })).status).toBe(403);
+    const next = await put(alice);
+    await call(alice, 'PATCH', `/api/communities/${made}`, { cover: next });
+    expect((await page()).cover).toBe(next);
+    expect(await see('', cover)).toBe(404);
+    await call(alice, 'PATCH', `/api/communities/${made}`, { cover: null });
+    expect((await page()).cover).toBeNull();
+    await call(alice, 'DELETE', `/api/topics/${topic}`, {});
+    expect(await see(alice, topicImage)).toBe(404);
+  });
+  it('limites por pessoa e total valem mesmo com envios simultâneos; falha do R2 não deixa sobra', async () => {
+    const count = async () => (await sql.query('select count(*)::int as n from images')).rows[0].n as number;
+    const fill = (owner: string, n: number, bytes: number) =>
+      sql.query(
+        `insert into images (owner_id, mime, width, height, bytes) select $1, 'image/webp', 1, 1, $3 from generate_series(1, $2)`,
+        [owner, n, bytes],
+      );
+    await sql.query('delete from images');
+    await fill(B.id, 38, 10);
+    const r = await Promise.all([1, 2, 3, 4].map(() => upload(bruno)));
+    expect(r.map((x) => x.status).sort()).toEqual([201, 201, 429, 429]);
+    await sql.query('delete from images');
+    await fill(C.id, 1333, 1_500_000);
+    await sql.query(`update images set created_at = now() - interval '2 days'`);
+    await fill(C.id, 1, 499_900);
+    expect((await upload(alice)).body.error).toBe('images_full');
+    await sql.query('delete from images');
+    const bucket = env.IMAGES;
+    env.IMAGES = { put: () => Promise.reject(new Error('fora')) } as unknown as NonNullable<Env['IMAGES']>;
+    expect((await upload(alice)).status).toBe(500);
+    env.IMAGES = bucket;
+    expect(await count()).toBe(0);
+  });
+  it('limpeza: apaga soltas de ontem e as de conteúdo removido há mais de 30 dias, e só elas', async () => {
+    const [loose, fresh, kept, gone, recent] = await Promise.all([1, 2, 3, 4, 5].map(() => put(alice)));
+    const msg = async (id = '') => (await say(alice, room, [id])).body.message.id as number;
+    await msg(kept);
+    const [g, r] = [await msg(gone), await msg(recent)];
+    await sql.query(`update images set created_at = now() - interval '2 days' where id <> $1`, [fresh]);
+    await sql.query(`update messages set deleted_at = now() - interval '31 days' where id = $1`, [g]);
+    await sql.query(`update messages set deleted_at = now() - interval '2 days' where id = $1`, [r]);
+    expect(await purgeImages(env)).toBe(2);
+    expect([loose, fresh, kept, gone, recent].map((id) => files.has(id ?? ''))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(await purgeImages(env)).toBe(0);
+  });
+});
+
 describe('administração e privacidade', () => {
   it('painel responde 404 para quem não é da equipe e registra auditoria', async () => {
     expect((await call(alice, 'GET', '/api/admin/overview')).status).toBe(404);
@@ -607,6 +781,10 @@ describe('administração e privacidade', () => {
     ).toBe(200);
   });
   it('excluir a conta apaga dados pessoais e encerra a sessão', async () => {
+    await sql.query(
+      `insert into images (owner_id, mime, width, height, bytes, topic_id) select $1, 'image/webp', 1, 1, 9, min(id) from topics`,
+      [B.id],
+    );
     expect((await call(bruno, 'DELETE', '/api/me', { confirm: 'errado' })).status).toBe(422);
     expect((await call(bruno, 'DELETE', '/api/me', { confirm: 'bruno' })).status).toBe(200);
     expect((await call(bruno, 'GET', '/api/me')).body.user).toBeNull();
@@ -615,5 +793,7 @@ describe('administração e privacidade', () => {
       [B.id],
     );
     expect(u.rows[0]).toMatchObject({ iss: 'deleted', gamepro_id: null, display_name: 'Deleted player' });
+    const left = await sql.query('select 1 from images where owner_id = $1 and topic_id is not null', [B.id]);
+    expect(left.rowCount).toBe(0);
   });
 });

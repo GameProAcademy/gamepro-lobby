@@ -8,6 +8,12 @@ export interface Card {
   avatar: string | null;
   level: number;
 }
+/** Imagem publicada; o arquivo sai por /media/:id, que confere o acesso. */
+export interface Picture {
+  id: string;
+  width: number;
+  height: number;
+}
 export interface Me extends Card {
   bio: string;
   locale: string;
@@ -45,6 +51,7 @@ export interface CommunityCard {
   game_id: string | null;
   visibility: 'public' | 'private' | 'invite';
   member_count: number;
+  cover: string | null;
   status: string | null;
 }
 export interface CommunityPage {
@@ -66,6 +73,7 @@ export interface TopicCard {
   reply_count: number;
   reaction_count: number;
   last_activity_at: string;
+  image: string | null;
   slug: string;
   community: string;
   author: Card;
@@ -75,6 +83,7 @@ export interface Reply {
   parent_id: number | null;
   body: string;
   deleted: boolean;
+  images: Picture[];
   created_at: string;
   edited_at: string | null;
   author: Card;
@@ -94,6 +103,7 @@ export interface TopicPage {
     created_at: string;
     edited_at: string | null;
     author: Card;
+    images: Picture[];
     favorite: boolean;
   };
   replies: Reply[];
@@ -114,6 +124,7 @@ export interface Message {
   created_at: string;
   edited_at: string | null;
   author: Card;
+  images: Picture[];
   reactions: { emoji: string; users: string[] }[];
   parent: { body: string; name: string } | null;
 }
@@ -226,7 +237,9 @@ async function request<T>(path: string, method: string, data?: unknown): Promise
       path,
       method === 'GET'
         ? {}
-        : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data ?? {}) },
+        : data instanceof Blob
+          ? { method, headers: { 'content-type': data.type }, body: data }
+          : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data ?? {}) },
     );
   } catch {
     throw new ApiFailure(0, 'offline');
