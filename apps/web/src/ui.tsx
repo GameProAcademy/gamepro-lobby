@@ -190,6 +190,66 @@ export function Load<T>({
     </Empty>
   );
 }
+export function Tabs<K extends Key>({
+  list,
+  value,
+  onChange,
+  children,
+}: {
+  list: readonly K[];
+  value: K;
+  onChange: (k: K) => void;
+  children?: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-1 border-b border-line/70" role="tablist">
+      {list.map((k) => (
+        <button
+          key={k}
+          role="tab"
+          aria-selected={value === k}
+          onClick={() => onChange(k)}
+          className={`min-h-11 border-b-2 px-3 font-medium transition-colors duration-300 ${value === k ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`}
+        >
+          {t(k)}
+        </button>
+      ))}
+      {children}
+    </div>
+  );
+}
+export interface AuditRow {
+  id: number;
+  action: string;
+  actor: string | null;
+  target?: string | null;
+  reason: string | null;
+  created_at: string;
+}
+export function AuditList({ events }: { events: AuditRow[] }) {
+  const t = useT();
+  const { ago } = useDates();
+  if (!events.length) return <Empty text={t('noAudit')} />;
+  return (
+    <ul className="panel divide-y divide-line/70">
+      {events.map((e) => {
+        const key = `a_${e.action.replace('.', '_')}`;
+        return (
+          <li key={e.id} className="flex flex-wrap gap-x-4 px-4 py-2.5">
+            <span className="font-medium">{hasKey(key) ? t(key) : e.action}</span>
+            <span className="text-dim">
+              @{e.actor ?? '–'}
+              {e.target && `, @${e.target}`}
+            </span>
+            <span className="min-w-0 break-words text-dim">{e.reason}</span>
+            <span className="ml-auto text-sm text-dim">{ago(e.created_at)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
   useEffect(() => {
     document.title = `${title} · GamePro Lobby`;

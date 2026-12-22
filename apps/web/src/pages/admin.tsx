@@ -1,0 +1,394 @@
+import { Plus } from 'lucide-react';
+import { useState } from 'react';
+import { api, useApi, useSend, type Card, type Me } from '../api';
+import { hasKey, useDates, useT } from '../i18n';
+import {
+  AuditList,
+  Confirm,
+  Empty,
+  Field,
+  Form,
+  Load,
+  Loading,
+  Modal,
+  PageHead,
+  Person,
+  spine,
+  str,
+  Tabs,
+  useAct,
+  type AuditRow,
+} from '../ui';
+import { Moderation } from './community';
+
+const RANK = { moderator: 1, admin: 2, super_admin: 3 };
+type Staff = keyof typeof RANK;
+interface UserRow {
+  card: Card;
+  gamepro_id: string | null;
+  staff_role: Staff | null;
+  created_at: string;
+  last_seen_at: string;
+  suspended_until: string | null;
+  reports: number;
+}
+interface GameRow {
+  id: string;
+  name: string;
+  genre: string;
+  accent: string;
+  modes: string[];
+  ranks: string[];
+  roles: string[];
+  regions: string[];
+  max_party: number;
+  active: boolean;
+}
+
+export function Admin() {
+  const t = useT();
+  const { data, isLoading } = useApi<{ user: Me | null }>('/api/me');
+  const role = data?.user?.staff_role;
+  const full = role === 'admin' || role === 'super_admin';
+  const [tab, setTab] = useState<'overview' | 'users' | 'reports' | 'games' | 'auditLog'>();
+  const q = useApi<{ metrics: Record<string, number>; audit: AuditRow[] }>(
+    full ? '/api/admin/overview' : null,
+  );
+  if (isLoading) return <Loading />;
+  if (!role) return <Empty text={t('notFound')} />;
+  const at = tab ?? (full ? 'overview' : 'reports');
+  return (
+    <>
+      <PageHead title={t('admin')} />
+      <Tabs
+        list={
+          full
+            ? (['overview', 'users', 'reports', 'games', 'auditLog'] as const)
+            : (['reports', 'users'] as const)
+        }
+        value={at}
+        onChange={setTab}
+      />
+      {at === 'overview' && <Load q={q}>{(d) => <Metrics data={d.metrics} />}</Load>}
+      {at === 'users' && <Users role={role} selfId={data?.user?.id} />}
+      {at === 'reports' && <Moderation />}
+      {at === 'games' && <GamesAdmin />}
+      {at === 'auditLog' && <Load q={q}>{(d) => <AuditList events={d.audit} />}</Load>}
+    </>
+  );
+}
+
+function Metrics({ data }: { data: Record<string, number> }) {
+  const t = useT();
+  const { num } = useDates();
+  return (
+    <dl className="panel grid grid-cols-2 gap-x-6 gap-y-5 p-6 sm:grid-cols-3 xl:grid-cols-5">
+      {Object.entries(data).map(([k, v]) => {
+        const key = `m_${k}`;
+        return (
+          <div key={k} className="flex flex-col justify-between gap-1">
+            <dt className="text-sm text-dim">{hasKey(key) ? t(key) : k}</dt>
+            <dd className="font-display text-2xl font-semibold tabular-nums">
+              {k === 'db_bytes' ? `${num(Math.round(v / 1_048_576))} MB` : num(v)}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
+  const t = useT();
+  const act = useAct();
+  const { ago, when, num } = useDates();
+  const [find, setFind] = useState('');
+  const [only, setOnly] = useState('');
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<{ user: UserRow; action: 'suspend' | 'restore' | 'role' } | null>(null);
+  const q = useApi<{ users: UserRow[]; more: boolean }>(
+    `/api/admin/users?${new URLSearchParams({ q: find, only, page: String(page) }).toString()}`,
+  );
+  const send = useSend(
+    (v: { id: string; data: object }) => api(`/api/admin/users/${v.id}`, 'POST', v.data),
+    ['/api/admin'],
+  );
+  const run = async (data: object) => {
+    if (open && (await act(() => send.mutateAsync({ id: open.user.card.id, data }), 'saved'))) setOpen(null);
+  };
+  return (
+    <>
+      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <input
+          type="search"
+          className="field"
+          placeholder={t('findUser')}
+          aria-label={t('findUser')}
+          value={find}
+          maxLength={40}
+          onChange={(e) => {
+            setFind(e.target.value);
+            setPage(1);
+          }}
+        />
+        <select
+          className="field"
+          aria-label={t('users')}
+          value={only}
+          onChange={(e) => {
+            setOnly(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">{t('everyone')}</option>
+          <option value="suspended">{t('onlySuspended')}</option>
+          <option value="staff">{t('onlyStaff')}</option>
+        </select>
+      </div>
+      <Load q={q}>
+        {(d) =>
+          d.users.length ? (
+            <ul className="panel divide-y divide-line/70">
+              {d.users.map((u) => {
+                const can = u.card.id !== selfId && (!u.staff_role || RANK[u.staff_role] < RANK[role]);
+                return (
+                  <li key={u.card.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 p-4">
+                    <div className="min-w-0 flex-1 basis-60">
+                      <Person
+                        user={u.card}
+                        size={40}
+                        sub={[`@${u.card.handle}`, u.gamepro_id].filter(Boolean).join(', ')}
+                      />
+                    </div>
+                    <p className="text-sm text-dim">
+                      {u.staff_role && (
+                        <span className="mr-3 font-medium text-lime">{t(`s_${u.staff_role}`)}</span>
+                      )}
+                      {u.suspended_until && (
+                        <span className="mr-3 text-danger">
+                          {t('suspendedUntil')} {when(u.suspended_until)}
+                        </span>
+                      )}
+                      {u.reports > 0 && (
+                        <span className="mr-3 text-gold">
+                          {t('m_open_reports')}: {num(u.reports)}
+                        </span>
+                      )}
+                      {t('lastSeen')}: {ago(u.last_seen_at)}
+                    </p>
+                    {can && (
+                      <div className="flex flex-wrap gap-2">
+                        {role === 'super_admin' && (
+                          <button className="btn-ghost" onClick={() => setOpen({ user: u, action: 'role' })}>
+                            {t('staffRole')}
+                          </button>
+                        )}
+                        <button
+                          className="btn-soft"
+                          onClick={() =>
+                            setOpen({ user: u, action: u.suspended_until ? 'restore' : 'suspend' })
+                          }
+                        >
+                          {t(u.suspended_until ? 'restoreUser' : 'suspendUser')}
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <Empty text={t('noUsers')} />
+          )
+        }
+      </Load>
+      {(page > 1 || q.data?.more) && (
+        <div className="mt-4 flex justify-between">
+          <button className="btn-soft" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            {t('prevPage')}
+          </button>
+          <button className="btn-soft" disabled={!q.data?.more} onClick={() => setPage(page + 1)}>
+            {t('nextPage')}
+          </button>
+        </div>
+      )}
+      {open?.action === 'restore' && (
+        <Confirm
+          title={`${t('restoreUser')}: ${open.user.card.name}`}
+          text={t('reasonSeen')}
+          action={t('restoreUser')}
+          reason
+          onClose={() => setOpen(null)}
+          onOk={(reason) => run({ action: 'restore', reason })}
+        />
+      )}
+      {open && open.action !== 'restore' && (
+        <Modal
+          title={`${t(open.action === 'suspend' ? 'suspendUser' : 'staffRole')}: ${open.user.card.name}`}
+          onClose={() => setOpen(null)}
+        >
+          <Form
+            action={t(open.action === 'suspend' ? 'suspendUser' : 'save')}
+            onSubmit={(f) =>
+              run(
+                open.action === 'suspend'
+                  ? { action: 'suspend', days: Number(str(f, 'days')), reason: str(f, 'reason') }
+                  : { action: 'role', role: str(f, 'role') || null, reason: str(f, 'reason') },
+              )
+            }
+          >
+            {open.action === 'suspend' ? (
+              <Field label={t('suspendDays')}>
+                <input
+                  name="days"
+                  type="number"
+                  className="field"
+                  required
+                  min={1}
+                  max={3650}
+                  defaultValue={7}
+                />
+              </Field>
+            ) : (
+              <Field label={t('staffRole')}>
+                <select name="role" className="field" defaultValue={open.user.staff_role ?? ''}>
+                  <option value="">{t('s_none')}</option>
+                  <option value="moderator">{t('s_moderator')}</option>
+                  <option value="admin">{t('s_admin')}</option>
+                </select>
+              </Field>
+            )}
+            <Field label={t('reasonSeen')}>
+              <input name="reason" className="field" required minLength={3} maxLength={300} />
+            </Field>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+const LISTS = ['modes', 'ranks', 'roles', 'regions'] as const;
+function GamesAdmin() {
+  const t = useT();
+  const act = useAct();
+  const q = useApi<{ games: GameRow[] }>('/api/admin/games');
+  const [open, setOpen] = useState<GameRow | 'new' | null>(null);
+  const send = useSend(
+    (v: { id: string; data: object }) => api(`/api/admin/games/${v.id}`, 'PUT', v.data),
+    ['/api/admin', '/api/games'],
+  );
+  const g = open === 'new' ? null : open;
+  return (
+    <>
+      <div className="mb-4 flex justify-end">
+        <button className="btn-main" onClick={() => setOpen('new')}>
+          <Plus size={18} />
+          {t('newGame')}
+        </button>
+      </div>
+      <Load q={q}>
+        {(d) => (
+          <ul className="grid gap-3 md:grid-cols-2">
+            {d.games.map((x) => (
+              <li key={x.id} className="panel spine flex items-center gap-4 p-4" style={spine(x.accent)}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-display text-lg font-semibold">{x.name}</p>
+                  <p className="truncate text-sm text-dim">{x.genre}</p>
+                </div>
+                {!x.active && <span className="text-sm text-gold">{t('gameHidden')}</span>}
+                <button className="btn-soft" onClick={() => setOpen(x)}>
+                  {t('edit')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Load>
+      {open && (
+        <Modal title={g?.name ?? t('newGame')} onClose={() => setOpen(null)}>
+          <Form
+            action={t('save')}
+            onSubmit={async (f) => {
+              const lists = Object.fromEntries(
+                LISTS.map((k) => [
+                  k,
+                  str(f, k)
+                    .split(',')
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                ]),
+              );
+              const data = {
+                ...lists,
+                name: str(f, 'name'),
+                genre: str(f, 'genre'),
+                accent: str(f, 'accent'),
+                maxParty: Number(str(f, 'maxParty')),
+                active: f.has('active'),
+              };
+              if (await act(() => send.mutateAsync({ id: g?.id ?? str(f, 'id'), data }), 'saved'))
+                setOpen(null);
+            }}
+          >
+            {!g && (
+              <Field label={t('gameId')}>
+                <input name="id" className="field" required pattern="[a-z0-9\-]{2,40}" maxLength={40} />
+              </Field>
+            )}
+            <Field label={t('name')}>
+              <input
+                name="name"
+                className="field"
+                required
+                minLength={2}
+                maxLength={60}
+                defaultValue={g?.name}
+              />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label={t('genre')}>
+                <input
+                  name="genre"
+                  className="field"
+                  required
+                  minLength={2}
+                  maxLength={40}
+                  defaultValue={g?.genre}
+                />
+              </Field>
+              <Field label={t('maxParty')}>
+                <input
+                  name="maxParty"
+                  type="number"
+                  className="field"
+                  required
+                  min={2}
+                  max={100}
+                  defaultValue={g?.max_party ?? 5}
+                />
+              </Field>
+              <Field label={t('accentColor')}>
+                <input name="accent" type="color" className="field" defaultValue={g?.accent ?? '#a4ee65'} />
+              </Field>
+            </div>
+            {LISTS.map((k) => (
+              <Field key={k} label={t(`${k}List`)}>
+                <input name={k} className="field" defaultValue={g?.[k].join(', ')} />
+              </Field>
+            ))}
+            <label className="flex min-h-11 items-center gap-3">
+              <input
+                name="active"
+                type="checkbox"
+                className="size-5 accent-lime"
+                defaultChecked={g?.active ?? true}
+              />
+              {t('gameActive')}
+            </label>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}

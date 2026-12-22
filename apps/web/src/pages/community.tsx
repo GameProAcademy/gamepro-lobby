@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, signIn, useApi, useMe, useSend, type CommunityCard, type CommunityPage } from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import {
+  AuditList,
   Confirm,
   Empty,
   Field,
@@ -18,9 +19,11 @@ import {
   Prose,
   spine,
   str,
+  Tabs,
   ToastContext,
   useAct,
   useGame,
+  type AuditRow,
 } from '../ui';
 import { NewTopic, TopicList } from './forum';
 
@@ -273,28 +276,14 @@ export function Community() {
                   </ul>
                 </aside>
                 <div className="min-w-0">
-                  <div
-                    className="mb-4 flex flex-wrap items-center gap-1 border-b border-line/70"
-                    role="tablist"
-                  >
-                    {tabs.map((k) => (
-                      <button
-                        key={k}
-                        role="tab"
-                        aria-selected={tab === k}
-                        onClick={() => setTab(k)}
-                        className={`min-h-11 border-b-2 px-3 font-medium transition-colors duration-300 ${tab === k ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`}
-                      >
-                        {t(k)}
-                      </button>
-                    ))}
+                  <Tabs list={tabs} value={tab} onChange={setTab}>
                     {can('publish') && c.status === 'active' && (
                       <button className="btn-main mb-2 ml-auto" onClick={() => setModal('topic')}>
                         <Plus size={18} />
                         {t('newTopic')}
                       </button>
                     )}
-                  </div>
+                  </Tabs>
                   {tab === 'topics' && <TopicList query={`community=${slug}`} />}
                   {tab === 'rules' && (c.rules ? <Prose text={c.rules} /> : <Empty text="–" />)}
                   {tab === 'memberList' && (
@@ -419,7 +408,7 @@ export function Moderation({ slug }: { slug?: string }) {
   const { ago } = useDates();
   const reports = useApi<{ reports: ReportRow[] }>(`/api/reports${slug ? `?community=${slug}` : ''}`);
   const log = useApi<{
-    events: { id: number; action: string; reason: string | null; actor: string | null; created_at: string }[];
+    events: AuditRow[];
   }>(slug ? `/api/communities/${slug}/audit` : null);
   const [open, setOpen] = useState<{ id: number; status: 'actioned' | 'dismissed' } | null>(null);
   const send = useSend(
@@ -467,18 +456,7 @@ export function Moderation({ slug }: { slug?: string }) {
         <>
           <h2 className="mt-8 mb-3 text-lg">{t('auditLog')}</h2>
           <Load q={log} rows={2}>
-            {(d) => (
-              <ul className="panel divide-y divide-line/70">
-                {d.events.map((e) => (
-                  <li key={e.id} className="flex flex-wrap gap-x-4 px-4 py-2.5">
-                    <span className="font-medium">{e.action}</span>
-                    <span className="text-dim">@{e.actor ?? '–'}</span>
-                    <span className="text-dim">{e.reason}</span>
-                    <span className="ml-auto text-sm text-dim">{ago(e.created_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {(d) => <AuditList events={d.events} />}
           </Load>
         </>
       )}

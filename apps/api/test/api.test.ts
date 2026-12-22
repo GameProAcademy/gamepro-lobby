@@ -550,6 +550,53 @@ describe('administração e privacidade', () => {
       expect.arrayContaining(['user.suspend', 'user.restore']),
     );
   });
+  it('lista de usuários: só a equipe vê, com busca, filtros e sem curinga na busca', async () => {
+    expect((await call(alice, 'GET', '/api/admin/users')).status).toBe(404);
+    expect((await call(alice, 'GET', '/api/admin/games')).status).toBe(404);
+    const names = async (q: string) =>
+      (await call(carla, 'GET', `/api/admin/users?${q}`)).body.users.map((u: Json) => u.card.handle);
+    expect(await names('q=BRU')).toEqual(['bruno']);
+    expect(await names('q=%25')).toEqual([]);
+    expect(await names('only=staff')).toEqual(['carla']);
+    expect(await names('only=suspended')).toEqual([]);
+    const set = (data: object) =>
+      call(carla, 'POST', `/api/admin/users/${B.id}`, { reason: 'teste de equipe', ...data });
+    await set({ action: 'suspend', days: 2 });
+    expect(await names('only=suspended')).toEqual(['bruno']);
+    await set({ action: 'restore' });
+    // Moderador vê a lista, mas não muda função nem alcança quem está acima.
+    await set({ action: 'role', role: 'moderator' });
+    expect((await call(bruno, 'GET', '/api/admin/users')).status).toBe(200);
+    expect((await call(bruno, 'GET', '/api/admin/overview')).status).toBe(404);
+    for (const [id, data] of [
+      [A.id, { action: 'role', role: 'admin' }],
+      [C.id, { action: 'suspend', days: 1 }],
+    ] as const)
+      expect((await call(bruno, 'POST', `/api/admin/users/${id}`, { reason: 'golpe', ...data })).status).toBe(
+        404,
+      );
+    await set({ action: 'role', role: null });
+    expect((await call(bruno, 'GET', '/api/admin/users')).status).toBe(404);
+  });
+  it('jogo oculto some do Lobby e continua no painel', async () => {
+    const list = async (path: string) =>
+      (await call(carla, 'GET', path)).body.games.map((g: Json) => g.id) as string[];
+    const game = {
+      name: 'Jogo de teste',
+      genre: 'Teste',
+      accent: '#112233',
+      modes: [],
+      ranks: [],
+      roles: [],
+      regions: [],
+      maxParty: 4,
+    };
+    await call(carla, 'PUT', '/api/admin/games/jogo-teste', { ...game, active: true });
+    expect(await list('/api/games')).toContain('jogo-teste');
+    await call(carla, 'PUT', '/api/admin/games/jogo-teste', { ...game, active: false });
+    expect(await list('/api/games')).not.toContain('jogo-teste');
+    expect(await list('/api/admin/games')).toContain('jogo-teste');
+  });
   it('denúncia entra na fila certa', async () => {
     await call(bruno, 'POST', '/api/reports', { targetType: 'user', targetId: C.id, reason: 'spam' });
     expect((await call(bruno, 'GET', '/api/reports')).status).toBe(404);
