@@ -34,3 +34,12 @@ Um Durable Object `Clock` por evento marca um alarme para 15 min antes (ou para 
 ## Sincronia da sala
 
 O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pela sala do chat. Cada tela calcula o ponto atual com a idade medida no servidor, corrige diferenças acima de 3 s e não mexe no player durante anúncio ou carregamento.
+
+## GamePro AI
+
+`apps/api/src/ai.ts` é a única porta para o modelo; as rotas ficam em `routes/ai.ts`. Outro provedor (Claude, OpenRouter) = outro item na lista `providers`.
+
+- Escolha: Workers AI, `gemma-4-26b-a4b-it`, com `glm-4.7-flash` de reserva. Sem custo na cota gratuita, sem chave e sem treino com o conteúdo. Claude era o principal sugerido, mas exige chave e crédito; Gemini gratuito usa o conteúdo para melhorar produtos. Decisão do dono em 22/12/2026.
+- Gasto: antes de chamar, reserva o pior caso em `ai_days`; depois troca pelo gasto real. O teto (`AI.dailyNeurons`, 8.000) fica abaixo dos 10.000 gratuitos, que são da conta inteira. Outro produto que passe a usar Workers AI na mesma conta divide essa cota: rever o teto.
+- Cache: só resumos, com chave = hash do texto lido. Edição, remoção, idioma ou bloqueio mudam a chave.
+- Perguntas: busca textual do Postgres em comunidades públicas; sem resultado, nem chama o modelo.

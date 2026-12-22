@@ -3,6 +3,7 @@ import { authRoutes, hasSessionCookie, loadUser } from './auth';
 import { connect } from './db';
 import { IMAGES } from '@lobby/shared';
 import { ApiError, type App } from './http';
+import { aiRoutes } from './routes/ai';
 import { chatRoutes } from './routes/chat';
 import { communityRoutes } from './routes/communities';
 import { forumRoutes } from './routes/forum';
@@ -125,6 +126,7 @@ export function createApp() {
   playRoutes(app);
   moderationRoutes(app);
   imageRoutes(app);
+  aiRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   app.use('/t/:id', withDb);

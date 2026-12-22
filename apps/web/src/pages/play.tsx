@@ -2,6 +2,7 @@ import { EVENT_KINDS, LOCALES } from '@lobby/shared';
 import { CalendarPlus, Link2, Mic, MonitorPlay, Plus, UserPlus, Users } from 'lucide-react';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { DraftHelp, fill } from '../ai';
 import {
   api,
   useApi,
@@ -198,6 +199,13 @@ export function LfgPage() {
                 ))}
               </select>
             </Field>
+            <DraftHelp
+              kind="lfg"
+              onUse={(d, form) => {
+                fill(form, 'title', d.title);
+                fill(form, 'description', d.text);
+              }}
+            />
             <Field label={t('title')}>
               <input name="title" className="field" required minLength={3} maxLength={100} />
             </Field>
@@ -493,6 +501,15 @@ function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
             void go(`/${now ? 'watch' : 'events'}/${id}`);
         }}
       >
+        {!now && (
+          <DraftHelp
+            kind="event"
+            onUse={(d, form) => {
+              fill(form, 'title', d.title);
+              fill(form, 'description', d.text);
+            }}
+          />
+        )}
         <Field label={t('title')}>
           <input name="title" className="field" required minLength={3} maxLength={100} />
         </Field>

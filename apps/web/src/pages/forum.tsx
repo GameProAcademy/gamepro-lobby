@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { use, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { DraftHelp, fill, TopicSummary } from '../ai';
 import {
   api,
   signIn,
@@ -421,6 +422,13 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
             ))}
           </select>
         </Field>
+        <DraftHelp
+          kind="topic"
+          onUse={(d, form) => {
+            keep({ title: d.title, body: d.text });
+            fill(form, 'tags', d.tags.join(', '));
+          }}
+        />
         <Field label={t('title')}>
           <input
             name="title"
@@ -690,6 +698,11 @@ export function Topic() {
                   {me && !d.can.own && <Report type="topic" id={x.id} />}
                 </span>
               </div>
+              {me?.ai && (x.reply_count >= 3 || x.body.length > 1500) && (
+                <div className="mt-6">
+                  <TopicSummary key={id} id={x.id} />
+                </div>
+              )}
               <h2 className="mt-8 mb-4 text-xl">
                 {t('k_reply')} <span className="text-dim tabular-nums">{num(x.reply_count)}</span>
               </h2>

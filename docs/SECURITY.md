@@ -32,3 +32,11 @@ Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) 
 - O link é lido por `packages/shared/src/media.ts`, que guarda provedor e identificador; endereço livre nunca chega ao player.
 - Os scripts do YouTube e da Twitch só são permitidos pela CSP no documento de `/watch/*`; no resto do site continuam barrados (há teste). Quem sai da sala navegando pelo app mantém a CSP dela até recarregar.
 - Só o anfitrião muda a reprodução. O chat exige presença confirmada, e a moderação da comunidade vale nele.
+
+## GamePro AI
+
+- Desligada até a pessoa ligar; a equipe desliga para todos no painel (fica na auditoria).
+- Nunca lê DM, grupo ou sala de evento, nem quando denunciados. Resumo exige o mesmo acesso da tela e respeita bloqueios.
+- Texto de usuário vai num bloco que ele não consegue fechar, marcado como dado. O modelo não tem ferramentas: só devolve JSON validado, mostrado como texto puro. Links saem do banco, nunca do modelo.
+- Não publica, não avisa ninguém, não muda denúncia nem pune.
+- Não guarda perguntas nem textos enviados. Resumos somem em 7 dias; a contagem por pessoa, em 30. Logs têm só tipo, modelo, tempo e gasto.

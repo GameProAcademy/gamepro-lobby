@@ -30,7 +30,9 @@
   ],
   // Bucket privado, só do Lobby: as imagens saem por /media/:id, que confere o acesso.
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "gamepro-lobby-images" }],
-  // 05:17 de Brasília: apaga imagens soltas e de conteúdo removido.
+  // GamePro AI. O teto diário fica em packages/shared (AI.dailyNeurons), abaixo da cota gratuita da conta.
+  "ai": { "binding": "AI" },
+  // 05:17 de Brasília: apaga imagens soltas e de conteúdo removido, e o cache antigo da IA.
   "triggers": { "crons": ["17 8 * * *"] },
   "ratelimits": [
     { "name": "RL_WRITE", "namespace_id": "7101", "simple": { "limit": 40, "period": 60 } },

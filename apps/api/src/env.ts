@@ -16,6 +16,8 @@ export interface Env {
   CLOCKS?: DurableObjectNamespace<Clock>;
   HUBS?: DurableObjectNamespace<UserHub>;
   IMAGES?: R2Bucket;
+  /** Workers AI (binding `AI`), só com o que usamos. */
+  AI?: { run(model: string, input: object, options?: object): Promise<unknown> };
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
 }

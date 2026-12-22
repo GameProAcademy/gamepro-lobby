@@ -1,5 +1,6 @@
 import {
   ACHIEVEMENTS,
+  AI_VERDICTS,
   EVENT_KINDS,
   NOTIFICATION_CATEGORIES,
   PERMISSIONS,
@@ -28,9 +29,10 @@ it('todo valor vindo do servidor tem tradução', () => {
     ...TOPIC_CATEGORIES.map((c) => `c_${c}`),
     ...EVENT_KINDS.map((k) => `e_${k}`),
     ...PERMISSIONS.map((p) => `can_${p}`),
+    ...AI_VERDICTS.map((v) => `v_${v}`),
     ...REPORT_REASONS.map((r) => `r_${r}`),
     ...NOTIFICATION_CATEGORIES.flatMap((n) => [`n_${n}`, `k_${n}`]),
-    ...'channel_create community_delete community_edit event_cancel game_save invite_create reply_remove report_actioned report_dismissed role_save role_delete topic_flags topic_remove user_suspend user_restore user_role member_approve member_role member_timeout member_kick member_ban member_unban'
+    ...'ai_on ai_off channel_create community_delete community_edit event_cancel game_save invite_create reply_remove report_actioned report_dismissed role_save role_delete topic_flags topic_remove user_suspend user_restore user_role member_approve member_role member_timeout member_kick member_ban member_unban'
       .split(' ')
       .map((a) => `a_${a}`),
   ];

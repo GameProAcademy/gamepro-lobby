@@ -111,6 +111,7 @@ export function moderationRoutes(app: Hono<App>) {
            (select count(*) from communities where deleted_at is null) as communities, (select count(*) from topics t join communities c on c.id = t.community_id where t.deleted_at is null and c.deleted_at is null) as topics,
            (select count(*) from messages where created_at > now() - interval '1 day') as messages_24h, (select count(*) from lfg_sessions) as lfg,
            (select count(*) from events) as events, (select count(*) from reports where status = 'open') as open_reports,
+           (select count(*) from users where ai_enabled and iss <> 'deleted') as ai_users,
            (select coalesce(sum(bytes), 0) from images)::bigint as image_bytes, pg_database_size(current_database()) as db_bytes`,
       ),
       audit: await db.q(

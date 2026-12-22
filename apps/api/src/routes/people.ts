@@ -12,7 +12,7 @@ export function peopleRoutes(app: Hono<App>) {
     const db = c.get('db');
     const row = await db.one<{ xp: number; level: number }>(
       `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.locale, u.presence, u.gamepro_id,
-              u.is_private, u.dm_policy, u.ai_enabled, u.staff_role, u.suspended_until,
+              u.is_private, u.dm_policy, u.ai_enabled, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
               coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
               (select coalesce(json_agg(json_build_object('gameId', g.game_id, 'rank', g.rank, 'role', g.role)), '[]')
@@ -94,6 +94,7 @@ export function peopleRoutes(app: Hono<App>) {
         'read_states',
         'event_participants',
         'lfg_applications',
+        'ai_usage',
       ])
         await db.q(`delete from ${t} where user_id = $1`, [user.id]);
       // Todas as imagens saem do ar já e são apagadas na próxima limpeza.
@@ -132,6 +133,7 @@ export function peopleRoutes(app: Hono<App>) {
         'select id, conversation_id, body, created_at from messages where author_id = $1 and deleted_at is null',
       ),
       images: await list('select id, width, height, bytes, created_at from images where owner_id = $1'),
+      ai_usage: await list('select day, requests from ai_usage where user_id = $1'),
       xp: await list('select action, amount, created_at from xp_transactions where user_id = $1'),
     });
   });
