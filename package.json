@@ -1,0 +1,32 @@
+{
+  "name": "gamepro-lobby",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm -r test",
+    "build": "pnpm --filter @lobby/web build",
+    "migrate": "node scripts/migrate.mjs",
+    "e2e": "node tests/e2e/run.mjs",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "typescript-eslint": "^8.77.0",
+    "@eslint/js": "^10.0.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.0",
+    "pg": "^8.23.1",
+    "jose": "^6.3.1",
+    "playwright": "1.66.1",
+    "wrangler": "^4.176.2",
+    "vitest": "^5.1.2"
+  }
+}

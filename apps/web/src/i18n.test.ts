@@ -1,0 +1,33 @@
+import {
+  ACHIEVEMENTS,
+  EVENT_KINDS,
+  NOTIFICATION_CATEGORIES,
+  REPORT_REASONS,
+  TIERS,
+  TOPIC_CATEGORIES,
+  XP_RULES,
+} from '@lobby/shared';
+import { expect, it } from 'vitest';
+import { catalog, hasKey } from './i18n';
+
+it('toda chave tem os 5 idiomas preenchidos', () => {
+  for (const [key, row] of Object.entries(catalog)) {
+    expect(row, key).toHaveLength(5);
+    for (const text of row) expect(text.trim(), key).not.toBe('');
+  }
+});
+it('conquistas têm nome e descrição em todos os idiomas', () => {
+  for (const a of ACHIEVEMENTS)
+    for (const text of catalog[a.id] ?? ['']) expect(text.split('|'), a.id).toHaveLength(2);
+});
+it('todo valor vindo do servidor tem tradução', () => {
+  const keys = [
+    ...Object.keys(XP_RULES).map((k) => `x_${k}`),
+    ...TIERS.map((t) => `t_${t.id}`),
+    ...TOPIC_CATEGORIES.map((c) => `c_${c}`),
+    ...EVENT_KINDS.map((k) => `e_${k}`),
+    ...REPORT_REASONS.map((r) => `r_${r}`),
+    ...NOTIFICATION_CATEGORIES.flatMap((n) => [`n_${n}`, `k_${n}`]),
+  ];
+  for (const k of keys) expect(hasKey(k), k).toBe(true);
+});

@@ -1,0 +1,75 @@
+import type { Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { z } from 'zod';
+import type { Db } from './db';
+import type { Env } from './env';
+
+export interface User {
+  id: string;
+  sub: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string | null;
+  locale: string;
+  staff_role: 'moderator' | 'admin' | 'super_admin' | null;
+  suspended_until: Date | null;
+  ai_enabled: boolean;
+}
+export type App = {
+  Bindings: Env;
+  Variables: { db: Db; user: User | null; after: (() => Promise<unknown>)[] };
+};
+export type Ctx = Context<App>;
+
+/** Erro com código estável; a interface traduz o código. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: ContentfulStatusCode,
+    readonly code: string,
+  ) {
+    super(code);
+  }
+}
+export const notFound = () => new ApiError(404, 'not_found');
+export const forbidden = (code = 'forbidden') => new ApiError(403, code);
+
+export function me(c: Ctx): User {
+  const user = c.get('user');
+  if (!user) throw new ApiError(401, 'login_required');
+  return user;
+}
+
+/** Usuário apto a escrever: autenticado, não suspenso e dentro do limite de escrita. */
+export async function writer(c: Ctx): Promise<User> {
+  const user = me(c);
+  if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
+  if (c.env.RL_WRITE && !(await c.env.RL_WRITE.limit({ key: user.id })).success)
+    throw new ApiError(429, 'rate_limited');
+  return user;
+}
+
+export async function body<S extends z.ZodType>(c: Ctx, schema: S): Promise<z.output<S>> {
+  const raw: unknown = await c.req.json().catch(() => {
+    throw new ApiError(400, 'invalid_json');
+  });
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new ApiError(422, 'invalid_input');
+  return parsed.data;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function uuid(value: string | undefined): string {
+  if (!value || !UUID.test(value)) throw notFound();
+  return value;
+}
+export function int(value: string | undefined): number {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 1) throw notFound();
+  return n;
+}
+/** Efeitos em tempo real só depois do commit e sem atrasar a resposta. */
+export const after = (c: Ctx, fn: () => Promise<unknown>) => void c.get('after').push(fn);
+
+export const USER_CARD = (u: string) =>
+  `json_build_object('id', ${u}.id, 'handle', ${u}.handle, 'name', ${u}.display_name, 'avatar', ${u}.avatar_url,
+    'level', coalesce((select level from user_progress up where up.user_id = ${u}.id), 1))`;
