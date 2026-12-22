@@ -28,7 +28,8 @@
     "APP_ORIGIN": "https://lobby.gamepro.gg",
     "OIDC_ISSUER": "https://id.gamepro.gg",
     "OIDC_CLIENT_ID": "gamepro-lobby-web",
-    "SUPER_ADMIN_SUBS": "",
+    // `sub` do GamePro ID hyMYI9 (super admin do ecossistema). Identificador, não segredo.
+    "SUPER_ADMIN_SUBS": "5b959b15-8e9a-4d7e-b224-47b083a6f092",
     // "true" só no lançamento público: até lá, nenhum buscador indexa.
     "INDEXABLE": "false",
     "FOUNDER_UNTIL": "2027-03-31T23:59:59Z",
