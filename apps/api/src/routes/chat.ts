@@ -13,6 +13,7 @@ import {
   push,
 } from '../access';
 import type { Db } from '../db';
+import { publisher } from '../human';
 import {
   after,
   ApiError,
@@ -68,7 +69,7 @@ export function chatRoutes(app: Hono<App>) {
   });
 
   app.post('/api/conversations', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(
       c,
       z.object({
@@ -97,7 +98,7 @@ export function chatRoutes(app: Hono<App>) {
 
   // Grupos: qualquer participante chama gente nova (respeitando bloqueios e quem aceita mensagens) e qualquer um sai.
   app.post('/api/conversations/:id/members', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const { userId } = await body(c, z.object({ userId: z.uuid() }));
     const id = uuid(c.req.param('id'));
     await c.get('db').tx(async (db) => {
@@ -181,7 +182,7 @@ export function chatRoutes(app: Hono<App>) {
   });
 
   app.post('/api/conversations/:id/messages', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(c, input.message);
     const id = uuid(c.req.param('id'));
     const out = await c.get('db').tx(async (db) => {

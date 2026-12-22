@@ -14,6 +14,7 @@ import {
 } from '../access';
 import { calendarFile } from '../calendar';
 import type { Db } from '../db';
+import { publisher } from '../human';
 import {
   after,
   ApiError,
@@ -57,7 +58,7 @@ export function playRoutes(app: Hono<App>) {
     });
   });
   app.post('/api/lfg', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(c, input.lfg);
     const start = Date.parse(p.startsAt);
     if (start < Date.now() - 600_000 || start > Date.now() + 30 * 864e5)
@@ -132,7 +133,7 @@ export function playRoutes(app: Hono<App>) {
     });
   });
   app.post('/api/lfg/:id/apply', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(
       c,
       z.object({ role: z.string().max(40).nullish(), note: z.string().trim().max(300).default('') }),
@@ -251,7 +252,7 @@ export function playRoutes(app: Hono<App>) {
     });
   });
   app.post('/api/events', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const p = await body(c, input.event);
     const media = p.kind === 'watch_party' ? parseMedia(p.media ?? '') : null;
     if (p.kind === 'watch_party' && !media) throw new ApiError(422, 'media_invalid');
@@ -358,7 +359,7 @@ export function playRoutes(app: Hono<App>) {
   });
   // Convite: só para amigos, uma vez por evento, e só se a pessoa puder ver o evento.
   app.post('/api/events/:id/invite', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const { userId } = await body(c, z.object({ userId: z.uuid() }));
     const id = uuid(c.req.param('id'));
     await c.get('db').tx(async (db) => {

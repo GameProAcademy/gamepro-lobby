@@ -3,7 +3,8 @@ import type { Hono } from 'hono';
 import { communityAccess, conversationAccess, mustRead } from '../access';
 import { connect, type Db } from '../db';
 import type { Env } from '../env';
-import { ApiError, me, notFound, uuid, writer, type App, type User } from '../http';
+import { publisher } from '../human';
+import { ApiError, me, notFound, uuid, type App, type User } from '../http';
 import { cleanImage } from '../image';
 
 type Target = 'message' | 'topic' | 'reply' | 'community';
@@ -71,7 +72,7 @@ async function mustSee(db: Db, i: ImageRow, user: User | null) {
 
 export function imageRoutes(app: Hono<App>) {
   app.post('/api/images', async (c) => {
-    const user = await writer(c);
+    const user = await publisher(c);
     const bucket = c.env.IMAGES;
     if (!bucket) throw new ApiError(503, 'images_off');
     const img = cleanImage(new Uint8Array(await c.req.arrayBuffer()));

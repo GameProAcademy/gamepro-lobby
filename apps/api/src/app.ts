@@ -4,6 +4,7 @@ import { connect } from './db';
 import { IMAGES } from '@lobby/shared';
 import { ApiError, type App } from './http';
 import { aiRoutes } from './routes/ai';
+import { humanRoutes } from './human';
 import { chatRoutes } from './routes/chat';
 import { communityRoutes } from './routes/communities';
 import { forumRoutes } from './routes/forum';
@@ -42,12 +43,21 @@ export function createApp() {
     const ws = c.env.APP_ORIGIN.replace(/^http/, 'ws');
     // Só a sala de vídeo carrega os players oficiais; o resto do site continua sem nenhum script de terceiros.
     const room = c.req.path.startsWith('/watch/');
-    const scripts = room ? ' https://www.youtube.com https://player.twitch.tv' : '';
+    // Verificação contra robôs: página à parte, que só o próprio Lobby pode embutir.
+    const human = c.req.path === '/human';
+    const cloudflare = 'https://challenges.cloudflare.com';
+    const scripts = room
+      ? ' https://www.youtube.com https://player.twitch.tv'
+      : human
+        ? ` ${cloudflare}`
+        : '';
     const frames = room
-      ? 'frame-src https://www.youtube.com https://player.twitch.tv https://player.kick.com; '
-      : '';
+      ? "frame-src 'self' https://www.youtube.com https://player.twitch.tv https://player.kick.com; "
+      : human
+        ? `frame-src ${cloudflare}; `
+        : '';
     const h: Record<string, string> = {
-      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER}; connect-src 'self' ${ws}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER}; connect-src 'self' ${ws}; frame-ancestors ${human ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
       'strict-transport-security': 'max-age=31536000',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
@@ -127,6 +137,7 @@ export function createApp() {
   moderationRoutes(app);
   imageRoutes(app);
   aiRoutes(app);
+  humanRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   app.use('/t/:id', withDb);

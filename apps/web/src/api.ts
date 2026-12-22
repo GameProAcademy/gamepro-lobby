@@ -223,6 +223,18 @@ export class ApiFailure extends Error {
     super(code);
   }
 }
+type Ask = () => Promise<boolean>;
+let ask: Ask | undefined;
+let asking: Promise<boolean> | undefined;
+/** Quem mostra a verificação contra robôs se registra aqui (human.tsx). */
+export const onHuman = (fn: Ask) => {
+  ask = fn;
+  return () => {
+    ask = undefined;
+  };
+};
+/** Várias ações ao mesmo tempo esperam a mesma verificação. */
+const human = () => (asking ??= (ask?.() ?? Promise.resolve(false)).finally(() => (asking = undefined)));
 let writing = 0;
 /** Toda escrita em andamento acende a barra do topo (styles.css, [data-saving]); chat usa WebSocket e não passa aqui. */
 function saving(step: 1 | -1) {
@@ -233,7 +245,12 @@ export async function api<T>(path: string, method = 'GET', data?: unknown): Prom
   if (method === 'GET') return request<T>(path, method, data);
   saving(1);
   try {
-    return await request<T>(path, method, data);
+    try {
+      return await request<T>(path, method, data);
+    } catch (e) {
+      if (!(e instanceof ApiFailure) || e.code !== 'human_required' || !(await human())) throw e;
+      return await request<T>(path, method, data);
+    }
   } finally {
     saving(-1);
   }

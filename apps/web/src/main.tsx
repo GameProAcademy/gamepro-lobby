@@ -1,3 +1,4 @@
+import { HumanCheck } from './human';
 import { turnOff, useKeepPush } from './push';
 import { LOCALES, type Locale } from '@lobby/shared';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
@@ -289,6 +290,7 @@ function Shell() {
         </Modal>
       )}
       {me && <Celebrations />}
+      {me && <HumanCheck />}
     </div>
   );
 }

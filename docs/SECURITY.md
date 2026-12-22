@@ -47,3 +47,10 @@ Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) 
 - O conteúdo vai cifrado para o aparelho. Mensagem direta avisa só quem mandou, nunca o texto.
 - `VAPID_KEY` é segredo do Worker, criado pelo deploy na primeira vez, sem passar pelo log. Trocar a chave desliga os avisos de todos.
 - O toque no aviso só abre caminhos do próprio Lobby.
+
+## Verificação contra robôs
+
+- `publisher()` (`apps/api/src/human.ts`) exige Turnstile de quem publica ou aborda alguém: tópico, resposta, mensagem, grupo, comunidade, vaga, candidatura, evento, convite, amizade e imagem. Uma vez a cada 90 dias. Ler e ajustar a conta seguem livres.
+- O servidor confere o token com a Cloudflare e também o domínio e a ação. Token de outro site não vale.
+- O script de fora só existe em `/human`, num iframe que só o Lobby pode embutir. O CSP do resto do site não mudou.
+- Para desligar numa emergência: `wrangler secret delete TURNSTILE_SECRET`.

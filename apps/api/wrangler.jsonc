@@ -13,7 +13,7 @@
     // que separa rota do app (index.html) de arquivo de outra versão (404). Com o modo SPA automático, um CSS pedido
     // durante a propagação de um deploy voltava como HTML com cache de um ano.
     "not_found_handling": "none",
-    "run_worker_first": ["/api/*", "/auth/*", "/media/*", "/ws/*", "/t/*", "/health", "/ready"],
+    "run_worker_first": ["/api/*", "/auth/*", "/media/*", "/ws/*", "/t/*", "/health", "/ready", "/human"],
   },
   // Ao lado do Neon: cada requisição faz várias consultas; de São Paulo, cada uma custava ~120 ms.
   "placement": { "region": "aws:us-east-1" },
@@ -47,6 +47,8 @@
     "SUPER_ADMIN_SUBS": "5b959b15-8e9a-4d7e-b224-47b083a6f092",
     // "true" só no lançamento público: até lá, nenhum buscador indexa (trocar também em apps/web/public/_headers).
     "INDEXABLE": "false",
+    // Turnstile, chave pública do widget "GamePro Lobby". O segredo é TURNSTILE_SECRET; sem ele, a verificação não é pedida.
+    "TURNSTILE_SITEKEY": "0x4AAAAAAG86VzRlh80R-hn2",
     "FOUNDER_UNTIL": "2027-03-31T23:59:59Z",
   },
   // Segredo: DATABASE_URL (wrangler secret put DATABASE_URL). Nunca neste arquivo.

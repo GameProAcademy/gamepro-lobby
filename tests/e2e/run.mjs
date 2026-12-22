@@ -32,6 +32,9 @@ const vars = {
   APP_ORIGIN: ORIGIN,
   OIDC_ISSUER: oidc.issuer,
   SUPER_ADMIN_SUBS: 'sub-carla',
+  TURNSTILE_SECRET: 'segredo',
+  TURNSTILE_URL: `${oidc.issuer}/siteverify`,
+  TURNSTILE_SITEKEY: '0x4AAAAAAAteste',
   VAPID_KEY: execFileSync('node', ['scripts/vapid.mjs'], { encoding: 'utf8' }),
 };
 const worker = spawn(
@@ -83,6 +86,9 @@ async function person(name, viewport, reducedMotion = 'no-preference') {
     await page.getByRole('button', { name: 'Entrar com GamePro ID' }).first().click();
     await page.getByRole('link', { name }).click();
     await page.waitForURL(`${ORIGIN}/`);
+    // Dora fica sem, para provar a verificação contra robôs pela tela.
+    if (name !== 'dora')
+      await sql.query(`update users set human_until = now() + interval '1 day' where handle = $1`, [name]);
   }
   return page;
 }
@@ -726,6 +732,25 @@ try {
       .waitFor({ state: 'attached' });
     await dora.screenshot({ path: `${SHOTS}/avisos-390.png` });
     assert.ok((await overflow(dora)) <= 0, 'rolagem lateral nos avisos');
+    // Verificação contra robôs: aparece na primeira publicação e a ação continua sozinha depois dela.
+    const { rows } = await sql.query(
+      `select slug from communities where visibility = 'public' and deleted_at is null limit 1`,
+    );
+    await dora.route('https://challenges.cloudflare.com/**', (r) =>
+      r.fulfill({
+        contentType: 'text/javascript',
+        body: `globalThis.turnstile = { render: (el, o) => { el.textContent = 'verificando'; setTimeout(() => o.callback('ok|localhost|' + o.action), 400); } }; startCheck();`,
+      }),
+    );
+    await dora.goto(`${ORIGIN}/c/${rows[0].slug}`);
+    await dora.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await dora.getByRole('button', { name: 'Sair da comunidade' }).waitFor();
+    await dora.goto(`${ORIGIN}/t/1`);
+    await dora.getByRole('textbox', { name: 'Escreva sua resposta' }).fill('Primeira resposta da Dora');
+    await dora.getByRole('button', { name: 'Responder', exact: true }).last().click();
+    await dora.getByRole('heading', { name: 'Só para confirmar' }).waitFor();
+    await dora.screenshot({ path: `${SHOTS}/humano-390.png` });
+    await dora.getByRole('listitem').getByText('Primeira resposta da Dora').waitFor();
     const worker = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
     // Com a página fora da vista, o aviso aparece; um link de fora do Lobby nunca é aberto.
     await dora.goto('about:blank');
