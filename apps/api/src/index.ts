@@ -1,14 +1,12 @@
 import { purgeAi } from './ai';
 import { createApp } from './app';
 import type { Env } from './env';
+import { daily } from './health';
 import { purgeImages } from './routes/images';
 
 export { Clock, Room, UserHub } from './realtime';
 const app = createApp();
 export default {
   fetch: app.fetch,
-  async scheduled(_event, env) {
-    console.log(JSON.stringify({ level: 'info', at: 'purge_images', removed: await purgeImages(env) }));
-    await purgeAi(env);
-  },
+  scheduled: (_event, env) => daily(env, { images: () => purgeImages(env), ai: () => purgeAi(env) }),
 } satisfies ExportedHandler<Env>;

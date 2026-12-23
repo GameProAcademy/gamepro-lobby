@@ -7,7 +7,7 @@ import { publisher } from '../human';
 import { ApiError, me, notFound, uuid, type App, type User } from '../http';
 import { cleanImage } from '../image';
 
-type Target = 'message' | 'topic' | 'reply' | 'community';
+type Target = 'message' | 'topic' | 'reply' | 'community' | 'event';
 /** Imagens de um conteúdo, na ordem escolhida. `ref` é uma expressão SQL nossa, nunca texto de usuário. */
 export const IMAGES_OF = (target: Target, ref: string) =>
   `(select coalesce(json_agg(json_build_object('id', i.id, 'width', i.width, 'height', i.height) order by i.position), '[]')
@@ -20,7 +20,7 @@ export async function attach(db: Db, user: User, ids: string[], target: Target, 
   const done = await db.q(
     `update images set ${target}_id = $3, position = array_position($1::uuid[], id)
       where id = any($1::uuid[]) and owner_id = $2
-        and num_nonnulls(message_id, topic_id, reply_id, community_id) = 0 returning id`,
+        and num_nonnulls(message_id, topic_id, reply_id, community_id, event_id) = 0 returning id`,
     [unique, user.id, id],
   );
   if (done.length !== unique.length) throw new ApiError(422, 'image_gone');
@@ -34,6 +34,7 @@ interface ImageRow {
   topic_id: number | null;
   reply_id: number | null;
   community_id: string | null;
+  event_id: string | null;
 }
 /** Quem pode ver a imagem é quem pode ver o conteúdo onde ela está. */
 async function mustSee(db: Db, i: ImageRow, user: User | null) {
@@ -67,6 +68,12 @@ async function mustSee(db: Db, i: ImageRow, user: User | null) {
     // A capa faz parte do cartão, que comunidades privadas também mostram na lista.
     const a = await communityAccess(db, { id: i.community_id }, user);
     if (a.community.visibility !== 'private' || a.status === 'banned') mustRead(a, user);
+  } else if (i.event_id) {
+    const e = await db.one<{ community_id: string | null }>('select community_id from events where id = $1', [
+      i.event_id,
+    ]);
+    if (!e) throw notFound();
+    if (e.community_id) mustRead(await communityAccess(db, { id: e.community_id }, user), user);
   } else if (i.owner_id !== user?.id) throw notFound();
 }
 
@@ -113,7 +120,7 @@ export function imageRoutes(app: Hono<App>) {
     const user = me(c);
     await c.get('db').q(
       `update images set created_at = 'epoch' where id = $1 and owner_id = $2
-           and num_nonnulls(message_id, topic_id, reply_id, community_id) = 0`,
+           and num_nonnulls(message_id, topic_id, reply_id, community_id, event_id) = 0`,
       [uuid(c.req.param('id')), user.id],
     );
     return c.json({ ok: true });
@@ -122,7 +129,7 @@ export function imageRoutes(app: Hono<App>) {
   app.get('/media/:id', async (c) => {
     const db = c.get('db');
     const row = await db.one<ImageRow>(
-      'select id, owner_id, mime, message_id, topic_id, reply_id, community_id from images where id = $1',
+      'select id, owner_id, mime, message_id, topic_id, reply_id, community_id, event_id from images where id = $1',
       [uuid(c.req.param('id'))],
     );
     if (!row) throw notFound();
@@ -156,8 +163,11 @@ export async function purgeImages(env: Env) {
          left join topics t on t.id = coalesce(i.topic_id, r.topic_id)
          left join conversations v on v.id = m.conversation_id
          left join communities c on c.id = coalesce(i.community_id, t.community_id, v.community_id)
-        where (num_nonnulls(i.message_id, i.topic_id, i.reply_id, i.community_id) = 0 and i.created_at < now() - interval '1 day')
+        where (num_nonnulls(i.message_id, i.topic_id, i.reply_id, i.community_id, i.event_id) = 0 and i.created_at < now() - interval '1 day')
            or least(m.deleted_at, r.deleted_at, t.deleted_at, c.deleted_at) < now() - interval '30 days'
+           -- Capa: enquanto alguma data da série estiver por vir ou for recente, fica.
+           or (i.event_id is not null and not exists (select 1 from events e left join communities ec on ec.id = e.community_id
+                 where e.cover = i.id and least(e.canceled_at, e.ends_at, ec.deleted_at) > now() - interval '30 days'))
         limit 1000`,
     );
     if (!old.length) return 0;

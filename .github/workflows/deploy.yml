@@ -19,15 +19,15 @@ jobs:
     environment: production
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Só publica commit com CI aprovado
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
           if [ "$ok" -lt 1 ]; then echo "CI não aprovado para $GITHUB_SHA"; exit 1; fi
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm

@@ -203,18 +203,31 @@ export function Tabs<K extends Key>({
 }) {
   const t = useT();
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-1 border-b border-line/70" role="tablist">
-      {list.map((k) => (
-        <button
-          key={k}
-          role="tab"
-          aria-selected={value === k}
-          onClick={() => onChange(k)}
-          className={`min-h-11 border-b-2 px-3 font-medium transition-colors duration-300 ${value === k ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`}
-        >
-          {t(k)}
-        </button>
-      ))}
+    <div className="mb-4 flex flex-wrap items-center gap-1 border-b border-line/70">
+      {/* `contents`: só as abas são da lista; busca e botões ao lado não. Setas andam entre elas. */}
+      <div
+        role="tablist"
+        className="contents"
+        onKeyDown={(e) => {
+          const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+          const tabs = [...e.currentTarget.children] as HTMLElement[];
+          const next =
+            step && tabs[(tabs.indexOf(e.target as HTMLElement) + step + tabs.length) % tabs.length];
+          if (next) next.focus();
+        }}
+      >
+        {list.map((k) => (
+          <button
+            key={k}
+            role="tab"
+            aria-selected={value === k}
+            onClick={() => onChange(k)}
+            className={`min-h-11 border-b-2 px-3 font-medium transition-colors duration-300 ${value === k ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`}
+          >
+            {t(k)}
+          </button>
+        ))}
+      </div>
       {children}
     </div>
   );

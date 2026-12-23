@@ -1,9 +1,11 @@
-import { input } from '@lobby/shared';
+import { ACHIEVEMENTS, input, XP_RULES } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { audit, communityAccess, conversationAccess, mustCan, mustStaff, notify } from '../access';
 import { IMAGES_OF } from './images';
-import { body, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
+import { limits } from '../health';
+import { achievements, adjust, rules } from '../xp';
+import { ApiError, body, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 
 export function moderationRoutes(app: Hono<App>) {
   app.post('/api/reports', async (c) => {
@@ -160,11 +162,22 @@ export function moderationRoutes(app: Hono<App>) {
           role: z.enum(['moderator', 'admin']).nullable(),
           reason: z.string().trim().min(3).max(300),
         }),
+        z.object({
+          action: z.literal('xp'),
+          amount: z
+            .number()
+            .int()
+            .min(-10_000)
+            .max(10_000)
+            .refine((n) => n !== 0),
+          reason: z.string().trim().min(3).max(300),
+        }),
       ]),
     );
     const target = uuid(c.req.param('id'));
     await c.get('db').tx(async (db) => {
       if (p.action === 'role') mustStaff(user, 'super_admin');
+      if (p.action === 'xp') mustStaff(user, 'admin');
       const rank = { moderator: 1, admin: 2, super_admin: 3 };
       const t = await db.one<{ staff_role: keyof typeof rank | null }>(
         'select staff_role from users where id = $1 for update',
@@ -176,17 +189,106 @@ export function moderationRoutes(app: Hono<App>) {
         (t.staff_role && rank[t.staff_role] >= rank[user.staff_role ?? 'moderator'])
       )
         throw notFound();
+      let amount: number | undefined;
       if (p.action === 'role') await db.q('update users set staff_role = $2 where id = $1', [target, p.role]);
+      else if (p.action === 'xp') amount = await adjust(db, target, p.amount, crypto.randomUUID());
       else
         await db.q(
           `update users set suspended_until = case when $2::int is null then null else now() + $2 * interval '1 day' end where id = $1`,
           [target, p.action === 'suspend' ? p.days : null],
         );
-      await audit(db, user, `user.${p.action}`, target, { reason: p.reason });
-      await notify(c, db, target, 'moderation', null, '/', { action: p.action, reason: p.reason });
+      await audit(db, user, `user.${p.action}`, target, {
+        reason: p.reason,
+        ...(amount === undefined ? {} : { metadata: { amount } }),
+      });
+      await notify(c, db, target, 'moderation', null, p.action === 'suspend' ? '/appeals' : '/', {
+        action: p.action,
+        reason: p.reason,
+      });
     });
     return c.json({ ok: true });
   });
+  // ───────────── Regras de XP e conquistas: o padrão mora no código; aqui fica só o que a administração mudou.
+  app.get('/api/admin/rules', async (c) => {
+    mustStaff(me(c), 'admin');
+    const db = c.get('db');
+    const n = await db.q<{ id: string; n: number }>(
+      'select achievement_id as id, count(*) as n from achievement_unlocks group by 1',
+    );
+    return c.json({
+      rules: await rules(db),
+      achievements: (await achievements(db)).map((a) => ({
+        ...a,
+        unlocks: n.find((x) => x.id === a.id)?.n ?? 0,
+      })),
+    });
+  });
+  app.put('/api/admin/rules/:action', async (c) => {
+    const user = await writer(c);
+    mustStaff(user, 'admin');
+    const action = c.req.param('action');
+    if (!Object.hasOwn(XP_RULES, action)) throw notFound();
+    const p = await body(
+      c,
+      z.object({
+        xp: z.number().int().min(0).max(500),
+        daily: z.number().int().min(0).max(100),
+        cooldown: z.number().int().min(0).max(86_400),
+      }),
+    );
+    await c.get('db').tx(async (db) => {
+      await db.q(
+        `insert into xp_rules (action, xp, daily, cooldown) values ($1,$2,$3,$4)
+         on conflict (action) do update set xp = $2, daily = $3, cooldown = $4`,
+        [action, p.xp, p.daily, p.cooldown],
+      );
+      await audit(db, user, 'xp.rule', action, { metadata: p });
+    });
+    return c.json({ ok: true });
+  });
+  app.put('/api/admin/achievements/:id', async (c) => {
+    const user = await writer(c);
+    mustStaff(user, 'admin');
+    const def = ACHIEVEMENTS.find((a) => a.id === c.req.param('id'));
+    if (!def) throw notFound();
+    const p = await body(
+      c,
+      z.object({
+        xp: z.number().int().min(0).max(1000),
+        goal: z.number().int().min(1).max(100_000),
+        active: z.boolean(),
+      }),
+    );
+    // Meta 1 é "fazer uma vez": o texto diz isso e, em perfil e fundador, outra meta seria impossível.
+    if (def.goal === 1 ? p.goal !== 1 : p.goal < 2) throw new ApiError(422, 'invalid_input');
+    await c.get('db').tx(async (db) => {
+      await db.q(
+        `insert into achievement_rules (id, xp, goal, active) values ($1,$2,$3,$4)
+         on conflict (id) do update set xp = $2, goal = $3, active = $4`,
+        [def.id, p.xp, p.goal, p.active],
+      );
+      await audit(db, user, 'achievement.save', def.id, { metadata: p });
+    });
+    return c.json({ ok: true });
+  });
+  app.get('/api/admin/health', async (c) => {
+    mustStaff(me(c), 'admin');
+    const db = c.get('db');
+    const started = Date.now();
+    await db.one('select 1 as ok');
+    const ms = Date.now() - started;
+    return c.json({
+      version: c.env.VERSION ?? 'dev',
+      dbMs: ms,
+      limits: await limits(db),
+      errors: await db.q(
+        `select route, sum(n)::int as n, max(last_at) as last_at from ops_errors
+          where day > (now() at time zone 'utc')::date - 7 group by route order by 2 desc limit 20`,
+      ),
+      jobs: await db.q('select job, ok, detail, ran_at from ops_jobs order by job'),
+    });
+  });
+
   app.get('/api/admin/games', async (c) => {
     mustStaff(me(c), 'admin');
     return c.json({

@@ -95,6 +95,48 @@ export const NOTICES = {
     'Tu suspensión terminó',
     'Votre suspension est levée',
   ],
+  n_mod_ban: [
+    'Você foi banido de uma comunidade',
+    'Foste banido de uma comunidade',
+    'You were banned from a community',
+    'Te expulsaron de forma permanente de una comunidad',
+    'Vous avez été banni d’une communauté',
+  ],
+  n_mod_appeal_accepted: [
+    'Seu recurso foi aceito',
+    'O teu recurso foi aceite',
+    'Your appeal was accepted',
+    'Tu apelación fue aceptada',
+    'Votre recours a été accepté',
+  ],
+  n_mod_appeal_denied: [
+    'Seu recurso foi negado',
+    'O teu recurso foi recusado',
+    'Your appeal was denied',
+    'Tu apelación fue rechazada',
+    'Votre recours a été refusé',
+  ],
+  n_mod_xp: [
+    'A equipe ajustou seu XP',
+    'A equipa ajustou o teu XP',
+    'The team adjusted your XP',
+    'El equipo ajustó tu XP',
+    'L’équipe a ajusté votre XP',
+  ],
+  n_mod_ops_alert: [
+    'O Lobby precisa de atenção: veja a Saúde no painel',
+    'O Lobby precisa de atenção: vê a Saúde no painel',
+    'The Lobby needs attention: check Health in the panel',
+    'El Lobby necesita atención: mira Salud en el panel',
+    'Le Lobby demande votre attention : voyez Santé dans le panneau',
+  ],
+  n_event_moved: [
+    'mudou o horário de um evento',
+    'mudou a hora de um evento',
+    'changed the time of an event',
+    'cambió la hora de un evento',
+    'a changé l’heure d’un événement',
+  ],
   n_mod_role: [
     'Sua função na equipe mudou',
     'A tua função na equipa mudou',
@@ -149,9 +191,11 @@ export function noticeKey(n: { category: NotificationCategory; data: Record<stri
       ? 'n_event_soon'
       : data.invited
         ? 'n_event_invite'
-        : data.canceled
-          ? 'n_event_off'
-          : 'n_event';
+        : data.moved
+          ? 'n_event_moved'
+          : data.canceled
+            ? 'n_event_off'
+            : 'n_event';
   if (category === 'message' && data.group) return 'n_group';
   if (category === 'friend' && data.accepted) return 'n_friend_ok';
   if (category === 'reply' && data.solution) return 'n_solution';

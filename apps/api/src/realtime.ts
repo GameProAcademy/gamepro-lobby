@@ -63,7 +63,21 @@ export class Room extends Sockets {
   protected override joined(): void {
     this.presence();
   }
+  private told = 0;
+  private waiting = false;
+  /** No máximo um aviso por segundo: com a sala cheia, um por entrada seria a lista inteira para todos a cada pessoa. */
   private presence(except?: WebSocket): void {
+    if (this.waiting) return;
+    const wait = this.told + 1000 - Date.now();
+    if (wait > 0) {
+      this.waiting = true;
+      setTimeout(() => {
+        this.waiting = false;
+        this.presence();
+      }, wait);
+      return;
+    }
+    this.told = Date.now();
     const users = new Map<string, string>();
     for (const ws of this.live()) {
       if (ws === except) continue;

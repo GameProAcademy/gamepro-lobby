@@ -5,6 +5,8 @@ import { IMAGES } from '@lobby/shared';
 import { ApiError, type App } from './http';
 import { aiRoutes } from './routes/ai';
 import { humanRoutes } from './human';
+import { appealRoutes } from './routes/appeals';
+import { countError } from './health';
 import { chatRoutes } from './routes/chat';
 import { communityRoutes } from './routes/communities';
 import { forumRoutes } from './routes/forum';
@@ -97,6 +99,8 @@ export function createApp() {
       c.set('db', db);
       c.set('user', await loadUser(c, db));
       await next();
+      if (c.error && c.res.status >= 500 && !(c.error instanceof ApiError))
+        await countError(db, c.req.method, c.req.path);
     } finally {
       await close();
     }
@@ -138,6 +142,7 @@ export function createApp() {
   imageRoutes(app);
   aiRoutes(app);
   humanRoutes(app);
+  appealRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   app.use('/t/:id', withDb);

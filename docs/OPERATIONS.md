@@ -31,9 +31,19 @@ A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de co
 
 ## Voltar atrás
 
-`wrangler rollback` volta o código. As migrations são aditivas, então a versão anterior continua funcionando. Para dados, o Neon Free restaura as últimas 6 horas.
+`wrangler rollback` volta o código. As migrations são aditivas, então a versão anterior continua funcionando. Para dados:
+
+1. **Últimas 6 horas**: Neon › Restore, para o minuto anterior ao problema.
+2. **Até 14 dias**: `lobby-AAAA-MM-DD.dump`, no bucket R2 privado `gamepro-lobby-backups`. O fluxo **Backup diário** (05:23 de Brasília) copia o banco, restaura num Postgres vazio para provar que serve e só então guarda. Perda máxima: 1 dia.
+
+Restaurar uma cópia: criar um branch vazio no Neon, `pg_restore --no-owner --no-acl --exit-on-error -d <url do branch> lobby-….dump`, conferir, trocar `LOBBY_DATABASE_URL` no GitHub e publicar com `rotate_db_password`. Nunca restaurar por cima do banco em uso.
+
+As cópias têm DMs e perfis: o bucket não pode ficar público. Conta excluída some das cópias em até 14 dias. As imagens do R2 não têm cópia.
 
 ## Observar
+
+- **Administração › Saúde**: banco e imagens contra o limite gratuito, erros por rota nos últimos 7 dias e o resultado das tarefas diárias. Uma vez por dia, se algo passar de 80%, os erros chegarem a 20 ou uma tarefa falhar, os administradores recebem aviso no Lobby (e no aparelho, se ligado).
+- **Vigia** (GitHub Actions, de hora em hora): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
 
 - Logs do Worker são JSON (`level`, `path`, `pg`).
 - Painel `/admin`: usuários, mensagens em 24 h, denúncias e tamanho do banco. O limite do Free é 1 GB.
@@ -42,3 +52,9 @@ A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de co
 ## GamePro AI
 
 Painel → GamePro AI mostra o gasto do dia e tem a chave geral. Limites em `packages/shared` (`AI`). Pausada pelo teto, volta às 00:00 UTC (21h de Brasília). Modelos saem do catálogo: se os logs `at: "ai"` mostrarem só `refused`, conferir https://developers.cloudflare.com/workers-ai/models/ e trocar em `apps/api/src/ai.ts`.
+
+## Teste de carga
+
+`LOAD_DATABASE_URL=postgres://…localhost…/lobby_load pnpm load`. Só local: recusa outro endereço. Semeia 2 mil contas, 20 mil tópicos, 60 mil respostas e 100 mil mensagens.
+
+Resultado em 22/12/2026, em máquina de 2 núcleos com Worker, banco e clientes juntos: uma pessoa por vez, toda leitura responde em até 29 ms (mediana); 25 pessoas sem pausa, 71 pedidos/s, p95 até 734 ms, com a máquina no limite; sala com 200 pessoas e 10 mensagens/s, 29.800 entregas, nenhuma perdida, p95 67 ms. Serve para comparar versões e achar desperdício (foi assim que a presença caiu de 172 MB para 4 MB por sala cheia); não prevê a capacidade da Cloudflare nem do Neon.

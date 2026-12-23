@@ -87,8 +87,13 @@ export function Badge({
 }
 export function useAchievementText() {
   const { locale } = use(LocaleContext);
-  return (id: string) =>
-    (hasKey(id) ? translate(locale, id) : (catalog[id]?.[2] ?? id)).split('|') as [string, string];
+  // A meta pode ter sido mudada pela administração: o número do texto acompanha.
+  return (id: string, goal?: number | null) => {
+    const [name = id, about = ''] = (hasKey(id) ? translate(locale, id) : (catalog[id]?.[2] ?? id)).split(
+      '|',
+    );
+    return [name, goal ? about.replace(/\d+/, String(goal)) : about] as const;
+  };
 }
 
 /** Fila de popups: um por vez, no centro do cabeçalho (nunca sobre botões da página), sem roubar o foco, fechável, e cada evento aparece uma única vez. */
@@ -128,7 +133,7 @@ export function Celebrations() {
   const tier = tierForLevel(p.level ?? 1);
   const [name, about] =
     now.kind === 'achievement'
-      ? words(p.id ?? '')
+      ? words(p.id ?? '', p.goal)
       : now.kind === 'level'
         ? [`${t('level')} ${p.level}`, t(`t_${tier.id}`)]
         : ['', ''];
@@ -169,7 +174,7 @@ export function Celebrations() {
         {name && <p className="mt-0.5 font-medium">{name}</p>}
         <p className="text-sm text-dim">
           {about || (hasKey(reason) ? t(reason) : '')}
-          {now.kind === 'achievement' && (
+          {now.kind === 'achievement' && !!p.xp && (
             <span className="ml-2 font-medium whitespace-nowrap text-lime">+{p.xp} XP</span>
           )}
         </p>

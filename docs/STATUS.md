@@ -24,13 +24,17 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Fórum: tópicos, respostas, tags, categorias, reações, menções, enquetes, favoritos, solução, fixar/fechar, edição com histórico, busca, rascunho, HTML para buscadores
 - Chat e DMs ao vivo, com recuperação após queda
 - LFG e eventos multi-game: repetição semanal, lembrete 15 min antes, calendário mensal, arquivo .ics, convite a amigos
-- Assistir juntos: YouTube e vídeos gravados da Twitch sincronizados pelo anfitrião; Twitch ao vivo e Kick sem sincronia; chat e reações na sala
+- Assistir juntos: YouTube e vídeos gravados da Twitch sincronizados pelo anfitrião; o controle pode ser passado a outra pessoa; Twitch ao vivo e Kick sem sincronia; chat e reações na sala
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
 - Avisos no aparelho com o Lobby fechado (Web Push), por aparelho, e instalação na tela de início
 - Notificações no app com preferências; denúncias e moderação
 - Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade
 - Grupos de mensagem, cargos com permissões e ranking por comunidade
-- Painel da equipe: métricas, usuários (busca, suspensão, funções), denúncias, jogos e auditoria
+- Painel da equipe: métricas, usuários (busca, suspensão, funções, ajuste de XP), denúncias, jogos, regras de XP e conquistas, saúde e auditoria
+- Recurso contra suspensão e banimento, com fila para a equipe e para a moderação da comunidade
+- Editar evento, com capa e aviso de mudança de horário
+- Acessibilidade: nenhuma falha WCAG A/AA na verificação automática (axe) de 20 telas, 3 formulários e do painel. Automação não substitui leitor de tela
+- Alertas de limite, erro e tarefa; vigia externo; backup diário com restauração provada; teste de carga local
 - GamePro AI (opcional, desligada por padrão): resumo de tópico, perguntas sobre conteúdo público com fontes, ajuda para escrever, opinião sobre denúncia; limite por pessoa, teto diário e chave geral. No E2E as respostas do modelo são simuladas
 - Verificação contra robôs (Turnstile) na primeira publicação, válida por 90 dias
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
@@ -38,12 +42,10 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 ## Parcial
 
 - Threads: há resposta a mensagem e a comentário, não uma visão separada
-- Painel admin: sem gestão de conquistas ou de XP
-- Assistir juntos: sem passar o controle a outra pessoa; o anfitrião é sempre quem criou
+- Conquistas: o painel ajusta XP, meta e disponibilidade das 11 existentes; criar uma nova ainda exige código
 
 ## Não iniciado
 
-- GIFs e imagens animadas; capa de evento e de vaga de time
-- Apelação
-- Alertas de operação, teste de carga, auditoria de acessibilidade com leitor de tela
-- Voz: fase 2 do produto
+- GIFs e imagens animadas (busca de GIF exige chave de um provedor)
+- Teste com leitor de tela, por uma pessoa
+- Voz: fase 2, com plano em [VOICE.md](VOICE.md)

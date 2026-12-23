@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, input, NOTIFICATION_CATEGORIES, xpForLevel, XP_RULES } from '@lobby/shared';
+import { input, NOTIFICATION_CATEGORIES, xpForLevel } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
@@ -6,7 +6,7 @@ import { sessionHash } from '../auth';
 import { publicKey, pushService } from '../push';
 import { publisher } from '../human';
 import { ApiError, body, forbidden, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
-import { award, metrics } from '../xp';
+import { achievements, award, metrics, rules } from '../xp';
 
 export function peopleRoutes(app: Hono<App>) {
   app.get('/api/me', async (c) => {
@@ -98,11 +98,16 @@ export function peopleRoutes(app: Hono<App>) {
         'event_participants',
         'lfg_applications',
         'ai_usage',
+        'appeals',
       ])
         await db.q(`delete from ${t} where user_id = $1`, [user.id]);
       // Todas as imagens saem do ar já e são apagadas na próxima limpeza.
       await db.q(
-        `update images set message_id = null, topic_id = null, reply_id = null, community_id = null, created_at = 'epoch' where owner_id = $1`,
+        `update images set message_id = null, topic_id = null, reply_id = null, community_id = null, event_id = null, created_at = 'epoch' where owner_id = $1`,
+        [user.id],
+      );
+      await db.q(
+        'update events set cover = null where cover in (select id from images where owner_id = $1)',
         [user.id],
       );
       await db.q('delete from friendships where $1 in (user_a, user_b)', [user.id]);
@@ -139,6 +144,7 @@ export function peopleRoutes(app: Hono<App>) {
       push_devices: await list(
         `select split_part(endpoint, '/', 3) as service, created_at from push_devices where user_id = $1`,
       ),
+      appeals: await list('select body, status, answer, created_at from appeals where user_id = $1'),
       ai_usage: await list('select day, requests from ai_usage where user_id = $1'),
       xp: await list('select action, amount, created_at from xp_transactions where user_id = $1'),
     });
@@ -418,12 +424,15 @@ export function peopleRoutes(app: Hono<App>) {
       [user.id],
     );
     return c.json({
-      rules: XP_RULES,
-      achievements: ACHIEVEMENTS.map((a) => ({
-        ...a,
-        progress: Math.min(m[a.metric] ?? 0, a.goal),
-        unlockedAt: unlocks.find((u) => u.id === a.id)?.unlocked_at ?? null,
-      })),
+      rules: Object.fromEntries(Object.entries(await rules(db)).filter(([, r]) => r.xp && r.daily)),
+      achievements: (await achievements(db))
+        .map(({ active, ...a }) => ({
+          ...a,
+          active,
+          progress: Math.min(m[a.metric] ?? 0, a.goal),
+          unlockedAt: unlocks.find((u) => u.id === a.id)?.unlocked_at ?? null,
+        }))
+        .filter((a) => a.active || a.unlockedAt),
       history: await db.q(
         'select id, action, amount, created_at from xp_transactions where user_id = $1 order by id desc limit 50',
         [user.id],

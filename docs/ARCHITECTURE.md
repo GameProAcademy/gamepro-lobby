@@ -25,7 +25,7 @@ Login: Worker <── OIDC, code + PKCE ──> id.gamepro.gg
 
 ## Fase 2: voz
 
-`Room` já concentra presença e autorização por conversa. A voz entra como um tipo de canal, com token de curta duração emitido pelo Worker depois da mesma checagem `conversationAccess`, e `kick` derrubando também a sala de voz. Provedor candidato: LiveKit Cloud. Preços e franquia **não foram conferidos** e precisam ser antes de decidir.
+Plano, custos e etapas em [VOICE.md](VOICE.md).
 
 ## Lembretes de evento
 
@@ -33,7 +33,7 @@ Um Durable Object `Clock` por evento marca um alarme para 15 min antes (ou para 
 
 ## Sincronia da sala
 
-O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pela sala do chat. Cada tela calcula o ponto atual com a idade medida no servidor, corrige diferenças acima de 3 s e não mexe no player durante anúncio ou carregamento.
+O anfitrião pode passar o controle a um confirmado (`watch_parties.controller_id`); se a pessoa sai do evento, ele volta ao anfitrião. O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pela sala do chat. Cada tela calcula o ponto atual com a idade medida no servidor, corrige diferenças acima de 3 s e não mexe no player durante anúncio ou carregamento.
 
 ## GamePro AI
 
@@ -52,3 +52,11 @@ O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pel
 - `notify()` grava o aviso e, depois do commit, entrega aos aparelhos. Reações e status "Ocupado" não tocam.
 - Teto de 45 entregas por execução (o plano gratuito permite 50 chamadas externas). Um lembrete de evento com mais aparelhos que isso avisa os 45 mais recentes; os demais veem no app. Para passar disso, dividir em vários alarmes ou usar Queues.
 - A frase de cada aviso mora em `packages/shared/src/notices.ts`, a mesma para a tela e para o aparelho.
+
+## Regras de XP e conquistas
+
+O padrão mora em `packages/shared` (`XP_RULES`, `ACHIEVEMENTS`); `xp_rules` e `achievement_rules` guardam só o que a administração mudou. Vale daí em diante: nada já ganho é recalculado. Ajuste manual entra no extrato como `adjustment`, com motivo na auditoria, e nunca deixa saldo negativo.
+
+## Recursos
+
+A punição é o próprio registro em `audit_events` (`user.suspend`, `member.ban`), e cada uma aceita um recurso. Quem puniu não decide, salvo o dono da comunidade e o super admin, que não têm ninguém acima. Aceitar desfaz só a punição de que a pessoa recorreu.

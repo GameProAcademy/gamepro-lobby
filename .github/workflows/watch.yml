@@ -1,0 +1,19 @@
+name: Vigia
+# De fora da Cloudflare: se o Lobby inteiro cair, o alerta interno também cai. Falhou, o GitHub avisa por e-mail.
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Site e API respondem
+        # Só rotas que não tocam no banco: de hora em hora, manteriam o Neon acordado à toa.
+        run: |
+          set -euo pipefail
+          get() { curl --fail --silent --show-error --max-time 15 --retry 4 --retry-delay 20 --retry-all-errors "https://lobby.gamepro.gg$1"; }
+          get /health | jq -e '.ok == true' > /dev/null
+          get / | grep -q 'GamePro Lobby'

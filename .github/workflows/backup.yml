@@ -1,0 +1,62 @@
+name: Backup diário
+on:
+  # Logo depois da limpeza diária do Worker (08:17 UTC), com o banco já acordado.
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: backup
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # O repositório é público: nada do conteúdo vai para o log nem para artefatos.
+      - name: Copiar o banco
+        env:
+          DATABASE_URL: ${{ secrets.LOBBY_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          docker run --rm -e DATABASE_URL postgres:17 \
+            sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl' > "$RUNNER_TEMP/lobby.dump"
+          test "$(stat -c %s "$RUNNER_TEMP/lobby.dump")" -gt 20000
+      # Cópia que nunca foi restaurada não é backup.
+      - name: Provar que restaura
+        env:
+          TARGET: postgres://postgres:ci@localhost:5432/postgres
+        run: |
+          set -euo pipefail
+          docker run --rm --network host -e TARGET -v "$RUNNER_TEMP:/d" postgres:17 \
+            pg_restore --dbname "$TARGET" --no-owner --no-acl --exit-on-error /d/lobby.dump
+          want=$(ls database/migrations/*.sql | wc -l)
+          got=$(psql "$TARGET" -tAc 'select count(*) from schema_migrations')
+          test "$got" -ge 1 && test "$got" -le "$want"
+          test "$(psql "$TARGET" -tAc 'select count(*) > 0 from games')" = t
+          echo "restaurado: $got migrations"
+      - name: Guardar no R2 privado
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
+        run: pnpm exec wrangler r2 object put "gamepro-lobby-backups/lobby-$(date -u +%F).dump" --file "$RUNNER_TEMP/lobby.dump" --remote
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/lobby.dump"
