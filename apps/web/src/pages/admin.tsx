@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { AiAdmin } from '../ai';
 import { api, useApi, useSend, type Card, type AchievementRow, type Me } from '../api';
 import { Badge, useAchievementText } from '../celebrate';
@@ -53,7 +54,15 @@ export function Admin() {
   const role = data?.user?.staff_role;
   const full = role === 'admin' || role === 'super_admin';
   const [tab, setTab] = useState<
-    'overview' | 'users' | 'reports' | 'games' | 'progression' | 'assistant' | 'health' | 'auditLog'
+    | 'overview'
+    | 'users'
+    | 'communities'
+    | 'reports'
+    | 'games'
+    | 'progression'
+    | 'assistant'
+    | 'health'
+    | 'auditLog'
   >();
   const q = useApi<{ metrics: Record<string, number>; audit: AuditRow[] }>(
     full ? '/api/admin/overview' : null,
@@ -70,6 +79,7 @@ export function Admin() {
             ? ([
                 'overview',
                 'users',
+                'communities',
                 'reports',
                 'games',
                 'progression',
@@ -77,13 +87,14 @@ export function Admin() {
                 'health',
                 'auditLog',
               ] as const)
-            : (['reports', 'users'] as const)
+            : (['reports', 'users', 'communities'] as const)
         }
         value={at}
         onChange={setTab}
       />
       {at === 'overview' && <Load q={q}>{(d) => <Metrics data={d.metrics} />}</Load>}
       {at === 'users' && <Users role={role} selfId={data?.user?.id} />}
+      {at === 'communities' && <CommunitiesAdmin full={full} />}
       {at === 'reports' && <Moderation />}
       {at === 'games' && <GamesAdmin />}
       {at === 'progression' && <Progression />}
@@ -627,5 +638,135 @@ function Health() {
         </div>
       )}
     </Load>
+  );
+}
+
+interface CommunityRow {
+  id: string;
+  slug: string;
+  name: string;
+  visibility: 'public' | 'private' | 'invite';
+  member_count: number;
+  featured: boolean;
+  removed: boolean;
+  owner: Card;
+  topics: number;
+  reports: number;
+}
+function CommunitiesAdmin({ full }: { full: boolean }) {
+  const t = useT();
+  const act = useAct();
+  const { num } = useDates();
+  const [find, setFind] = useState('');
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<CommunityRow | null>(null);
+  const q = useApi<{ communities: CommunityRow[]; more: boolean }>(
+    `/api/admin/communities?${new URLSearchParams({ q: find, page: String(page) }).toString()}`,
+  );
+  const send = useSend(
+    (v: { id: string; data: object }) => api(`/api/admin/communities/${v.id}`, 'POST', v.data),
+    ['/api/admin', '/api/communities'],
+  );
+  const title = (c: CommunityRow) => t(c.removed ? 'restoreCommunity' : 'removeCommunity');
+  return (
+    <>
+      <input
+        type="search"
+        className="field mb-4"
+        placeholder={t('search')}
+        aria-label={t('search')}
+        value={find}
+        maxLength={40}
+        onChange={(e) => {
+          setFind(e.target.value);
+          setPage(1);
+        }}
+      />
+      <Load q={q}>
+        {(d) =>
+          d.communities.length ? (
+            <ul className="panel divide-y divide-line/70">
+              {d.communities.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+                  <div className="min-w-56 flex-1">
+                    <p className="flex flex-wrap items-baseline gap-x-3">
+                      {c.removed ? (
+                        <span className="font-medium">{c.name}</span>
+                      ) : (
+                        <Link to={`/c/${c.slug}`} className="font-medium hover:text-lime">
+                          {c.name}
+                        </Link>
+                      )}
+                      {c.removed && <span className="text-sm text-danger">{t('removedByTeam')}</span>}
+                      {c.featured && !c.removed && <span className="text-sm text-lime">{t('featured')}</span>}
+                    </p>
+                    <p className="text-sm text-dim">
+                      @{c.owner.handle}, {num(c.member_count)} {t('members')}, {num(c.topics)}{' '}
+                      {t('topicsLower')}
+                      {c.reports > 0 && (
+                        <span className="ml-2 text-gold">
+                          {t('openReports')}: {num(c.reports)}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {full && (
+                    <div className="flex flex-wrap gap-2">
+                      {!c.removed && (
+                        <button
+                          className="btn-soft"
+                          onClick={() =>
+                            void act(
+                              () =>
+                                send.mutateAsync({ id: c.id, data: { action: 'feature', on: !c.featured } }),
+                              'saved',
+                            )
+                          }
+                        >
+                          {t(c.featured ? 'unfeature' : 'feature')}
+                        </button>
+                      )}
+                      <button className={c.removed ? 'btn-soft' : 'btn-bad'} onClick={() => setOpen(c)}>
+                        {title(c)}
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty text={t('noCommunities')} />
+          )
+        }
+      </Load>
+      <div className="mt-4 flex gap-2">
+        {page > 1 && (
+          <button className="btn-ghost" onClick={() => setPage(page - 1)}>
+            {t('prevPage')}
+          </button>
+        )}
+        {q.data?.more && (
+          <button className="btn-soft" onClick={() => setPage(page + 1)}>
+            {t('loadMore')}
+          </button>
+        )}
+      </div>
+      {open && (
+        <Modal title={`${title(open)}: ${open.name}`} onClose={() => setOpen(null)}>
+          <Form
+            action={title(open)}
+            onSubmit={async (f) => {
+              const data = { action: open.removed ? 'restore' : 'remove', reason: str(f, 'reason') };
+              if (await act(() => send.mutateAsync({ id: open.id, data }), 'saved')) setOpen(null);
+            }}
+          >
+            {!open.removed && <p className="text-dim">{t('removeCommunityText')}</p>}
+            <Field label={t('reasonSeen')}>
+              <input name="reason" className="field" required minLength={3} maxLength={300} />
+            </Field>
+          </Form>
+        </Modal>
+      )}
+    </>
   );
 }

@@ -1,4 +1,11 @@
-import { ACHIEVEMENTS, noticeKey, NOTIFICATION_CATEGORIES } from '@lobby/shared';
+import {
+  ACHIEVEMENTS,
+  LINK_KINDS,
+  linkUrl,
+  noticeKey,
+  type LinkKind,
+  NOTIFICATION_CATEGORIES,
+} from '@lobby/shared';
 import { Ban, Download, Mail, UserMinus, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -36,6 +43,16 @@ import {
 import { DevicePush } from '../push';
 import { RankList } from '../rank';
 
+const LINK_NAMES: Record<LinkKind, string> = {
+  discord: 'Discord',
+  steam: 'Steam',
+  faceit: 'FACEIT',
+  twitch: 'Twitch',
+  youtube: 'YouTube',
+  kick: 'Kick',
+  x: 'X',
+  instagram: 'Instagram',
+};
 interface ProfileData extends Card {
   bio: string;
   country: string | null;
@@ -48,7 +65,8 @@ interface ProfileData extends Card {
   games: { gameId: string; rank: string | null; role: string | null }[];
   achievements: { id: string; unlocked_at: string }[];
   communities: { slug: string; name: string }[];
-  topics: { id: number; title: string; created_at: string }[];
+  links: Partial<Record<LinkKind, string>>;
+  activity: { kind: 'topic' | 'reply' | 'event'; ref: string; title: string; at: string }[];
 }
 
 export function Profile() {
@@ -162,7 +180,38 @@ export function Profile() {
                 {u.limited ? (
                   <p className="text-dim">{t('privateProfile')}</p>
                 ) : (
-                  u.bio && <Prose text={u.bio} />
+                  <>
+                    {u.bio && <Prose text={u.bio} />}
+                    <ul className="mt-4 flex flex-wrap gap-2 empty:hidden">
+                      {LINK_KINDS.map((k) => {
+                        const name = u.links[k];
+                        const url = name && linkUrl(k, name);
+                        const label = (
+                          <>
+                            <span className="text-dim">{LINK_NAMES[k]}</span> {name}
+                          </>
+                        );
+                        return (
+                          name && (
+                            <li key={k}>
+                              {url ? (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer nofollow ugc"
+                                  className="chip min-h-9 gap-1.5 hover:text-lime"
+                                >
+                                  {label}
+                                </a>
+                              ) : (
+                                <span className="chip min-h-9 gap-1.5">{label}</span>
+                              )}
+                            </li>
+                          )
+                        );
+                      })}
+                    </ul>
+                  </>
                 )}
               </div>
             </section>
@@ -192,14 +241,20 @@ export function Profile() {
                   ) : (
                     <p className="text-dim">–</p>
                   )}
-                  <h2 className="mt-8 mb-3 text-xl">{t('topics')}</h2>
-                  {u.topics.length ? (
+                  <h2 className="mt-8 mb-3 text-xl">{t('activity')}</h2>
+                  {u.activity.length ? (
                     <ul className="panel divide-y divide-line/70">
-                      {u.topics.map((x) => (
-                        <li key={x.id}>
-                          <Link to={`/t/${x.id}`} className="row-link flex justify-between gap-4 px-4 py-3">
-                            <span className="min-w-0 truncate">{x.title}</span>
-                            <span className="shrink-0 text-sm text-dim">{ago(x.created_at)}</span>
+                      {u.activity.map((x) => (
+                        <li key={`${x.kind}${x.at}`}>
+                          <Link
+                            to={x.kind === 'event' ? `/events/${x.ref}` : `/t/${x.ref}`}
+                            className="row-link flex justify-between gap-4 px-4 py-3"
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-sm text-dim">{t(`did_${x.kind}`)}</span>
+                              <span className="block truncate">{x.title}</span>
+                            </span>
+                            <span className="shrink-0 text-sm text-dim">{ago(x.at)}</span>
                           </Link>
                         </li>
                       ))}
@@ -585,6 +640,11 @@ function SettingsForm({ me }: { me: Me }) {
                 isPrivate: f.get('private') === 'on',
                 aiEnabled: f.get('ai') === 'on',
                 games: mine,
+                links: Object.fromEntries(
+                  LINK_KINDS.map((k) => [k, str(f, `link_${k}`).trim().replace(/^@/, '')] as const).filter(
+                    ([, v]) => v !== '',
+                  ),
+                ) as Me['links'],
               }),
             'saved',
           )
@@ -607,6 +667,25 @@ function SettingsForm({ me }: { me: Me }) {
         <Field label={t('bio')}>
           <textarea name="bio" className="field" rows={4} maxLength={500} defaultValue={me.bio} />
         </Field>
+        <fieldset>
+          <legend className="label">{t('links')}</legend>
+          <p className="mb-3 text-sm text-dim">{t('linksHelp')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {LINK_KINDS.map((k) => (
+              <Field key={k} label={LINK_NAMES[k]}>
+                <input
+                  name={`link_${k}`}
+                  className="field"
+                  defaultValue={me.links[k] ?? ''}
+                  maxLength={40}
+                  pattern="@?[\w.#\-]{2,40}"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+              </Field>
+            ))}
+          </div>
+        </fieldset>
         <fieldset>
           <legend className="label">{t('myGames')}</legend>
           <div className="grid gap-2">

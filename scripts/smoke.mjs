@@ -23,7 +23,12 @@ assert.match(html, /id="root"/);
 const files = html.match(/\/assets\/[\w.-]+/g) ?? [];
 assert.ok(files.length >= 2, 'JS e CSS no HTML');
 for (const file of files) {
-  const r = await get(file);
+  // O /health já responde a versão nova antes de os arquivos chegarem a toda a rede: até 1 min de tolerância.
+  let r = await get(file);
+  for (let i = 0; r.status === 404 && i < 20; i++) {
+    await new Promise((ok) => setTimeout(ok, 3000));
+    r = await get(`${file}?t=${i}`);
+  }
   assert.equal(r.status, 200, file);
   assert.match(r.headers.get('content-type') ?? '', file.endsWith('.css') ? /css/ : /javascript/, file);
 }

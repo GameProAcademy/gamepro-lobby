@@ -137,6 +137,20 @@ export const NOTICES = {
     'Nueva apelación por revisar',
     'Nouveau recours à examiner',
   ],
+  n_mod_community_remove: [
+    'Sua comunidade foi removida',
+    'A tua comunidade foi removida',
+    'Your community was removed',
+    'Tu comunidad fue eliminada',
+    'Votre communauté a été supprimée',
+  ],
+  n_mod_community_restore: [
+    'Sua comunidade voltou',
+    'A tua comunidade voltou',
+    'Your community is back',
+    'Tu comunidad volvió',
+    'Votre communauté est de retour',
+  ],
   n_push_test: [
     'Funcionou: os avisos chegam neste aparelho.',
     'Funcionou: os avisos chegam a este aparelho.',

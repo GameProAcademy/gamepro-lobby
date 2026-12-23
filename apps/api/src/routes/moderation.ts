@@ -217,6 +217,67 @@ export function moderationRoutes(app: Hono<App>) {
     });
     return c.json({ ok: true });
   });
+  // Comunidades: destaque, remoção com motivo e volta atrás. Só o que a equipe removeu pode voltar por aqui.
+  const REMOVED = `(select e.action from audit_events e where e.community_id = c.id and e.action in ('community.delete','community.remove')
+                     order by e.id desc limit 1) = 'community.remove'`;
+  app.get('/api/admin/communities', async (c) => {
+    mustStaff(me(c), 'moderator');
+    const q = (c.req.query('q') ?? '')
+      .trim()
+      .slice(0, 40)
+      .replace(/[\\%_]/g, '\\$&');
+    const page = Math.min(Math.max(Number(c.req.query('page')) || 1, 1), 500);
+    const rows = await c.get('db').q(
+      `select c.id, c.slug, c.name, c.visibility, c.game_id, c.member_count, c.featured, c.created_at, c.deleted_at is not null as removed,
+              ${USER_CARD('u')} as owner,
+              (select count(*) from topics t where t.community_id = c.id and t.deleted_at is null)::int as topics,
+              (select count(*) from reports r where r.community_id = c.id and r.status = 'open')::int as reports
+         from communities c join users u on u.id = c.owner_id
+        where (c.deleted_at is null or ${REMOVED}) and ($1 = '' or c.name ilike '%' || $1 || '%' or c.slug ilike '%' || $1 || '%')
+        order by c.deleted_at is not null, reports desc, c.member_count desc, c.created_at desc limit 31 offset $2`,
+      [q, (page - 1) * 30],
+    );
+    return c.json({ communities: rows.slice(0, 30), more: rows.length > 30 });
+  });
+  app.post('/api/admin/communities/:id', async (c) => {
+    const user = await writer(c);
+    mustStaff(user, 'admin');
+    const p = await body(
+      c,
+      z.discriminatedUnion('action', [
+        z.object({ action: z.literal('feature'), on: z.boolean() }),
+        z.object({ action: z.enum(['remove', 'restore']), reason: z.string().trim().min(3).max(300) }),
+      ]),
+    );
+    await c.get('db').tx(async (db) => {
+      const com = await db.one<{ id: string; name: string; owner_id: string }>(
+        `select id, name, owner_id from communities c where id = $1
+           and ${p.action === 'restore' ? `deleted_at is not null and ${REMOVED}` : 'deleted_at is null'} for update`,
+        [uuid(c.req.param('id'))],
+      );
+      if (!com) throw notFound();
+      if (p.action === 'feature')
+        await db.q('update communities set featured = $2 where id = $1', [com.id, p.on]);
+      else {
+        await db.q(
+          `update communities set deleted_at = ${p.action === 'remove' ? 'now()' : 'null'} where id = $1`,
+          [com.id],
+        );
+        await notify(c, db, com.owner_id, 'moderation', null, '/communities', {
+          action: `community_${p.action}`,
+          community: com.name,
+          reason: p.reason,
+        });
+      }
+      await audit(db, user, `community.${p.action}`, com.id, {
+        communityId: com.id,
+        reason: p.action === 'feature' ? null : p.reason,
+        ...(p.action === 'feature' ? { metadata: { on: p.on } } : {}),
+      });
+    });
+    return c.json({ ok: true });
+  });
+
   // ───────────── Regras de XP e conquistas: o padrão mora no código; aqui fica só o que a administração mudou.
   app.get('/api/admin/rules', async (c) => {
     mustStaff(me(c), 'admin');

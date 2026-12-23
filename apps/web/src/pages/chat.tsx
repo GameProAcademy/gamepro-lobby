@@ -2,6 +2,7 @@ import { REACTIONS } from '@lobby/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  MessagesSquare,
   Pencil,
   Pin,
   Plus,
@@ -90,6 +91,7 @@ export function Room({
   const [removing, setRemoving] = useState<Message | null>(null);
   const [picker, setPicker] = useState<number | null>(null);
   const [group, setGroup] = useState(false);
+  const [thread, setThread] = useState<number | null>(null);
   const [find, setFind] = useState<string | null>(null);
   const found = useApi<ChatPage>(find && find.length > 1 ? `${base}?q=${encodeURIComponent(find)}` : null);
   const box = useRef<HTMLDivElement>(null);
@@ -99,10 +101,15 @@ export function Room({
   const typedAt = useRef(0);
 
   const merge = useCallback(
-    (incoming: Message[]) =>
+    /** `live`: acabou de ser escrita, então a contagem da conversa ainda não a inclui. */
+    (incoming: Message[], live = false) =>
       setList((cur) => {
         const map = new Map(cur.map((m) => [m.id, m]));
-        for (const m of incoming) map.set(m.id, m);
+        for (const m of incoming) {
+          const root = live && m.thread_id && !map.has(m.id) ? map.get(m.thread_id) : undefined;
+          if (root) map.set(root.id, { ...root, replies: root.replies + 1 });
+          map.set(m.id, m);
+        }
         return [...map.values()].sort((a, b) => a.id - b.id);
       }),
     [],
@@ -123,7 +130,7 @@ export function Room({
     const catchUp = async () => {
       for (let more = true; more;) {
         const r = await api<ChatPage>(`${base}?after=${last.current || 1}`);
-        merge(r.messages);
+        merge(r.messages, true);
         last.current = r.messages.at(-1)?.id ?? last.current;
         more = r.more;
       }
@@ -139,12 +146,21 @@ export function Room({
         onEvent?.(e);
         if (e.t === 'message' || e.t === 'update') {
           const m = e.message as Message;
-          merge([m]);
+          merge([m], e.t === 'message');
           setPending((p) => p.filter((x) => x.clientId !== m.client_id));
           setTyping((x) => ({ ...x, [m.author.id]: { name: '', at: 0 } }));
         }
         if (e.t === 'delete')
-          setList((l) => l.map((m) => (m.id === e.id ? { ...m, deleted: true, body: '', images: [] } : m)));
+          setList((l) => {
+            const gone = l.find((m) => m.id === e.id && !m.deleted);
+            return l.map((m) =>
+              m.id === e.id
+                ? { ...m, deleted: true, body: '', images: [] }
+                : gone && m.id === gone.thread_id
+                  ? { ...m, replies: Math.max(0, m.replies - 1) }
+                  : m,
+            );
+          });
         if (e.t === 'reaction')
           void api<ChatPage>(`${base}?after=${Number(e.id) - 1}`)
             .then((r) => merge(r.messages))
@@ -196,7 +212,7 @@ export function Room({
         replyTo: p.replyTo,
         images: p.images.map((i) => i.id),
       });
-      merge([r.message]);
+      merge([r.message], true);
     });
     setPending((l) =>
       ok
@@ -397,6 +413,15 @@ export function Room({
                             ))}
                           </p>
                         )}
+                        {m.replies > 0 && (
+                          <button
+                            className="mt-1 flex min-h-8 items-center gap-1.5 text-sm text-lime hover:underline"
+                            onClick={() => setThread(m.id)}
+                          >
+                            <MessagesSquare size={15} />
+                            {m.replies === 1 ? t('oneReply') : `${m.replies} ${t('replies')}`}
+                          </button>
+                        )}
                       </div>
                       {!m.deleted && c.canSend && (
                         <div className="absolute -top-4 right-2 hidden rounded-lg border border-line bg-panel group-focus-within:flex group-hover:flex">
@@ -424,6 +449,14 @@ export function Room({
                                 }}
                               >
                                 <ReplyIcon size={17} />
+                              </button>
+                              <button
+                                className="icon-btn size-10"
+                                aria-label={t('openThread')}
+                                title={t('openThread')}
+                                onClick={() => setThread(m.thread_id ?? m.id)}
+                              >
+                                <MessagesSquare size={16} />
                               </button>
                               {mine && m.body && (
                                 <button
@@ -566,6 +599,24 @@ export function Room({
                 </div>
               </form>
             )}
+            {thread !== null && (
+              <Thread
+                root={thread}
+                base={base}
+                live={list}
+                canSend={c.canSend}
+                onClose={() => setThread(null)}
+                onSend={(body) =>
+                  void deliver({
+                    clientId: crypto.randomUUID(),
+                    body,
+                    replyTo: thread,
+                    images: [],
+                    failed: false,
+                  })
+                }
+              />
+            )}
             {group && <GroupPeople id={id} others={c.others} onClose={() => setGroup(false)} />}
             {removing && (
               <Confirm
@@ -580,6 +631,106 @@ export function Room({
         );
       }}
     </Load>
+  );
+}
+
+/** Uma mensagem e tudo o que responderam a ela. As respostas continuam também no canal, na ordem em que chegaram. */
+function Thread({
+  root,
+  base,
+  live,
+  canSend,
+  onSend,
+  onClose,
+}: {
+  root: number;
+  base: string;
+  live: Message[];
+  canSend: boolean;
+  onSend: (body: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const { when } = useDates();
+  const q = useApi<ChatPage>(`${base}?thread=${root}`);
+  const [text, setText] = useState('');
+  const end = useRef<HTMLLIElement>(null);
+  const map = new Map((q.data?.messages ?? []).map((m) => [m.id, m]));
+  for (const m of live) if (m.id === root || m.thread_id === root) map.set(m.id, m);
+  const all = [...map.values()].sort((a, b) => a.id - b.id);
+  const size = all.length;
+  useEffect(() => {
+    if (size > 1) end.current?.scrollIntoView({ block: 'nearest' });
+  }, [size]);
+  const send = () => {
+    const value = text.trim();
+    if (!value) return;
+    setText('');
+    onSend(value);
+  };
+  return (
+    <Modal title={t('thread')} onClose={onClose}>
+      <Load q={q} rows={2}>
+        {() => (
+          <ol
+            className="grid max-h-[55dvh] gap-4 overflow-y-auto overscroll-contain"
+            tabIndex={0}
+            aria-label={t('thread')}
+          >
+            {all.map((m) => (
+              <li key={m.id} className={`flex gap-3 ${m.id === root ? 'border-b border-line pb-4' : ''}`}>
+                <Avatar user={m.author} size={36} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-medium">{m.author.name}</span>
+                    <time className="text-sm text-dim" dateTime={m.created_at}>
+                      {when(m.created_at)}
+                    </time>
+                  </p>
+                  {m.deleted ? (
+                    <p className="text-dim italic">{t('removed')}</p>
+                  ) : (
+                    <>
+                      {m.body && <Prose text={m.body} />}
+                      <Gallery images={m.images} by={m.author.name} />
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+            <li ref={end} aria-hidden="true" />
+          </ol>
+        )}
+      </Load>
+      {canSend && (
+        <form
+          className="mt-4 flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <textarea
+            rows={1}
+            className="field field-sizing-content max-h-32 resize-none"
+            maxLength={4000}
+            placeholder={t('writeReply')}
+            aria-label={t('writeReply')}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <button className="btn-main size-11 shrink-0 px-0" aria-label={t('send')} disabled={!text.trim()}>
+            <Send size={19} />
+          </button>
+        </form>
+      )}
+    </Modal>
   );
 }
 

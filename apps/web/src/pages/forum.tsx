@@ -22,8 +22,10 @@ import {
   api,
   signIn,
   useApi,
+  useGames,
   useMe,
   useSend,
+  type Card,
   type CommunityCard,
   type EventCard,
   type Lfg,
@@ -155,6 +157,8 @@ export function Home() {
   const lfg = useApi<{ sessions: Lfg[] }>('/api/lfg');
   const events = useApi<{ events: EventCard[] }>('/api/events');
   const com = useApi<{ communities: CommunityCard[] }>('/api/communities');
+  const people = useApi<{ players: { card: Card; games: string[] }[] }>(me ? '/api/players' : null);
+  const games = useGames();
   useEffect(() => {
     document.title = 'GamePro Lobby';
   }, []);
@@ -245,15 +249,35 @@ export function Home() {
           </section>
         </div>
       </div>
+      {!!people.data?.players.length && (
+        <section className="mt-10">
+          <Head k="playersForYou" to="/friends" />
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {people.data.players.map((p) => (
+              <li key={p.card.id} className="panel p-4">
+                <Person
+                  user={p.card}
+                  size={44}
+                  sub={p.games.map((g) => games.find((x) => x.id === g)?.name ?? g).join(', ')}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="mt-10">
         <Head k="forYou" to="/communities" />
         <Load q={com} rows={2}>
           {(d) =>
             d.communities.length ? (
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {d.communities.slice(0, 8).map((c) => (
-                  <CommunityTile key={c.id} c={c} />
-                ))}
+                {/* Recomendar é mostrar o que falta conhecer: as em que já participa vão para o fim. */}
+                {d.communities
+                  .toSorted((a, b) => Number(a.status === 'active') - Number(b.status === 'active'))
+                  .slice(0, 8)
+                  .map((c) => (
+                    <CommunityTile key={c.id} c={c} />
+                  ))}
               </div>
             ) : (
               <Empty text={t('noCommunities')} />

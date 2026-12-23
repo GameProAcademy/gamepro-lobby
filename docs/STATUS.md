@@ -1,4 +1,4 @@
-# Estado em 22/12/2026
+# Estado em 23/12/2026
 
 No ar em https://lobby.gamepro.gg, só para contas de teste liberadas no GamePro ID e sem indexação.
 "Pronto" = com persistência real e coberto por teste automatizado.
@@ -11,7 +11,9 @@ GamePro AI com o modelo real: resumo, pergunta com fonte, rascunho e opinião so
 
 Também: vaga de time do anúncio à partida concluída; denúncia, remoção, fechar tópico, silêncio, banimento com o chat aberto e expulsão; Kick e Twitch ao vivo no player oficial.
 
-Só testado fora de produção: logout global, exclusão de conta, a entrega de aviso num aparelho de verdade e a verificação contra robôs concluída por uma pessoa (a tela abre e recusa automação).
+Em 23/12: verificação contra robôs concluída por uma pessoa (e recusada à automação); suspensão, recurso e volta da conta; controle da sala passado e retomado com o player do YouTube em sincronia; mudança de horário de evento com aviso ao vivo.
+
+Em aberto: no primeiro teste num Android, o aviso com o Lobby fechado só apareceu ao abrir o navegador. A urgência passou a alta; falta repetir. Só testado fora de produção: logout global e exclusão de conta.
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 
@@ -39,9 +41,13 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Verificação contra robôs (Turnstile) na primeira publicação, válida por 90 dias
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
+- Conversa a partir de uma mensagem do chat (threads), com contagem ao vivo e aviso a quem foi respondido
+- Perfil com contas externas e atividade recente; início com jogadores dos mesmos jogos
+- Painel: comunidades (destacar, remover com motivo, trazer de volta)
+
 ## Parcial
 
-- Threads: há resposta a mensagem e a comentário, não uma visão separada
+- Fórum: há resposta a comentário, não uma visão de conversa separada como no chat
 - Conquistas: o painel ajusta XP, meta e disponibilidade das 11 existentes; criar uma nova ainda exige código
 
 ## Não iniciado

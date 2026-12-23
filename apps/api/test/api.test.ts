@@ -442,6 +442,36 @@ describe('chat e DMs', () => {
     );
     expect(missed.body.messages.map((m: Json) => m.body)).toEqual(['bora!']);
   });
+  it('conversa: resposta de resposta fica na mesma; conta, lista e avisa quem foi respondido', async () => {
+    const base = `/api/conversations/${channel}/messages`;
+    const reply = async (c: string, replyTo: number, body: string, conv = channel) =>
+      call(c, 'POST', `/api/conversations/${conv}/messages`, { clientId: randomUUID(), body, replyTo });
+    const root = (await send(alice, channel, 'quem fecha o time?')).body.message;
+    expect(root).toMatchObject({ thread_id: null, replies: 0 });
+    const one = (await reply(bruno, root.id, 'eu')).body.message;
+    const two = (await reply(alice, one.id, 'boa, falta um')).body.message;
+    expect([one.thread_id, two.thread_id]).toEqual([root.id, root.id]);
+    await send(bruno, channel, 'mensagem fora da conversa');
+    const thread = (await call(bruno, 'GET', `${base}?thread=${root.id}`)).body.messages;
+    expect(thread.map((m: Json) => [m.id, m.replies])).toEqual([
+      [root.id, 2],
+      [one.id, 0],
+      [two.id, 0],
+    ]);
+    const told = await sql.query(
+      `select user_id, data from notifications where dedupe_key like 'thread:' || $1 || ':%' order by id`,
+      [root.id],
+    );
+    expect(told.rows).toEqual([
+      { user_id: A.id, data: { title: '#general' } },
+      { user_id: B.id, data: { title: '#general' } },
+    ]);
+    await call(bruno, 'DELETE', `/api/messages/${one.id}`, {});
+    expect((await call(bruno, 'GET', `${base}?thread=${root.id}`)).body.messages[0].replies).toBe(1);
+    // Mensagem de outra conversa não serve de resposta.
+    const dm = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id] })).body.id;
+    expect((await reply(alice, root.id, 'vazou?', dm)).status).toBe(404);
+  });
   it('DM: uma conversa por par, terceiros e equipe não leem, bloqueio impede envio', async () => {
     const dm = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id] })).body.id;
     expect((await call(bruno, 'POST', '/api/conversations', { userIds: [A.id] })).body.id).toBe(dm);
@@ -1383,6 +1413,74 @@ describe('administração e privacidade', () => {
     expect(o.audit.map((e: Json) => e.action)).toEqual(
       expect.arrayContaining(['user.suspend', 'user.restore']),
     );
+  });
+  it('perfil: contas externas só por nome, atividade só pública, e tudo some com o perfil privado', async () => {
+    const save = (links: object) => call(alice, 'PATCH', '/api/me', { links });
+    expect((await save({ steam: 'https://golpe.example' })).status).toBe(422);
+    expect((await save({ onlyfans: 'x1' })).status).toBe(422);
+    expect((await save({ steam: 'alice_cs', discord: 'alice#1' })).status).toBe(200);
+    const see = async (c: string) => (await call(c, 'GET', '/api/users/alice')).body.user;
+    const u = await see('');
+    expect(u.links).toEqual({ steam: 'alice_cs', discord: 'alice#1' });
+    expect(u.activity.length).toBeGreaterThan(0);
+    const secret = await sql.query(
+      `insert into communities (slug, name, owner_id, visibility) values ('so-nossa','Só nossa',$1,'private') returning id`,
+      [A.id],
+    );
+    await sql.query(
+      `insert into topics (community_id, author_id, title, body) values ($1,$2,'Assunto reservado','corpo')`,
+      [secret.rows[0].id, A.id],
+    );
+    expect((await see(alice)).activity.map((a: Json) => a.title)).not.toContain('Assunto reservado');
+    await call(alice, 'PATCH', '/api/me', { isPrivate: true });
+    const hidden = await see('');
+    expect(hidden.links).toEqual({});
+    expect(hidden).not.toHaveProperty('activity');
+    await call(alice, 'PATCH', '/api/me', { isPrivate: false });
+  });
+  it('jogadores sugeridos: mesmo jogo, sem amigos, bloqueados, privados nem sumidos', async () => {
+    const play = (c: string, gameId: string) => call(c, 'PATCH', '/api/me', { games: [{ gameId }] });
+    const list = async () =>
+      (await call(alice, 'GET', '/api/players')).body.players.map((p: Json) => p.card.handle) as string[];
+    expect((await call('', 'GET', '/api/players')).status).toBe(401);
+    await play(alice, 'fortnite');
+    await play(carla, 'fortnite');
+    await sql.query('delete from friendships where $1 in (user_a, user_b)', [C.id]);
+    expect(await list()).toEqual(['carla']);
+    await call(carla, 'PATCH', '/api/me', { isPrivate: true });
+    expect(await list()).toEqual([]);
+    await call(carla, 'PATCH', '/api/me', { isPrivate: false });
+    await call(carla, 'PUT', `/api/blocks/${A.id}`, {});
+    expect(await list()).toEqual([]);
+    await call(carla, 'DELETE', `/api/blocks/${A.id}`, {});
+    await sql.query(`update users set last_seen_at = now() - interval '40 days' where id = $1`, [C.id]);
+    expect(await list()).toEqual([]);
+    await sql.query('update users set last_seen_at = now() where id = $1', [C.id]);
+  });
+  it('comunidades no painel: destaca, remove com aviso e traz de volta só o que a equipe tirou', async () => {
+    const act = (c: string, id: string, data: object) =>
+      call(c, 'POST', `/api/admin/communities/${id}`, data);
+    const list = async () => (await call(carla, 'GET', '/api/admin/communities?q=arena')).body.communities;
+    expect((await call(alice, 'GET', '/api/admin/communities')).status).toBe(404);
+    const made = await call(carla, 'POST', '/api/communities', {
+      name: 'Arena do Painel',
+      visibility: 'public',
+    });
+    const [row] = await list();
+    expect(row).toMatchObject({ slug: made.body.slug, removed: false, featured: false });
+    expect((await act(alice, row.id, { action: 'feature', on: true })).status).toBe(404);
+    expect((await act(carla, row.id, { action: 'feature', on: true })).status).toBe(200);
+    expect((await call('', 'GET', '/api/communities')).body.communities[0].slug).toBe(row.slug);
+    expect((await act(carla, row.id, { action: 'remove' })).status).toBe(422);
+    await act(carla, row.id, { action: 'remove', reason: 'teste de remoção' });
+    expect((await call('', 'GET', `/api/communities/${row.slug}`)).status).toBe(404);
+    expect((await list())[0].removed).toBe(true);
+    expect((await act(carla, row.id, { action: 'restore', reason: 'engano' })).status).toBe(200);
+    expect((await call('', 'GET', `/api/communities/${row.slug}`)).status).toBe(200);
+    // Apagada pela dona: a equipe não vê nem ressuscita.
+    await call(carla, 'DELETE', `/api/communities/${row.slug}`, {});
+    expect(await list()).toEqual([]);
+    expect((await act(carla, row.id, { action: 'restore', reason: 'insistindo' })).status).toBe(404);
   });
   it('último acesso acompanha o uso, não só o login', async () => {
     const seen = async () =>

@@ -26,7 +26,7 @@ export function peopleRoutes(app: Hono<App>) {
     if (!user) return c.json({ user: null });
     const db = c.get('db');
     const row = await db.one<{ xp: number; level: number; stale: boolean }>(
-      `select u.last_seen_at < now() - interval '1 hour' as stale, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.locale, u.presence, u.gamepro_id,
+      `select u.last_seen_at < now() - interval '1 hour' as stale, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.locale, u.presence, u.gamepro_id,
               u.is_private, u.dm_policy, u.ai_enabled, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
               coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
@@ -55,8 +55,19 @@ export function peopleRoutes(app: Hono<App>) {
       await db.q(
         `update users set display_name = coalesce($2, display_name), handle = coalesce($3, handle), bio = coalesce($4, bio),
            locale = coalesce($5, locale), presence = coalesce($6, presence), is_private = coalesce($7, is_private),
-           dm_policy = coalesce($8, dm_policy), ai_enabled = coalesce($9, ai_enabled) where id = $1`,
-        [user.id, p.displayName, p.handle, p.bio, p.locale, p.presence, p.isPrivate, p.dmPolicy, p.aiEnabled],
+           dm_policy = coalesce($8, dm_policy), ai_enabled = coalesce($9, ai_enabled), links = coalesce($10, links) where id = $1`,
+        [
+          user.id,
+          p.displayName,
+          p.handle,
+          p.bio,
+          p.locale,
+          p.presence,
+          p.isPrivate,
+          p.dmPolicy,
+          p.aiEnabled,
+          p.links ? JSON.stringify(p.links) : null,
+        ],
       );
       if (p.games) {
         await db.q('delete from user_games where user_id = $1', [user.id]);
@@ -133,7 +144,7 @@ export function peopleRoutes(app: Hono<App>) {
         [user.id],
       );
       await db.q(
-        `update users set iss = 'deleted', sub = $2, handle = $2, display_name = 'Deleted player', avatar_url = null, bio = '',
+        `update users set iss = 'deleted', sub = $2, handle = $2, display_name = 'Deleted player', avatar_url = null, bio = '', links = '{}',
            gamepro_id = null, country = null, is_private = true, dm_policy = 'nobody', staff_role = null where id = $1`,
         [user.id, anon],
       );
@@ -147,7 +158,7 @@ export function peopleRoutes(app: Hono<App>) {
     const list = (sql: string) => db.q(sql, [user.id]);
     return c.json({
       profile: await list(
-        'select handle, display_name, bio, country, locale, gamepro_id, created_at from users where id = $1',
+        'select handle, display_name, bio, links, country, locale, gamepro_id, created_at from users where id = $1',
       ),
       games: await list('select game_id, rank, role from user_games where user_id = $1'),
       topics: await list('select id, title, body, created_at from topics where author_id = $1'),
@@ -196,11 +207,28 @@ export function peopleRoutes(app: Hono<App>) {
     });
   });
 
+  // Quem joga o mesmo que você, primeiro no seu idioma. Só quem apareceu no último mês e aceita mensagens.
+  app.get('/api/players', async (c) => {
+    const user = me(c);
+    return c.json({
+      players: await c.get('db').q(
+        `select ${USER_CARD('u')} as card, array_agg(g.game_id order by g.game_id) as games
+           from user_games mine join user_games g on g.game_id = mine.game_id and g.user_id <> $1 join users u on u.id = g.user_id
+          where mine.user_id = $1 and not u.is_private and u.iss <> 'deleted' and u.dm_policy = 'everyone'
+            and u.last_seen_at > now() - interval '30 days' and (u.suspended_until is null or u.suspended_until < now())
+            and not exists (select 1 from friendships f where f.user_a = least(u.id, $1::uuid) and f.user_b = greatest(u.id, $1::uuid))
+            and not exists (select 1 from blocks b where (b.blocker_id = u.id and b.blocked_id = $1) or (b.blocker_id = $1 and b.blocked_id = u.id))
+          group by u.id order by (u.locale = $2) desc, count(*) desc, u.last_seen_at desc limit 6`,
+        [user.id, user.locale],
+      ),
+    });
+  });
+
   app.get('/api/users/:handle', async (c) => {
     const db = c.get('db');
     const viewer = c.get('user');
     const u = await db.one<{ id: string; is_private: boolean; presence: string; xp: number; level: number }>(
-      `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.country, u.gamepro_id, u.is_private,
+      `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.country, u.gamepro_id, u.is_private,
               u.presence, u.created_at, coalesce(p.xp,0) as xp, coalesce(p.level,1) as level
          from users u left join user_progress p on p.user_id = u.id where u.handle = $1 and u.iss <> 'deleted'`,
       [c.req.param('handle')],
@@ -233,7 +261,16 @@ export function peopleRoutes(app: Hono<App>) {
     const { presence, ...pub } = u;
     if (u.is_private && relation !== 'self' && relation !== 'friend')
       return c.json({
-        user: { ...pub, bio: '', country: null, gamepro_id: null, xp: null, relation, limited: true },
+        user: {
+          ...pub,
+          bio: '',
+          links: {},
+          country: null,
+          gamepro_id: null,
+          xp: null,
+          relation,
+          limited: true,
+        },
       });
     const online =
       presence !== 'invisible' && (self || relation === 'friend')
@@ -258,9 +295,22 @@ export function peopleRoutes(app: Hono<App>) {
             where m.user_id = $1 and m.status = 'active' and c.visibility = 'public' and c.deleted_at is null limit 20`,
           [u.id],
         ),
-        topics: await db.q(
-          `select t.id, t.title, t.created_at from topics t join communities c on c.id = t.community_id
-            where t.author_id = $1 and t.deleted_at is null and c.visibility = 'public' and c.deleted_at is null order by t.id desc limit 10`,
+        // Só o que qualquer pessoa já pode ver: comunidade pública ou evento aberto.
+        activity: await db.q(
+          `select * from (
+             (select 'topic' as kind, t.id::text as ref, t.title, t.created_at as at from topics t join communities c on c.id = t.community_id
+               where t.author_id = $1 and t.deleted_at is null and c.visibility = 'public' and c.deleted_at is null
+               order by t.id desc limit 12)
+             union all
+             (select 'reply', t.id::text, t.title, r.created_at from replies r join topics t on t.id = r.topic_id
+               join communities c on c.id = t.community_id
+               where r.author_id = $1 and r.deleted_at is null and t.deleted_at is null and c.visibility = 'public' and c.deleted_at is null
+               order by r.id desc limit 12)
+             union all
+             (select 'event', e.id::text, e.title, e.created_at from events e left join communities c on c.id = e.community_id
+               where e.host_id = $1 and e.canceled_at is null and (c.id is null or (c.visibility = 'public' and c.deleted_at is null))
+               order by e.created_at desc limit 12)
+           ) a order by at desc limit 12`,
           [u.id],
         ),
       },
