@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { audit, communityAccess, mustCan, mustStaff, notify } from '../access';
+import { alertModerators, audit, communityAccess, mustCan, mustStaff, notify } from '../access';
 import type { Db } from '../db';
 import {
   ApiError,
@@ -96,6 +96,7 @@ export function appealRoutes(app: Hono<App>) {
       [user.id, s.id, s.community_id, p.body],
     );
     if (!row) throw new ApiError(409, 'already_appealed');
+    await alertModerators(c, db, 'appeal', s.community_id, user.id);
     return c.json({ ok: true }, 201);
   });
 

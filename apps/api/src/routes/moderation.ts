@@ -1,7 +1,15 @@
 import { ACHIEVEMENTS, input, XP_RULES } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { audit, communityAccess, conversationAccess, mustCan, mustStaff, notify } from '../access';
+import {
+  alertModerators,
+  audit,
+  communityAccess,
+  conversationAccess,
+  mustCan,
+  mustStaff,
+  notify,
+} from '../access';
 import { IMAGES_OF } from './images';
 import { limits } from '../health';
 import { achievements, adjust, rules } from '../xp';
@@ -29,10 +37,11 @@ export function moderationRoutes(app: Hono<App>) {
       // Só quem participa da conversa pode denunciar a mensagem.
       community = (await conversationAccess(db, m.conversation_id, user)).conv.community_id;
     } else uuid(p.targetId);
-    await db.q(
-      `insert into reports (reporter_id, target_type, target_id, community_id, reason, details) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`,
+    const fresh = await db.one(
+      `insert into reports (reporter_id, target_type, target_id, community_id, reason, details) values ($1,$2,$3,$4,$5,$6) on conflict do nothing returning 1 as ok`,
       [user.id, p.targetType, p.targetId, community, p.reason, p.details],
     );
+    if (fresh) await alertModerators(c, db, 'report', community, user.id);
     return c.json({ ok: true }, 201);
   });
 

@@ -667,7 +667,7 @@ try {
     await field(dlg, 'Resposta (a pessoa vai ler)').fill('Revisamos e você tem razão.');
     await dlg.getByRole('button', { name: 'Confirmar' }).click();
     await carla.getByText('Nenhum recurso em aberto').waitFor();
-    await bruno.goto(`${ORIGIN}/appeals`);
+    // A página aberta mostra a decisão sem recarregar.
     await bruno.getByText('Revisamos e você tem razão.').waitFor();
     // Regras: ligar outro valor na tela muda o que as pessoas leem.
     await carla.getByRole('tab', { name: 'XP e conquistas' }).click();

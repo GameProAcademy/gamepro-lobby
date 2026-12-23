@@ -123,6 +123,20 @@ export const NOTICES = {
     'El equipo ajustó tu XP',
     'L’équipe a ajusté votre XP',
   ],
+  n_mod_queue_report: [
+    'Nova denúncia para analisar',
+    'Nova denúncia para analisar',
+    'New report to review',
+    'Nueva denuncia por revisar',
+    'Nouveau signalement à examiner',
+  ],
+  n_mod_queue_appeal: [
+    'Novo recurso para analisar',
+    'Novo recurso para analisar',
+    'New appeal to review',
+    'Nueva apelación por revisar',
+    'Nouveau recours à examiner',
+  ],
   n_mod_ops_alert: [
     'O Lobby precisa de atenção: veja a Saúde no painel',
     'O Lobby precisa de atenção: vê a Saúde no painel',

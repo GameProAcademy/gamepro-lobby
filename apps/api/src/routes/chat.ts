@@ -334,7 +334,6 @@ export function chatRoutes(app: Hono<App>) {
     if (c.req.header('upgrade') !== 'websocket') throw new ApiError(426, 'upgrade_required');
     if (c.req.header('origin') !== c.env.APP_ORIGIN) throw forbidden('origin');
     const user = me(c);
-    if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
     return {
       user,
       req: new Request('https://do/', {
@@ -346,6 +345,7 @@ export function chatRoutes(app: Hono<App>) {
       }),
     };
   };
+  // Só recebe avisos próprios: suspenso também entra, para saber do recurso na hora.
   app.get('/ws/me', (c) => {
     const { user, req } = upgrade(c);
     if (!c.env.HUBS) throw new ApiError(503, 'realtime_unavailable');
@@ -353,6 +353,7 @@ export function chatRoutes(app: Hono<App>) {
   });
   app.get('/ws/rooms/:id', async (c) => {
     const { user, req } = upgrade(c);
+    if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
     const { conv } = await conversationAccess(c.get('db'), uuid(c.req.param('id')), user);
     if (!c.env.ROOMS) throw new ApiError(503, 'realtime_unavailable');
     return c.env.ROOMS.getByName(conv.id).fetch(req);
