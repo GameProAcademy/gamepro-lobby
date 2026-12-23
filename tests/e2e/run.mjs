@@ -668,7 +668,7 @@ try {
     await carla.goto(`${ORIGIN}/admin`);
     await carla.getByText('Contas novas em 7 dias').waitFor();
     await carla.getByRole('tab', { name: 'Usuários' }).click();
-    await carla.getByRole('searchbox').fill('bruno');
+    await carla.getByRole('main').getByRole('searchbox').fill('bruno');
     const row = carla.getByRole('listitem').filter({ hasText: '@bruno' });
     await row.getByRole('button', { name: 'Suspender' }).click();
     const dlg = carla.getByRole('dialog');
@@ -709,7 +709,7 @@ try {
     await carla.getByRole('tab', { name: 'Saúde' }).click();
     await carla.getByText('Limites gratuitos').waitFor();
     await carla.getByRole('tab', { name: 'Usuários' }).click();
-    await carla.getByRole('searchbox').fill('bruno');
+    await carla.getByRole('main').getByRole('searchbox').fill('bruno');
     await row.getByRole('button', { name: 'Suspender' }).waitFor();
     await carla.getByRole('tab', { name: 'Comunidades' }).click();
     const com = carla.getByRole('listitem').filter({ hasText: 'Arena Tática' });
@@ -929,6 +929,42 @@ try {
     assert.equal(await count(), 0);
     await ctx.close();
   });
+  await it('busca: pelo topo, por Ctrl+K e no celular; sem acento, por tipo, e o link abre igual', async () => {
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await alice.goto(ORIGIN);
+    const box = (p) => p.getByRole('searchbox', { name: 'Buscar no Lobby' });
+    await box(alice).fill('tatica');
+    await box(alice).press('Enter');
+    await alice.waitForURL('**/search?q=tatica');
+    await alice.locator('main a').filter({ hasText: 'Arena Tática' }).first().waitFor();
+    await alice.waitForTimeout(500);
+    await alice.screenshot({ path: `${SHOTS}/busca-1440.png` });
+    await alice.goto(`${ORIGIN}/events`);
+    await alice.locator('main h1').first().waitFor();
+    await alice.keyboard.press('Control+k');
+    await alice.locator('#search:focus').waitFor();
+    await alice.keyboard.type('utilitarias');
+    await alice.keyboard.press('Enter');
+    await alice.waitForURL('**/search?q=utilitarias');
+    await alice.locator(`main a[href="${topic}"]`).waitFor();
+    await alice.getByRole('tab', { name: 'Tópicos' }).click();
+    await alice.waitForURL('**type=topics*');
+    assert.equal(await alice.locator(`main a[href="${topic}"]`).count(), 1);
+    await alice.reload();
+    await alice.locator(`main a[href="${topic}"]`).waitFor();
+    assert.equal(await box(alice).inputValue(), 'utilitarias');
+    await alice.goBack();
+    await alice.locator('[role=tab][aria-selected=true]', { hasText: 'Tudo' }).waitFor();
+    await bruno.setViewportSize({ width: 390, height: 844 });
+    await bruno.goto(ORIGIN);
+    await bruno.locator('header').getByRole('link', { name: 'Buscar no Lobby' }).click();
+    await box(bruno).fill('alice');
+    await bruno.locator('main a[href="/u/alice"]').first().waitFor();
+    await bruno.waitForTimeout(500);
+    await bruno.screenshot({ path: `${SHOTS}/busca-390.png` });
+    await box(bruno).fill('zzzzqx');
+    await bruno.getByText('Nada encontrado.').last().waitFor();
+  });
   await it('acessibilidade: nenhuma falha WCAG A ou AA nas telas principais, em mesa e celular', async () => {
     const guest = await person('visitante', { width: 390, height: 900 }, 'reduce');
     const found = [];
@@ -949,6 +985,7 @@ try {
           `/c/${slug}`,
           `/c/${slug}/chat/${room}`,
           '/forum',
+          '/search?q=arena',
           topic,
           '/lfg',
           '/events',
@@ -966,7 +1003,11 @@ try {
           '/u/alice',
         ],
       ],
-      [guest, 390, ['/', '/communities', `/c/${slug}`, '/forum', topic, '/events', '/games']],
+      [
+        guest,
+        390,
+        ['/', '/communities', `/c/${slug}`, '/forum', '/search?q=arena', topic, '/events', '/games'],
+      ],
       [alice, 390, ['/', `/c/${slug}/chat/${room}`, '/lfg', '/settings', '/achievements']],
     ]) {
       await page.setViewportSize({ width, height: 900 });
@@ -997,6 +1038,8 @@ try {
     const routes = [
       '/',
       '/forum',
+      '/search?q=a%20t%C3%A1tica',
+      '/search?q=arena',
       '/communities',
       `/c/${slug}`,
       topic,

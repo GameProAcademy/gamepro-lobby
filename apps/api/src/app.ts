@@ -14,6 +14,7 @@ import { imageRoutes } from './routes/images';
 import { moderationRoutes } from './routes/moderation';
 import { peopleRoutes } from './routes/people';
 import { playRoutes } from './routes/play';
+import { searchRoutes } from './routes/search';
 import { publicPage } from './seo';
 
 const MAX_BODY = 64 * 1024;
@@ -143,6 +144,7 @@ export function createApp() {
   aiRoutes(app);
   humanRoutes(app);
   appealRoutes(app);
+  searchRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   app.use('/t/:id', withDb);

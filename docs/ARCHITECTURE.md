@@ -35,6 +35,12 @@ Um Durable Object `Clock` por evento marca um alarme para 15 min antes (ou para 
 
 O anfitrião pode passar o controle a um confirmado (`watch_parties.controller_id`); se a pessoa sai do evento, ele volta ao anfitrião. O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pela sala do chat. Cada tela calcula o ponto atual com a idade medida no servidor, corrige diferenças acima de 3 s e não mexe no player durante anúncio ou carregamento.
 
+## Busca
+
+`GET /api/search` (`routes/search.ts`) responde todos os tipos numa ida ao banco, cada consulta com a mesma regra de acesso da tela correspondente: o que a pessoa não poderia abrir não aparece, nem o título. Jogadores exigem login; perfis privados e bloqueios somem.
+
+`fold()` tira acento e caixa no texto e no termo. Tópicos usam `tsvector` com começo de palavra (`find_words()`); jogadores, trigramas; o resto é pequeno e varrido direto. Com 50 mil tópicos e 20 mil pessoas, local: até 30 ms por tipo; termo de 2 letras que casa com tudo, 0,4 s. Limite de 60 buscas por minuto por pessoa ou IP.
+
 ## GamePro AI
 
 `apps/api/src/ai.ts` é a única porta para o modelo; as rotas ficam em `routes/ai.ts`. Outro provedor (Claude, OpenRouter) = outro item na lista `providers`.

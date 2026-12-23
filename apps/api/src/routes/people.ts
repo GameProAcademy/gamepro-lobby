@@ -198,7 +198,7 @@ export function peopleRoutes(app: Hono<App>) {
                 (select array_agg(game_id) from user_games g where g.user_id = u.id) as games
            from users u left join user_progress p on p.user_id = u.id
           where u.id <> $1 and not u.is_private and u.iss <> 'deleted'
-            and ($2 = '' or (u.handle || ' ' || u.display_name) ilike '%' || $2 || '%')
+            and ($2 = '' or fold(u.handle || ' ' || u.display_name) like '%' || fold($2) || '%')
             and ($3::text is null or exists (select 1 from user_games g where g.user_id = u.id and g.game_id = $3))
             and not exists (select 1 from blocks b where (b.blocker_id = u.id and b.blocked_id = $1) or (b.blocker_id = $1 and b.blocked_id = u.id))
           order by coalesce(p.xp, 0) desc limit 30`,

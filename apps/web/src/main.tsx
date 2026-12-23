@@ -11,6 +11,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Search as SearchIcon,
   MessagesSquare,
   Settings,
   ShieldCheck,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react';
 import { lazy, StrictMode, Suspense, use, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation } from 'react-router';
+import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, openSocket, queryClient, signIn, useApi, useMe, type Me } from './api';
 import { Celebrations } from './celebrate';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
@@ -56,6 +57,7 @@ const Watch = lazy(() => import('./pages/watch').then((m) => ({ default: m.Watch
 const Games = lazy(() => play().then((m) => ({ default: m.Games })));
 const Assistant = lazy(() => import('./ai').then((m) => ({ default: m.Assistant })));
 const Appeals = lazy(() => import('./pages/appeals').then((m) => ({ default: m.Appeals })));
+const Search = lazy(() => import('./pages/search').then((m) => ({ default: m.Search })));
 const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
 type Item = { to: string; key: Key; icon: typeof House; auth?: boolean };
@@ -115,6 +117,7 @@ function Shell() {
   const { locale } = use(LocaleContext);
   const [menu, setMenu] = useState(false);
   const { pathname } = useLocation();
+  const go = useNavigate();
   const qc = useQueryClient();
   const act = useAct();
   const { when } = useDates();
@@ -151,6 +154,19 @@ function Shell() {
     return () => s.close();
   }, [id, qc]);
   useKeepPush(id);
+  // Ctrl+K ou ⌘K, de qualquer tela.
+  useEffect(() => {
+    const open = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      const field = document.querySelector<HTMLInputElement>('#search');
+      if (field) field.select();
+      else void go('/search');
+    };
+    window.addEventListener('keydown', open);
+    return () => window.removeEventListener('keydown', open);
+  }, [go]);
   const nav = NAV.filter((n) => !n.auth || me);
   const signOut = () =>
     act(async () => {
@@ -214,7 +230,46 @@ function Shell() {
           <div className="lg:hidden">
             <Logo small />
           </div>
+          {pathname !== '/search' && (
+            <form
+              role="search"
+              className="relative w-full max-w-md max-lg:hidden"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = new FormData(e.currentTarget).get('q');
+                void go(
+                  `/search?${new URLSearchParams({ q: typeof q === 'string' ? q.trim() : '' }).toString()}`,
+                );
+              }}
+            >
+              <SearchIcon
+                size={18}
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-dim"
+              />
+              <input
+                id="search"
+                type="search"
+                name="q"
+                className="field pl-10"
+                maxLength={60}
+                autoComplete="off"
+                aria-label={t('searchLobby')}
+                aria-keyshortcuts="Control+K Meta+K"
+                placeholder={t('searchLobby')}
+              />
+            </form>
+          )}
           <div className="ml-auto flex items-center gap-1">
+            {pathname !== '/search' && (
+              <Link
+                to="/search"
+                aria-label={t('searchLobby')}
+                className={`icon-btn lg:hidden ${me ? '' : 'max-sm:hidden'}`}
+              >
+                <SearchIcon size={20} />
+              </Link>
+            )}
             <Language me={me} />
             {me ? (
               <>
@@ -296,6 +351,10 @@ function Shell() {
                 <XpBar xp={me.xp} />
               </div>
             )}
+            <NavLink to="/search" className={item}>
+              <SearchIcon size={20} />
+              {t('searchLobby')}
+            </NavLink>
             {nav.slice(3).map((n) => (
               <NavLink key={n.to} to={n.to} className={item}>
                 <n.icon size={20} />
@@ -365,6 +424,7 @@ function Root() {
             <Route path="watch/:id" element={<WatchDoor />} />
             <Route path="games" element={<Games />} />
             <Route path="appeals" element={<Appeals />} />
+            <Route path="search" element={<Search />} />
             <Route path="admin" element={<Admin />} />
             <Route path="*" element={<Missing />} />
           </Route>

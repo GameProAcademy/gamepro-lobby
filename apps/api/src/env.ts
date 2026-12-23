@@ -26,4 +26,5 @@ export interface Env {
   TURNSTILE_URL?: string;
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
+  RL_SEARCH?: RateLimit;
 }

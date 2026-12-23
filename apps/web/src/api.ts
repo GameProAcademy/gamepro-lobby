@@ -1,5 +1,5 @@
 import type { LinkKind, AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
-import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export interface Card {
   id: string;
@@ -290,11 +290,13 @@ export const queryClient = new QueryClient({
   },
 });
 /** Consulta por caminho; a chave é o próprio caminho dividido, para invalidar por prefixo. */
-export const useApi = <T>(path: string | null) =>
+export const useApi = <T>(path: string | null, keep = false) =>
   useQuery({
     queryKey: path ? path.split(/[?]/) : ['off'],
     queryFn: () => api<T>(path ?? ''),
     enabled: path !== null,
+    // Mantém o resultado anterior na tela enquanto o próximo chega.
+    ...(keep ? { placeholderData: keepPreviousData } : {}),
   });
 export function useSend<V = void, R = unknown>(fn: (v: V) => Promise<R>, refresh: string[] = []) {
   const qc = useQueryClient();

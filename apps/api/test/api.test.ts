@@ -1457,6 +1457,92 @@ describe('administração e privacidade', () => {
     expect(await list()).toEqual([]);
     await sql.query('update users set last_seen_at = now() where id = $1', [C.id]);
   });
+  it('busca geral: ignora acento e caixa, aceita começo de palavra e agrupa por tipo', async () => {
+    const find = async (c: string, q: string, extra = '') =>
+      call(c, 'GET', `/api/search?q=${encodeURIComponent(q)}${extra}`);
+    const titles = async (c: string, q: string) =>
+      (await find(c, q)).body.results.topics.items.map((x: Json) => x.title) as string[];
+    const names = async (c: string, q: string) =>
+      (await find(c, q)).body.results.players.items.map((x: Json) => x.card.handle) as string[];
+    const own = await sql.query(
+      `insert into communities (slug, name, description, owner_id, visibility, game_id) values
+        ('busca-aberta','Estação Tática','Treinos de domingo',$1,'public','valorant'),
+        ('busca-fechada','Estação Secreta','',$1,'private',null),
+        ('busca-convite','Estação Oculta','',$1,'invite',null) returning id`,
+      [A.id],
+    );
+    const [open, closed, hidden] = own.rows.map((r: Json) => r.id as string);
+    await sql.query(
+      `insert into topics (community_id, author_id, title, body) values
+        ($1,$4,'Rotação rápida no Pistão','L''Équipe usa "100%_certo" e C++'), ($2,$4,'Rotação sigilosa','x'), ($3,$4,'Rotação escondida','x')`,
+      [open, closed, hidden, A.id],
+    );
+    expect((await find('', 'a')).status).toBe(422);
+    expect(await titles('', 'ROTACAO rap')).toEqual(['Rotação rápida no Pistão']);
+    expect(await titles('', 'equipe')).toEqual(['Rotação rápida no Pistão']);
+    // Privada: nem o título aparece para quem não é membro; convite não aparece nem como comunidade.
+    expect(await titles(bruno, 'rotação')).toEqual(['Rotação rápida no Pistão']);
+    const groups = (await find(bruno, 'estacao')).body.results;
+    expect(groups.communities.items.map((c: Json) => c.name).sort()).toEqual([
+      'Estação Secreta',
+      'Estação Tática',
+    ]);
+    // Nome do jogo traz o que é dele.
+    const byGame = (await find('', 'valorant')).body.results;
+    expect(byGame.games.items[0].id).toBe('valorant');
+    expect(byGame.communities.items.map((c: Json) => c.slug)).toContain('busca-aberta');
+    // Pontuação e curingas são texto comum, nunca comando.
+    for (const q of ["o'", "' | '", '%%', '__', '\\\\', ':*&!', '½½', '((', "ŉ' :*", '🎮🎮'])
+      expect((await find('', q)).status, q).toBe(200);
+    expect((await find('', '%%')).body.results.communities.items).toEqual([]);
+    // Jogadores: só com login; perfil privado e bloqueio somem.
+    expect(await names('', 'bruno')).toEqual([]);
+    expect(await names(alice, 'BRÚNO')).toEqual(['bruno']);
+    await call(bruno, 'PATCH', '/api/me', { isPrivate: true });
+    expect(await names(alice, 'bruno')).toEqual([]);
+    await call(bruno, 'PATCH', '/api/me', { isPrivate: false });
+    await call(bruno, 'PUT', `/api/blocks/${A.id}`, {});
+    expect(await names(alice, 'bruno')).toEqual([]);
+    expect(await titles(bruno, 'rotação')).toEqual([]);
+    await call(bruno, 'DELETE', `/api/blocks/${A.id}`, {});
+    // Um tipo só, com páginas.
+    await sql.query(
+      `insert into topics (community_id, author_id, title, body) select $1, $2, 'Paginado número ' || n, 'x' from generate_series(1, 23) n`,
+      [open, A.id],
+    );
+    const all = (await find('', 'paginado')).body.results.topics;
+    expect([all.items.length, all.more]).toEqual([4, true]);
+    const p1 = (await find('', 'paginado', '&type=topics')).body.results;
+    const p2 = (await find('', 'paginado', '&type=topics&page=2')).body.results;
+    expect([p1.topics.items.length, p1.topics.more, p2.topics.items.length, p2.topics.more]).toEqual([
+      20,
+      true,
+      3,
+      false,
+    ]);
+    expect(p1.communities.items).toEqual([]);
+    // Times e eventos: só abertos e futuros.
+    await sql.query(
+      `insert into lfg_sessions (host_id, game_id, language, slots, starts_at, title, status) values
+        ($1,'cs2','pt-BR',2,now() + interval '1 hour','Procuro suplência','open'), ($1,'cs2','pt-BR',2,now() + interval '1 hour','Procuro suplência antiga','closed')`,
+      [A.id],
+    );
+    await sql.query(
+      `insert into events (host_id, community_id, kind, title, starts_at, ends_at) values
+        ($1,null,'meetup','Encontrão geral',now() + interval '1 hour',now() + interval '2 hours'),
+        ($1,null,'meetup','Encontrão passado',now() - interval '3 hours',now() - interval '2 hours'),
+        ($1,$2,'meetup','Encontrão reservado',now() + interval '1 hour',now() + interval '2 hours')`,
+      [A.id, closed],
+    );
+    const lfg = (await find(bruno, 'suplencia')).body.results.lfg.items;
+    expect(lfg.map((s: Json) => [s.title, s.filled])).toEqual([['Procuro suplência', 0]]);
+    const ev = (await find(bruno, 'encontrao')).body.results.events.items;
+    expect(ev.map((e: Json) => e.title)).toEqual(['Encontrão geral']);
+    await sql.query('update communities set deleted_at = now() where id = any($1)', [[open, closed, hidden]]);
+    await sql.query(`delete from events where title like 'Encontrão%'`);
+    await sql.query(`delete from lfg_sessions where title like 'Procuro supl%'`);
+    expect(await titles('', 'paginado')).toEqual([]);
+  });
   it('comunidades no painel: destaca, remove com aviso e traz de volta só o que a equipe tirou', async () => {
     const act = (c: string, id: string, data: object) =>
       call(c, 'POST', `/api/admin/communities/${id}`, data);
