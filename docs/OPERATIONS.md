@@ -43,6 +43,7 @@ As cópias têm DMs e perfis: o bucket não pode ficar público. Conta excluída
 ## Observar
 
 - **Administração › Saúde**: banco e imagens contra o limite gratuito, erros por rota nos últimos 7 dias e o resultado das tarefas diárias. Uma vez por dia, se algo passar de 80%, os erros chegarem a 20 ou uma tarefa falhar, os administradores recebem aviso no Lobby (e no aparelho, se ligado).
+- **Avisos no aparelho**: cada envio deixa no log `at: push` a contagem e o código do serviço (201 = o Google ou a Apple aceitou). Aceito e não chegou é o aparelho segurando: na tela Notificações, "Enviar um aviso de teste" separa os dois casos.
 - **Vigia** (GitHub Actions, de hora em hora): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
 
 - Logs do Worker são JSON (`level`, `path`, `pg`).

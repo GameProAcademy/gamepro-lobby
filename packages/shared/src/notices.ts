@@ -137,6 +137,13 @@ export const NOTICES = {
     'Nueva apelación por revisar',
     'Nouveau recours à examiner',
   ],
+  n_push_test: [
+    'Funcionou: os avisos chegam neste aparelho.',
+    'Funcionou: os avisos chegam a este aparelho.',
+    'It works: notifications reach this device.',
+    'Funcionó: los avisos llegan a este dispositivo.',
+    'Ça marche : les notifications arrivent sur cet appareil.',
+  ],
   n_mod_ops_alert: [
     'O Lobby precisa de atenção: veja a Saúde no painel',
     'O Lobby precisa de atenção: vê a Saúde no painel',

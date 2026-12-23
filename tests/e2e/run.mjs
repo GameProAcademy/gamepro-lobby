@@ -826,6 +826,8 @@ try {
     await dora
       .getByRole('switch', { name: 'Avisar com o Lobby fechado', checked: true })
       .waitFor({ state: 'attached' });
+    await dora.getByRole('button', { name: 'Enviar um aviso de teste' }).click();
+    await dora.getByText('Feche o Lobby agora').waitFor();
     await dora.screenshot({ path: `${SHOTS}/avisos-390.png` });
     assert.ok((await overflow(dora)) <= 0, 'rolagem lateral nos avisos');
     // Verificação contra robôs: aparece na primeira publicação e a ação continua sozinha depois dela.
