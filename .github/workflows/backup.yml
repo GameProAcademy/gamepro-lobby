@@ -1,8 +1,9 @@
 name: Backup diário
 on:
-  # Logo depois da limpeza diária do Worker (08:17 UTC), com o banco já acordado.
+  # O GitHub atrasa ou pula agendamentos (pulou o de 23/12). São várias tentativas; feita a cópia do dia, as outras saem
+  # sem tocar no banco.
   schedule:
-    - cron: '23 8 * * *'
+    - cron: '23 8,11,14,18,22 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,8 +31,19 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: A cópia de hoje já existe?
+        id: today
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && pnpm exec wrangler r2 object get "gamepro-lobby-backups/lobby-$(date -u +%F).dump" --pipe --remote > /dev/null 2>&1; then
+            echo 'done=1' >> "$GITHUB_OUTPUT"
+          fi
       # O repositório é público: nada do conteúdo vai para o log nem para artefatos.
       - name: Copiar o banco
+        if: ${{ !steps.today.outputs.done }}
         env:
           DATABASE_URL: ${{ secrets.LOBBY_DATABASE_URL }}
         run: |
@@ -41,6 +53,7 @@ jobs:
           test "$(stat -c %s "$RUNNER_TEMP/lobby.dump")" -gt 20000
       # Cópia que nunca foi restaurada não é backup.
       - name: Provar que restaura
+        if: ${{ !steps.today.outputs.done }}
         env:
           TARGET: postgres://postgres:ci@localhost:5432/postgres
         run: |
@@ -53,10 +66,18 @@ jobs:
           test "$(psql "$TARGET" -tAc 'select count(*) > 0 from games')" = t
           echo "restaurado: $got migrations"
       - name: Guardar no R2 privado
+        if: ${{ !steps.today.outputs.done }}
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
         run: pnpm exec wrangler r2 object put "gamepro-lobby-backups/lobby-$(date -u +%F).dump" --file "$RUNNER_TEMP/lobby.dump" --remote
+      # Aparece em Administração › Saúde; mais de 48 h sem cópia vira alerta.
+      - name: Registrar no painel
+        if: ${{ !steps.today.outputs.done }}
+        env:
+          DATABASE_URL: ${{ secrets.LOBBY_DATABASE_URL }}
+        run: |
+          docker run --rm -e DATABASE_URL postgres:17 sh -c 'psql "$DATABASE_URL" -qc "insert into ops_jobs (job, ok) values ('"'"'backup'"'"', true) on conflict (job) do update set ok = true, ran_at = now()"'
       - if: always()
         run: rm -f "$RUNNER_TEMP/lobby.dump"

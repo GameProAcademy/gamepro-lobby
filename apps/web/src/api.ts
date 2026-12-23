@@ -1,4 +1,4 @@
-import type { AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
+import type { LinkKind, AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export interface Card {
@@ -16,6 +16,7 @@ export interface Picture {
 }
 export interface Me extends Card {
   bio: string;
+  links: Partial<Record<LinkKind, string>>;
   locale: string;
   presence: string;
   gamepro_id: string | null;
@@ -129,6 +130,9 @@ export interface Message {
   body: string;
   deleted: boolean;
   reply_to: number | null;
+  /** Primeira mensagem da conversa de que esta resposta faz parte. */
+  thread_id: number | null;
+  replies: number;
   pinned: boolean;
   created_at: string;
   edited_at: string | null;

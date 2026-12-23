@@ -244,6 +244,40 @@ export { mediaPage, parseMedia, type Media } from './media';
 // ───────────── Entradas validadas
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 const images = z.array(z.uuid()).max(IMAGES.perPost).default([]);
+/** Contas em outros serviços: só o nome é da pessoa; o endereço é sempre nosso. Discord não tem página pública. */
+export const LINK_KINDS = [
+  'discord',
+  'steam',
+  'faceit',
+  'twitch',
+  'youtube',
+  'kick',
+  'x',
+  'instagram',
+] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
+export function linkUrl(kind: LinkKind, name: string): string | null {
+  const n = encodeURIComponent(name);
+  switch (kind) {
+    case 'discord':
+      return null;
+    case 'steam':
+      return `https://steamcommunity.com/${/^\d{17}$/.test(name) ? 'profiles' : 'id'}/${n}`;
+    case 'faceit':
+      return `https://www.faceit.com/en/players/${n}`;
+    case 'twitch':
+      return `https://www.twitch.tv/${n}`;
+    case 'youtube':
+      return `https://www.youtube.com/@${n}`;
+    case 'kick':
+      return `https://kick.com/${n}`;
+    case 'x':
+      return `https://x.com/${n}`;
+    case 'instagram':
+      return `https://www.instagram.com/${n}`;
+  }
+}
+
 export const input = {
   profile: z
     .object({
@@ -255,6 +289,7 @@ export const input = {
       isPrivate: z.boolean(),
       dmPolicy: z.enum(['everyone', 'friends', 'nobody']),
       aiEnabled: z.boolean(),
+      links: z.partialRecord(z.enum(LINK_KINDS), z.string().regex(/^[\w.#-]{2,40}$/)),
       games: z
         .array(
           z.object({

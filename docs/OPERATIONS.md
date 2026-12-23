@@ -34,7 +34,7 @@ A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de co
 `wrangler rollback` volta o código. As migrations são aditivas, então a versão anterior continua funcionando. Para dados:
 
 1. **Últimas 6 horas**: Neon › Restore, para o minuto anterior ao problema.
-2. **Até 14 dias**: `lobby-AAAA-MM-DD.dump`, no bucket R2 privado `gamepro-lobby-backups`. O fluxo **Backup diário** (05:23 de Brasília) copia o banco, restaura num Postgres vazio para provar que serve e só então guarda. Perda máxima: 1 dia.
+2. **Até 14 dias**: `lobby-AAAA-MM-DD.dump`, no bucket R2 privado `gamepro-lobby-backups`. O fluxo **Backup diário** (tenta 5 vezes ao dia, porque o GitHub atrasa e pula agendamentos; feita a cópia do dia, as outras tentativas saem sem tocar no banco) copia o banco, restaura num Postgres vazio para provar que serve e só então guarda. Perda máxima: 1 dia.
 
 Restaurar uma cópia: criar um branch vazio no Neon, `pg_restore --no-owner --no-acl --exit-on-error -d <url do branch> lobby-….dump`, conferir, trocar `LOBBY_DATABASE_URL` no GitHub e publicar com `rotate_db_password`. Nunca restaurar por cima do banco em uso.
 
@@ -42,9 +42,9 @@ As cópias têm DMs e perfis: o bucket não pode ficar público. Conta excluída
 
 ## Observar
 
-- **Administração › Saúde**: banco e imagens contra o limite gratuito, erros por rota nos últimos 7 dias e o resultado das tarefas diárias. Uma vez por dia, se algo passar de 80%, os erros chegarem a 20 ou uma tarefa falhar, os administradores recebem aviso no Lobby (e no aparelho, se ligado).
+- **Administração › Saúde**: banco e imagens contra o limite gratuito, erros por rota nos últimos 7 dias e o resultado das tarefas diárias, inclusive o backup (mais de 48 h sem cópia vira alerta). Uma vez por dia, se algo passar de 80%, os erros chegarem a 20 ou uma tarefa falhar, os administradores recebem aviso no Lobby (e no aparelho, se ligado).
 - **Avisos no aparelho**: cada envio deixa no log `at: push` a contagem e o código do serviço (201 = o Google ou a Apple aceitou). Aceito e não chegou é o aparelho segurando: na tela Notificações, "Enviar um aviso de teste" separa os dois casos.
-- **Vigia** (GitHub Actions, de hora em hora): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
+- **Vigia** (GitHub Actions, duas vezes por hora quando o GitHub não pula): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
 
 - Logs do Worker são JSON (`level`, `path`, `pg`).
 - Painel `/admin`: usuários, mensagens em 24 h, denúncias e tamanho do banco. O limite do Free é 1 GB.

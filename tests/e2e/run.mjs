@@ -129,6 +129,7 @@ try {
 
   await it('perfil completo mostra o popup de conquista uma única vez', async () => {
     await alice.goto(`${ORIGIN}/settings`);
+    await alice.getByLabel('Steam', { exact: true }).fill('@alice_cs');
     await alice.locator('textarea[name=bio]').fill('Suporte de coração, sempre com a smoke na mão.');
     await alice.getByLabel('Counter-Strike 2').check();
     await alice.getByRole('button', { name: 'Salvar alterações' }).click();
@@ -149,6 +150,9 @@ try {
     await alice.getByRole('heading', { name: 'Configurações' }).waitFor();
     await alice.waitForTimeout(800);
     assert.equal(await pop.count(), 0, 'popup repetido');
+    await alice.goto(`${ORIGIN}/u/alice`);
+    const steam = alice.getByRole('link', { name: 'Steam alice_cs' });
+    assert.equal(await steam.getAttribute('href'), 'https://steamcommunity.com/id/alice_cs');
   });
   await it('cria comunidade e tópico; outra pessoa entra e responde pelo celular', async () => {
     await alice.goto(`${ORIGIN}/communities`);
@@ -201,6 +205,23 @@ try {
     await write(bruno, 'Fechado, levo mais um!');
     await alice.getByText('Fechado, levo mais um!').waitFor();
     await bruno.screenshot({ path: `${SHOTS}/chat-390.png` });
+    // Conversa a partir de uma mensagem: Bruno abre e responde; Alice vê a contagem subir sem recarregar.
+    const line = bruno.getByRole('listitem').filter({ hasText: 'Bora treinar hoje às 21h?' }).first();
+    await line.hover();
+    await line.getByRole('button', { name: 'Abrir conversa' }).click();
+    const talk = bruno.getByRole('dialog');
+    await field(talk, 'Escreva sua resposta').fill('Chego às 21h05.');
+    await talk.getByRole('button', { name: 'Enviar' }).click();
+    await talk.getByText('Chego às 21h05.').waitFor();
+    await bruno.waitForTimeout(400);
+    await bruno.screenshot({ path: `${SHOTS}/conversa-390.png` });
+    assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral na conversa');
+    await talk.getByRole('button', { name: 'Fechar' }).click();
+    await alice.getByRole('button', { name: '1 resposta', exact: true }).click();
+    await alice.getByRole('dialog').getByText('Chego às 21h05.').waitFor();
+    await alice.waitForTimeout(600); // a janela ainda clareia ao abrir
+    assert.deepEqual(await audit(alice), [], 'acessibilidade: conversa');
+    await alice.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
     // Queda real: o canal cai e a mensagem é gravada com o Bruno fora do ar.
     await bruno.context().setOffline(true);
     await sql.query(
@@ -211,7 +232,11 @@ try {
     await bruno.context().setOffline(false);
     await bruno.reload();
     await bruno.getByText('Mensagem durante a queda').waitFor();
-    assert.equal(await bruno.getByText('Bora treinar hoje às 21h?').count(), 1, 'mensagem duplicada');
+    assert.equal(
+      await bruno.getByText('Bora treinar hoje às 21h?', { exact: true }).count(),
+      1,
+      'mensagem duplicada',
+    );
   });
   await it('banido perde o acesso ao chat aberto na hora e não reconecta', async () => {
     const boss = await sql.query('select id from users where handle = $1', ['bruno']);
@@ -686,6 +711,18 @@ try {
     await carla.getByRole('tab', { name: 'Usuários' }).click();
     await carla.getByRole('searchbox').fill('bruno');
     await row.getByRole('button', { name: 'Suspender' }).waitFor();
+    await carla.getByRole('tab', { name: 'Comunidades' }).click();
+    const com = carla.getByRole('listitem').filter({ hasText: 'Arena Tática' });
+    await com.getByRole('button', { name: 'Destacar' }).click();
+    await com.getByText('Em destaque').waitFor();
+    await com.getByRole('button', { name: 'Remover' }).click();
+    await field(dlg, 'Motivo (a pessoa vê)').fill('teste do painel');
+    await dlg.getByRole('button', { name: 'Remover' }).click();
+    await com.getByText('Removida pela equipe').waitFor();
+    await com.getByRole('button', { name: 'Trazer de volta' }).click();
+    await field(dlg, 'Motivo (a pessoa vê)').fill('fim do teste');
+    await dlg.getByRole('button', { name: 'Trazer de volta' }).click();
+    await com.getByRole('button', { name: 'Remover' }).waitFor();
     await carla.getByRole('tab', { name: 'Auditoria' }).click();
     await carla.getByText('Suspendeu uma conta').first().waitFor();
     for (const width of [360, 768, 1440]) {
@@ -693,6 +730,7 @@ try {
       for (const name of [
         'Visão geral',
         'Usuários',
+        'Comunidades',
         'Denúncias',
         'Jogos',
         'XP e conquistas',

@@ -18,6 +18,14 @@ Não houve teste de intrusão externo.
 
 Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros.
 
+## Repositório
+
+CI com auditoria de dependências, Dependabot e CodeQL (`codeql.yml`) em todo PR e toda semana. Dependem do dono, em Settings › Code security: alertas do Dependabot, busca de segredos e bloqueio de push com segredo.
+
+## Contas externas no perfil
+
+A pessoa informa só o nome; o endereço sai de `linkUrl`, com domínio fixo por serviço. Links abrem com `noopener noreferrer nofollow ugc`.
+
 ## Imagens
 
 - Bucket R2 `gamepro-lobby-images`, privado. Toda leitura passa por `/media/:id`, que aplica a permissão do conteúdo: imagem de DM só para participantes; a equipe só vê com denúncia aberta daquela mensagem.

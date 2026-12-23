@@ -31,7 +31,7 @@ import { award } from '../xp';
 import { attach, IMAGES_OF } from './images';
 
 const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.deleted_at is null then m.body else '' end as body, m.deleted_at is not null as deleted,
-    m.reply_to, m.pinned, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
+    m.reply_to, m.thread_id, (select count(*) from messages x where x.thread_id = m.id and x.deleted_at is null)::int as replies, m.pinned, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
     case when m.deleted_at is null then ${IMAGES_OF('message', 'm.id')} else '[]' end as images,
     (select coalesce(json_agg(json_build_object('emoji', emoji, 'users', users)), '[]') from
       (select emoji, array_agg(user_id) as users from reactions where target_type = 'message' and target_id = m.id group by emoji) r) as reactions,
@@ -153,8 +153,17 @@ export function chatRoutes(app: Hono<App>) {
       `${MESSAGE} where m.conversation_id = $1 and ($2::bigint is null or m.id < $2) and ($3::bigint is null or m.id > $3)
          and ($5 = '' or (m.deleted_at is null and m.body ilike '%' || $5 || '%')) and (not $6 or m.pinned)
          and not exists (select 1 from blocks b where b.blocker_id = $4 and b.blocked_id = m.author_id)
+         and ($7::bigint is null or m.id = $7 or m.thread_id = $7)
        order by m.id ${since ? 'asc' : 'desc'} limit 51`,
-      [conv.id, before, since, user.id, q, c.req.query('pinned') === '1'],
+      [
+        conv.id,
+        before,
+        since,
+        user.id,
+        q,
+        c.req.query('pinned') === '1',
+        Number(c.req.query('thread')) || null,
+      ],
     );
     const page = rows.slice(0, 50);
     if (!since) page.reverse();
@@ -214,18 +223,24 @@ export function chatRoutes(app: Hono<App>) {
         ))
       )
         throw new ApiError(429, 'slow_mode');
-      if (
-        p.replyTo &&
-        !(await db.one('select 1 as ok from messages where id = $1 and conversation_id = $2', [
-          p.replyTo,
-          id,
-        ]))
-      )
-        throw notFound();
+      const parent = p.replyTo
+        ? await db.one<{ id: number; thread_id: number | null; author_id: string }>(
+            'select id, thread_id, author_id from messages where id = $1 and conversation_id = $2',
+            [p.replyTo, id],
+          )
+        : undefined;
+      if (p.replyTo && !parent) throw notFound();
       const row = await db.one<{ id: number }>(
-        `insert into messages (conversation_id, author_id, client_id, body, reply_to) values ($1,$2,$3,$4,$5)
+        `insert into messages (conversation_id, author_id, client_id, body, reply_to, thread_id) values ($1,$2,$3,$4,$5,$6)
          on conflict (conversation_id, author_id, client_id) do nothing returning id`,
-        [id, user.id, p.clientId, p.body, p.replyTo ?? null],
+        [
+          id,
+          user.id,
+          p.clientId,
+          p.body,
+          parent?.id ?? null,
+          parent ? (parent.thread_id ?? parent.id) : null,
+        ],
       );
       if (!row) throw new ApiError(409, 'retry');
       await attach(db, user, p.images, 'message', row.id);
@@ -236,8 +251,27 @@ export function chatRoutes(app: Hono<App>) {
           ? `/watch/${conv.event_id}`
           : `/messages/${id}`;
       if (access) {
-        for (const m of await mentioned(db, p.body, access.community.id))
-          await notify(c, db, m, 'mention', user.id, link, { channel: conv.name });
+        const named = await mentioned(db, p.body, access.community.id);
+        for (const m of named) await notify(c, db, m, 'mention', user.id, link, { channel: conv.name });
+        // Quem foi respondido só recebe se ainda participa; um aviso por conversa a cada 10 minutos.
+        if (
+          parent &&
+          !named.includes(parent.author_id) &&
+          (await db.one(
+            `select 1 as ok from memberships where community_id = $1 and user_id = $2 and status = 'active'`,
+            [access.community.id, parent.author_id],
+          ))
+        )
+          await notify(
+            c,
+            db,
+            parent.author_id,
+            'reply',
+            user.id,
+            link,
+            { title: `#${conv.name}` },
+            `thread:${parent.thread_id ?? parent.id}:${Math.floor(Date.now() / 600_000)}`,
+          );
         if (p.body.length >= 10)
           await award(db, c.env, user.id, 'chat_active', new Date().toISOString().slice(0, 10), {
             gameId: access.community.game_id,
