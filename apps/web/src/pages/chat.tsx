@@ -1,4 +1,4 @@
-import { REACTIONS } from '@lobby/shared';
+import { REACTIONS, type Gif } from '@lobby/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -27,6 +27,7 @@ import {
   type Message,
   type Picture,
 } from '../api';
+import { GifPicker, GifView, useGifKey } from '../gif';
 import { useDates, useT } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
 import {
@@ -50,6 +51,7 @@ interface Pending {
   body: string;
   replyTo: number | null;
   images: Picture[];
+  gif: Gif | null;
   failed: boolean;
 }
 
@@ -90,6 +92,8 @@ export function Room({
   const [editing, setEditing] = useState<Message | null>(null);
   const [removing, setRemoving] = useState<Message | null>(null);
   const [picker, setPicker] = useState<number | null>(null);
+  const gifs = useGifKey();
+  const [gifOpen, setGifOpen] = useState(false);
   const [group, setGroup] = useState(false);
   const [thread, setThread] = useState<number | null>(null);
   const [find, setFind] = useState<string | null>(null);
@@ -155,7 +159,7 @@ export function Room({
             const gone = l.find((m) => m.id === e.id && !m.deleted);
             return l.map((m) =>
               m.id === e.id
-                ? { ...m, deleted: true, body: '', images: [] }
+                ? { ...m, deleted: true, body: '', images: [], gif: null }
                 : gone && m.id === gone.thread_id
                   ? { ...m, replies: Math.max(0, m.replies - 1) }
                   : m,
@@ -211,6 +215,7 @@ export function Room({
         body: p.body,
         replyTo: p.replyTo,
         images: p.images.map((i) => i.id),
+        gif: p.gif,
       });
       merge([r.message], true);
     });
@@ -246,9 +251,11 @@ export function Room({
       body: value,
       replyTo: replying?.id ?? null,
       images: images.list,
+      gif: null,
       failed: false,
     });
   };
+  const closeGifs = useCallback(() => setGifOpen(false), []);
   const react = (m: Message, emoji: string) => {
     setPicker(null);
     void act(async () => {
@@ -396,6 +403,7 @@ export function Room({
                           <>
                             {m.body && <Prose text={m.body} />}
                             <Gallery images={m.images} by={m.author.name} />
+                            {m.gif && <GifView gif={m.gif} by={m.author.name} />}
                             {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
                           </>
                         )}
@@ -510,6 +518,7 @@ export function Room({
                         <div>
                           {p.body && <Prose text={p.body} />}
                           <Gallery images={p.images} by={me?.name ?? ''} />
+                          {p.gif && <GifView gif={p.gif} by={me?.name ?? ''} />}
                           {p.failed ? (
                             <button className="text-sm text-danger underline" onClick={() => void deliver(p)}>
                               {t('notSent')}
@@ -538,7 +547,7 @@ export function Room({
                     <span className="truncate">
                       {editing
                         ? t('edit')
-                        : `${t('replyTo')} ${replying?.author.name}: ${replying?.body || t('image')}`}
+                        : `${t('replyTo')} ${replying?.author.name}: ${replying?.body || (replying?.gif ? 'GIF' : t('image'))}`}
                     </span>
                     <button
                       type="button"
@@ -561,6 +570,17 @@ export function Room({
                 )}
                 <div className="flex items-end gap-2">
                   {!editing && <PickButton images={images} className="icon-btn size-11 shrink-0" />}
+                  {!editing && gifs && (
+                    <button
+                      type="button"
+                      className="icon-btn -ml-2 size-11 shrink-0 text-sm font-semibold"
+                      aria-label={t('gifPick')}
+                      title={t('gifPick')}
+                      onClick={() => setGifOpen(true)}
+                    >
+                      GIF
+                    </button>
+                  )}
                   <textarea
                     id="msg"
                     rows={1}
@@ -612,9 +632,28 @@ export function Room({
                     body,
                     replyTo: thread,
                     images: [],
+                    gif: null,
                     failed: false,
                   })
                 }
+              />
+            )}
+            {gifOpen && (
+              <GifPicker
+                onClose={closeGifs}
+                onPick={(gif) => {
+                  setGifOpen(false);
+                  setReplying(null);
+                  stick.current = true;
+                  void deliver({
+                    clientId: crypto.randomUUID(),
+                    body: '',
+                    replyTo: replying?.id ?? null,
+                    images: [],
+                    gif,
+                    failed: false,
+                  });
+                }}
               />
             )}
             {group && <GroupPeople id={id} others={c.others} onClose={() => setGroup(false)} />}
@@ -693,6 +732,7 @@ function Thread({
                     <>
                       {m.body && <Prose text={m.body} />}
                       <Gallery images={m.images} by={m.author.name} />
+                      {m.gif && <GifView gif={m.gif} by={m.author.name} />}
                     </>
                   )}
                 </div>

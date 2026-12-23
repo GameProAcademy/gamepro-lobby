@@ -38,7 +38,7 @@ export async function startOidc({ port = 0, clientId = 'gamepro-lobby-web', redi
     }
     if (url.pathname === '/oauth/jwks') return json(200, { keys: [jwk] });
     if (url.pathname === '/oauth/logout')
-      return res.writeHead(303, { location: url.searchParams.get('post_logout_redirect_uri') }).end();
+      return res.writeHead(303, { location: new URL('/', redirectUri).href }).end();
     if (url.pathname === '/oauth/authorize') {
       const p = Object.fromEntries(url.searchParams);
       if (p.client_id !== clientId || p.redirect_uri !== redirectUri || p.code_challenge_method !== 'S256')

@@ -1,5 +1,5 @@
 import { Hash, Lock, Mail, Pencil, Plus, UserPlus, Users } from 'lucide-react';
-import { PERMISSIONS } from '@lobby/shared';
+import { PERMISSIONS, type Gif } from '@lobby/shared';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ReportHelp } from '../ai';
@@ -13,6 +13,7 @@ import {
   type CommunityPage,
   type Picture,
 } from '../api';
+import { GifView } from '../gif';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { CoverPick, Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { RankList } from '../rank';
@@ -610,6 +611,7 @@ interface ReportRow {
   community: string | null;
   content: string | null;
   images: Picture[];
+  gif: Gif | null;
 }
 export function Moderation({ slug }: { slug?: string }) {
   const t = useT();
@@ -646,6 +648,7 @@ export function Moderation({ slug }: { slug?: string }) {
                     </blockquote>
                   )}
                   <Gallery images={r.images} by={t('reports')} />
+                  {r.gif && <GifView gif={r.gif} by={t('reports')} />}
                   {r.details && <p className="mt-2">{r.details}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button className="btn-soft" onClick={() => setOpen({ id: r.id, status: 'actioned' })}>

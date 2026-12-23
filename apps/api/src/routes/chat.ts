@@ -33,9 +33,10 @@ import { attach, IMAGES_OF } from './images';
 const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.deleted_at is null then m.body else '' end as body, m.deleted_at is not null as deleted,
     m.reply_to, m.thread_id, (select count(*) from messages x where x.thread_id = m.id and x.deleted_at is null)::int as replies, m.pinned, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
     case when m.deleted_at is null then ${IMAGES_OF('message', 'm.id')} else '[]' end as images,
+    case when m.deleted_at is null then m.gif end as gif,
     (select coalesce(json_agg(json_build_object('emoji', emoji, 'users', users)), '[]') from
       (select emoji, array_agg(user_id) as users from reactions where target_type = 'message' and target_id = m.id group by emoji) r) as reactions,
-    (select json_build_object('body', left(case when p.deleted_at is null then p.body else '' end, 120), 'name', pu.display_name)
+    (select json_build_object('body', case when p.deleted_at is not null then '' when p.body = '' and p.gif is not null then 'GIF' else left(p.body, 120) end, 'name', pu.display_name)
        from messages p join users pu on pu.id = p.author_id where p.id = m.reply_to) as parent
   from messages m join users u on u.id = m.author_id`;
 
@@ -58,7 +59,7 @@ export function chatRoutes(app: Hono<App>) {
         `select c.id, c.kind, c.name, c.last_message_at,
            (select coalesce(json_agg(${USER_CARD('u')}), '[]') from conversation_members o join users u on u.id = o.user_id
              where o.conversation_id = c.id and o.user_id <> $1) as others,
-           (select left(body, 90) from messages where conversation_id = c.id and deleted_at is null order by id desc limit 1) as preview,
+           (select case when gif is not null and body = '' then 'GIF' else left(body, 90) end from messages where conversation_id = c.id and deleted_at is null order by id desc limit 1) as preview,
            (select count(*) from messages x where x.conversation_id = c.id and x.author_id <> $1 and x.deleted_at is null and x.id > coalesce(rs.last_read_id, 0)) as unread
          from conversation_members cm join conversations c on c.id = cm.conversation_id
          left join read_states rs on rs.conversation_id = c.id and rs.user_id = $1
@@ -231,7 +232,7 @@ export function chatRoutes(app: Hono<App>) {
         : undefined;
       if (p.replyTo && !parent) throw notFound();
       const row = await db.one<{ id: number }>(
-        `insert into messages (conversation_id, author_id, client_id, body, reply_to, thread_id) values ($1,$2,$3,$4,$5,$6)
+        `insert into messages (conversation_id, author_id, client_id, body, reply_to, thread_id, gif) values ($1,$2,$3,$4,$5,$6,$7)
          on conflict (conversation_id, author_id, client_id) do nothing returning id`,
         [
           id,
@@ -240,6 +241,7 @@ export function chatRoutes(app: Hono<App>) {
           p.body,
           parent?.id ?? null,
           parent ? (parent.thread_id ?? parent.id) : null,
+          p.gif ? JSON.stringify(p.gif) : null,
         ],
       );
       if (!row) throw new ApiError(409, 'retry');

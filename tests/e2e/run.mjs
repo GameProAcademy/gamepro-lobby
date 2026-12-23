@@ -36,6 +36,7 @@ const vars = {
   TURNSTILE_SECRET: 'segredo',
   TURNSTILE_URL: `${oidc.issuer}/siteverify`,
   TURNSTILE_SITEKEY: '0x4AAAAAAAteste',
+  KLIPY_KEY: 'chavedeteste',
   VAPID_KEY: execFileSync('node', ['scripts/vapid.mjs'], { encoding: 'utf8' }),
 };
 const worker = spawn(
@@ -964,6 +965,92 @@ try {
     await bruno.screenshot({ path: `${SHOTS}/busca-390.png` });
     await box(bruno).fill('zzzzqx');
     await bruno.getByText('Nada encontrado.').last().waitFor();
+  });
+  await it('GIF: pede permissão uma vez, busca, envia ao vivo, pausa, e some se o provedor recusar', async () => {
+    // O provedor é de mentira; a CSP, o envio e o banco são reais.
+    const dot = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const asked = [];
+    let deny = false;
+    for (const p of [alice, bruno]) {
+      await p.route('https://static.klipy.com/**', (r) => {
+        asked.push(r.request().url());
+        return r.fulfill({ contentType: 'image/png', body: dot });
+      });
+      await p.route('https://api.klipy.com/**', (r) => {
+        const url = new URL(r.request().url());
+        asked.push(url.href);
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+        if (deny) return r.fulfill({ status: 403, headers: cors, body: '{}' });
+        const name = url.searchParams.get('q') ?? 'em alta';
+        const file = (ext) => ({
+          url: `https://static.klipy.com/ii/a1/${encodeURIComponent(name).replaceAll('%20', '-')}.${ext}`,
+          width: 480,
+          height: 270,
+          size: 90_000,
+        });
+        const sm = { webp: file('webp'), jpg: file('jpg') };
+        return r.fulfill({
+          headers: cors,
+          json: {
+            result: true,
+            data: {
+              data: [1, 2, 3].map((n) => ({
+                slug: `gif-${n}`,
+                title: `${name} ${n}`,
+                type: 'gif',
+                file: { hd: sm, sm },
+              })),
+              current_page: 1,
+              has_next: false,
+            },
+          },
+        });
+      });
+    }
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await bruno.setViewportSize({ width: 390, height: 844 });
+    for (const p of [alice, bruno]) {
+      await p.goto(`${ORIGIN}/c/${slug}`);
+      await p.getByRole('link', { name: 'general' }).click();
+      await field(p, 'Escreva uma mensagem').waitFor();
+    }
+    await bruno.waitForTimeout(400);
+    await bruno.screenshot({ path: `${SHOTS}/gif-caixa-390.png` });
+    await alice.getByRole('button', { name: 'Escolher GIF' }).click();
+    const dlg = alice.getByRole('dialog');
+    await dlg.getByText('KLIPY recebe o seu endereço IP').waitFor();
+    assert.equal(asked.length, 0, 'falou com o provedor antes da permissão');
+    await dlg.getByRole('button', { name: 'Mostrar GIFs' }).click();
+    await dlg.getByRole('button', { name: 'em alta 1' }).waitFor();
+    assert.equal(await dlg.getByRole('searchbox').getAttribute('placeholder'), 'Search KLIPY');
+    await dlg.getByRole('searchbox').fill('gol');
+    await dlg.getByRole('button', { name: 'gol 2' }).waitFor();
+    assert.ok(asked.some((u) => u.includes('q=gol') && u.includes('content_filter=high')));
+    await alice.waitForTimeout(600);
+    await alice.screenshot({ path: `${SHOTS}/gif-busca-1440.png` });
+    assert.deepEqual(await audit(alice), [], 'acessibilidade: GIFs');
+    await dlg.getByRole('button', { name: 'gol 2' }).click();
+    await alice.getByRole('button', { name: 'Pausar GIF. GIF: gol 2' }).click();
+    await alice.getByRole('button', { name: 'Animar GIF. GIF: gol 2' }).waitFor();
+    // Quem recebe também decide antes de o aparelho dele falar com o provedor.
+    const card = bruno.getByRole('listitem').filter({ hasText: 'GIF: gol 2' }).last();
+    await card.waitFor();
+    await bruno.screenshot({ path: `${SHOTS}/gif-permissao-390.png` });
+    await card.getByRole('button', { name: 'Mostrar GIFs' }).click();
+    await bruno.getByRole('button', { name: 'Pausar GIF. GIF: gol 2' }).waitFor();
+    assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral com GIF');
+    await bruno.waitForTimeout(400);
+    await bruno.screenshot({ path: `${SHOTS}/gif-390.png` });
+    deny = true;
+    await alice.getByRole('button', { name: 'Escolher GIF' }).click();
+    await dlg.getByRole('searchbox').fill('outro');
+    await alice.getByRole('button', { name: 'Escolher GIF' }).waitFor({ state: 'detached' });
+    await field(alice, 'Escreva uma mensagem').fill('Sem GIF, o chat segue.');
+    await alice.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await bruno.getByText('Sem GIF, o chat segue.').waitFor();
   });
   await it('acessibilidade: nenhuma falha WCAG A ou AA nas telas principais, em mesa e celular', async () => {
     const guest = await person('visitante', { width: 390, height: 900 }, 'reduce');

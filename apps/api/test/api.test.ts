@@ -1543,6 +1543,49 @@ describe('administração e privacidade', () => {
     await sql.query(`delete from lfg_sessions where title like 'Procuro supl%'`);
     expect(await titles('', 'paginado')).toEqual([]);
   });
+  it('GIF: só do provedor, some ao remover, vai na denúncia e a chave só chega a quem entrou', async () => {
+    const gif = {
+      slug: 'gol-662',
+      title: 'Gol!',
+      url: 'https://static.klipy.com/ii/935d/14/af/eUbp2uNc.webp',
+      still: 'https://static.klipy.com/ii/935d/14/af/LyWpim71.jpg',
+      width: 498,
+      height: 280,
+    };
+    env.KLIPY_KEY = 'chave-de-teste';
+    expect((await call(alice, 'GET', '/api/me')).body.user.gifs).toBe('chave-de-teste');
+    expect(JSON.stringify((await call('', 'GET', '/api/me')).body)).not.toContain('chave-de-teste');
+    delete env.KLIPY_KEY;
+    expect((await call(alice, 'GET', '/api/me')).body.user.gifs).toBeNull();
+    const room = (await call(alice, 'POST', '/api/conversations', { userIds: [C.id], name: 'GIFs' })).body.id;
+    const base = `/api/conversations/${room}/messages`;
+    const send = (g: object | null, body = '') =>
+      call(alice, 'POST', base, { clientId: randomUUID(), body, gif: g });
+    expect((await send({ ...gif, url: 'https://evil.example/x.webp' })).status).toBe(422);
+    expect((await send(null)).status).toBe(422);
+    const sent = await send(gif);
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.gif).toEqual(gif);
+    const id = sent.body.message.id as number;
+    const answer = await call(carla, 'POST', base, {
+      clientId: randomUUID(),
+      body: 'boa',
+      replyTo: id,
+    });
+    expect(answer.body.message.parent.body).toBe('GIF');
+    await call(carla, 'DELETE', `/api/messages/${answer.body.message.id}`);
+    const inbox = (await call(carla, 'GET', '/api/conversations')).body.conversations;
+    expect(inbox.find((x: Json) => x.id === room).preview).toBe('GIF');
+    const report = { targetType: 'message', targetId: String(id), reason: 'other', details: 'gif' };
+    expect((await call(carla, 'POST', '/api/reports', report)).status).toBe(201);
+    const queue = (await call(carla, 'GET', '/api/reports')).body.reports;
+    const row = queue.find((r: Json) => r.target_id === String(id));
+    expect(row.gif).toEqual(gif);
+    await call(carla, 'POST', `/api/reports/${row.id}`, { status: 'dismissed', reason: 'fim do teste' });
+    await call(alice, 'DELETE', `/api/messages/${id}`);
+    const after = (await call(carla, 'GET', base)).body.messages.find((m: Json) => m.id === id);
+    expect([after.deleted, after.gif]).toEqual([true, null]);
+  });
   it('comunidades no painel: destaca, remove com aviso e traz de volta só o que a equipe tirou', async () => {
     const act = (c: string, id: string, data: object) =>
       call(c, 'POST', `/api/admin/communities/${id}`, data);

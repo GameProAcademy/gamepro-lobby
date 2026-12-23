@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { gif } from './gif';
 
 export const LOCALES = ['pt-BR', 'pt-PT', 'en', 'es', 'fr'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -351,8 +352,9 @@ export const input = {
       body: z.string().trim().max(4000),
       replyTo: z.number().int().positive().nullish(),
       images,
+      gif: gif.nullish(),
     })
-    .refine((m) => m.body || m.images.length),
+    .refine((m) => m.body || m.images.length || m.gif),
   react: z.object({ emoji: z.enum(REACTIONS) }),
   lfg: z.object({
     gameId: z.string().max(40),
@@ -411,3 +413,5 @@ export const input = {
     details: z.string().trim().max(1000).default(''),
   }),
 };
+
+export * from './gif';

@@ -66,7 +66,8 @@ export function moderationRoutes(app: Hono<App>) {
              when 'user' then (select handle from users where id::text = r.target_id) end as content,
            case r.target_type when 'topic' then ${IMAGES_OF('topic', '(select id from topics where id::text = r.target_id)')}
              when 'reply' then ${IMAGES_OF('reply', '(select id from replies where id::text = r.target_id)')}
-             when 'message' then ${IMAGES_OF('message', '(select id from messages where id::text = r.target_id)')} else '[]' end as images
+             when 'message' then ${IMAGES_OF('message', '(select id from messages where id::text = r.target_id)')} else '[]' end as images,
+           case when r.target_type = 'message' then (select gif from messages where id::text = r.target_id) end as gif
          from reports r join users u on u.id = r.reporter_id left join communities c on c.id = r.community_id
          where r.status = 'open' and ($1::uuid is null or r.community_id = $1) order by r.id limit 100`,
         [community],

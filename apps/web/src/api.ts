@@ -1,4 +1,4 @@
-import type { LinkKind, AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
+import type { Gif, LinkKind, AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export interface Card {
@@ -25,6 +25,8 @@ export interface Me extends Card {
   ai_enabled: boolean;
   /** Ligada pela pessoa e pela administração: só então os botões de IA aparecem. */
   ai: boolean;
+  /** Chave dos GIFs; nula quando o recurso está desligado. */
+  gifs: string | null;
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
   xp: number;
   xpFloor: number;
@@ -138,6 +140,7 @@ export interface Message {
   edited_at: string | null;
   author: Card;
   images: Picture[];
+  gif: Gif | null;
   reactions: { emoji: string; users: string[] }[];
   parent: { body: string; name: string } | null;
 }

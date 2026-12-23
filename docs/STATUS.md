@@ -44,6 +44,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
 - Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
+- GIFs no chat pelo KLIPY: permissão por aparelho antes de falar com o provedor, filtro no nível mais alto, pausa, denúncia com o GIF. Só no chat; a conversa em janela mostra, mas não envia. No E2E o provedor é simulado
 - Conversa a partir de uma mensagem do chat (threads), com contagem ao vivo e aviso a quem foi respondido
 - Perfil com contas externas e atividade recente; início com jogadores dos mesmos jogos
 - Painel: comunidades (destacar, remover com motivo, trazer de volta)
@@ -55,6 +56,5 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 
 ## Não iniciado
 
-- GIFs e imagens animadas (provedor escolhido: KLIPY; falta a chave)
 - Teste com leitor de tela, por uma pessoa
 - Voz: fase 2, com plano em [VOICE.md](VOICE.md)
