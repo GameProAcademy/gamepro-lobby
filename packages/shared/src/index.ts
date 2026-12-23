@@ -343,7 +343,18 @@ export const input = {
     /** Endereço do vídeo ou canal; obrigatório em "assistir juntos". */
     media: z.string().max(300).nullish(),
     capacity: z.number().int().min(2).max(10000).nullish(),
+    cover: z.uuid().nullish(),
   }),
+  eventEdit: z
+    .object({
+      title: text(3, 100),
+      description: z.string().trim().max(4000),
+      startsAt: z.iso.datetime(),
+      endsAt: z.iso.datetime(),
+      capacity: z.number().int().min(2).max(10000).nullable(),
+      cover: z.uuid().nullable(),
+    })
+    .partial(),
   aiDraft: z.object({ kind: z.enum(['topic', 'event', 'lfg']), notes: text(10, 3000) }),
   aiAsk: z.object({ question: text(5, 300) }),
   pushDevice: z.object({

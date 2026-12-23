@@ -26,7 +26,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation } from 'react-router';
 import { api, openSocket, queryClient, signIn, useApi, useMe, type Me } from './api';
 import { Celebrations } from './celebrate';
-import { initialLocale, LocaleContext, useT, type Key } from './i18n';
+import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
 import './styles.css';
 import { Avatar, Loading, Modal, Toasts, useAct, XpBar } from './ui';
 
@@ -55,6 +55,7 @@ const EventDetail = lazy(() => play().then((m) => ({ default: m.EventDetail })))
 const Watch = lazy(() => import('./pages/watch').then((m) => ({ default: m.Watch })));
 const Games = lazy(() => play().then((m) => ({ default: m.Games })));
 const Assistant = lazy(() => import('./ai').then((m) => ({ default: m.Assistant })));
+const Appeals = lazy(() => import('./pages/appeals').then((m) => ({ default: m.Appeals })));
 const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
 type Item = { to: string; key: Key; icon: typeof House; auth?: boolean };
@@ -116,6 +117,7 @@ function Shell() {
   const { pathname } = useLocation();
   const qc = useQueryClient();
   const act = useAct();
+  const { when } = useDates();
   const id = me?.id;
   useEffect(() => {
     setMenu(false);
@@ -238,6 +240,19 @@ function Shell() {
           </div>
         </header>
         <main id="main" tabIndex={-1} className="px-4 py-6 pb-28 outline-none lg:px-8 lg:py-8">
+          {me?.suspended_until && Date.parse(me.suspended_until) > Date.now() && pathname !== '/appeals' && (
+            <p
+              role="status"
+              className="panel mb-6 flex flex-wrap items-center justify-between gap-3 border-danger/50 px-4 py-3"
+            >
+              <span>
+                {t('suspendedNote')} {when(me.suspended_until)}.
+              </span>
+              <Link to="/appeals" className="btn-soft">
+                {t('appeal')}
+              </Link>
+            </p>
+          )}
           <Suspense fallback={<Loading />}>
             <Outlet />
           </Suspense>
@@ -347,6 +362,7 @@ function Root() {
             <Route path="events/:id" element={<EventDetail />} />
             <Route path="watch/:id" element={<WatchDoor />} />
             <Route path="games" element={<Games />} />
+            <Route path="appeals" element={<Appeals />} />
             <Route path="admin" element={<Admin />} />
             <Route path="*" element={<Missing />} />
           </Route>

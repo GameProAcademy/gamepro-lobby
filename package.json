@@ -15,18 +15,20 @@
     "build": "pnpm --filter @lobby/web build",
     "migrate": "node scripts/migrate.mjs",
     "e2e": "node tests/e2e/run.mjs",
+    "load": "node tests/load/run.mjs",
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "eslint": "^10.17.0",
-    "typescript-eslint": "^8.77.0",
     "@eslint/js": "^10.0.0",
+    "axe-core": "^4.14.1",
+    "eslint": "^10.17.0",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1",
+    "playwright": "1.66.1",
     "prettier": "^3.10.3",
     "typescript": "~6.0.0",
-    "pg": "^8.23.1",
-    "jose": "^6.3.1",
-    "playwright": "1.66.1",
-    "wrangler": "^4.176.2",
-    "vitest": "^5.1.2"
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2"
   }
 }

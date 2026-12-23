@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { startOidc } from '../mock-oidc.mjs';
 
@@ -56,6 +57,19 @@ const browser = await chromium.launch(
   // Chromium completo: a versão reduzida (headless shell) nega notificações sem perguntar.
   process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : { channel: 'chromium' },
 );
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+/** Regras WCAG 2.0 a 2.2, níveis A e AA. Devolve só o que está errado. */
+const audit = async (page) => {
+  await page.evaluate(AXE);
+  return page.evaluate(async () => {
+    const { violations } = await window.axe.run(document, {
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+    });
+    return violations.flatMap((v) =>
+      v.nodes.map((n) => `${v.id} (${v.impact}): ${n.html.slice(0, 140)} | ${n.any[0]?.message ?? ''}`),
+    );
+  });
+};
 const problems = [];
 let step = 'início';
 const it = async (name, fn) => {
@@ -367,9 +381,34 @@ try {
     await loaded(bruno, bruno.getByRole('img', { name: /Imagem de Alice/ }).last());
     await bruno.screenshot({ path: `${SHOTS}/chat-imagem.png` });
     // Arquivo que não é imagem de verdade
-    writeFileSync(photo, 'isto não é uma foto');
-    await alice.getByTestId('pick').setInputFiles(photo);
+    const fake = `${SHOTS}/falsa.jpg`;
+    writeFileSync(fake, 'isto não é uma foto');
+    await alice.getByTestId('pick').setInputFiles(fake);
     await alice.getByText('Não consegui ler esta imagem').waitFor();
+  });
+  await it('evento: edição pela tela com capa nova, e quem confirmou é avisado da mudança de horário', async () => {
+    await alice.goto(`${ORIGIN}/events`);
+    await alice.getByRole('link', { name: 'Treino aberto de execuções' }).first().click();
+    await alice.getByRole('button', { name: 'Editar' }).click();
+    const dlg = alice.getByRole('dialog');
+    await dlg.getByTestId('pick').setInputFiles(`${SHOTS}/foto.jpg`);
+    await dlg.getByAltText('Prévia da imagem').waitFor();
+    const later = (h) =>
+      alice.evaluate((n) => {
+        const d = new Date(Date.now() + n * 3_600_000);
+        return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+      }, h);
+    await field(dlg, 'Começa em').fill(await later(48));
+    await field(dlg, 'Termina em').fill(await later(50));
+    await dlg.getByRole('button', { name: 'Salvar' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    await alice.locator('main section img[src^="/media/"]').first().waitFor();
+    await alice.screenshot({ path: `${SHOTS}/evento-1440.png` });
+    await bruno.goto(`${ORIGIN}/notifications`);
+    await bruno.getByText('mudou o horário de um evento').first().waitFor();
+    await bruno.goto(`${ORIGIN}/events`);
+    await bruno.locator('main ul img[src^="/media/"]').first().waitFor();
+    await bruno.screenshot({ path: `${SHOTS}/eventos-390.png` });
   });
   await it('grupo entre amigos, cargo com permissões e ranking da comunidade', async () => {
     const ids = Object.fromEntries(
@@ -500,6 +539,23 @@ try {
     await alice.getByRole('log').getByText('que virada!').waitFor();
     await bruno.getByRole('button', { name: '🔥' }).first().click();
     await alice.locator('.cheer').first().waitFor({ state: 'attached' });
+    // Passar o controle: Bruno dirige e Alice passa a acompanhar; ele devolve e tudo volta ao normal.
+    await alice.getByRole('button', { name: 'Passar o controle' }).click();
+    await alice.getByRole('dialog').getByRole('button', { name: 'Escolher' }).click();
+    await bruno.getByText('Você controla').waitFor();
+    await alice.getByText('Você acompanha quem controla a sala').waitFor();
+    await bruno.evaluate(() => window.fake.set(true, 300));
+    await until(
+      alice,
+      () => window.fake.on && window.fake.getCurrentTime() > 299 && window.fake.getCurrentTime() < 400,
+      'Alice acompanha Bruno',
+    );
+    await alice.screenshot({ path: `${SHOTS}/controle-1440.png` });
+    await bruno.getByRole('button', { name: 'Devolver o controle' }).click();
+    await alice.getByText('Você controla').waitFor();
+    await bruno.getByText('Você acompanha quem controla a sala').waitFor();
+    await alice.evaluate(() => window.fake.set(true, 1700));
+    await until(bruno, () => window.fake.getCurrentTime() > 1699, 'Alice voltou a dirigir');
     await alice.screenshot({ path: `${SHOTS}/sala-1440.png` });
     await bruno.evaluate(() => window.scrollTo(0, 0));
     await bruno.screenshot({ path: `${SHOTS}/sala-390.png` });
@@ -546,7 +602,7 @@ try {
     await alice.evaluate(() => window.tw.jump(2700));
     await until(bruno, () => window.tw.getCurrentTime() > 2699, 'avanço da Twitch chega');
     await bruno.evaluate(() => window.tw.start());
-    await bruno.getByText('Você acompanha o anfitrião').waitFor();
+    await bruno.getByText('Você acompanha quem controla').waitFor();
     // Calendário e arquivo
     await alice.goto(`${ORIGIN}/events`);
     await alice.getByRole('button', { name: 'Calendário' }).click();
@@ -596,19 +652,59 @@ try {
     await row.getByText('Suspenso até').waitFor();
     await bruno.goto(`${ORIGIN}/notifications`);
     await bruno.getByText('Sua conta foi suspensa').waitFor();
-    await row.getByRole('button', { name: 'Encerrar suspensão' }).click();
-    await field(dlg, 'Motivo (a pessoa vê)').fill('fim do teste');
-    await dlg.getByRole('button', { name: 'Encerrar suspensão' }).click();
+    // O suspenso recorre pela faixa do topo; a administração aceita e a conta volta.
+    await bruno.getByRole('main').getByRole('link', { name: 'Recorrer' }).click();
+    await bruno.getByText('teste do painel').waitFor();
+    await bruno.getByRole('textbox').fill('Foi um engano, peço que revejam a decisão.');
+    await bruno.screenshot({ path: `${SHOTS}/recurso-390.png` });
+    assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral no recurso');
+    await bruno.getByRole('button', { name: 'Enviar recurso' }).click();
+    await bruno.getByText('Em análise').waitFor();
+    await carla.getByRole('tab', { name: 'Denúncias' }).click();
+    await carla.getByText('peço que revejam').waitFor();
+    await carla.screenshot({ path: `${SHOTS}/fila-recursos-1440.png` });
+    await carla.getByRole('button', { name: 'Aceitar e desfazer' }).click();
+    await field(dlg, 'Resposta (a pessoa vai ler)').fill('Revisamos e você tem razão.');
+    await dlg.getByRole('button', { name: 'Confirmar' }).click();
+    await carla.getByText('Nenhum recurso em aberto').waitFor();
+    await bruno.goto(`${ORIGIN}/appeals`);
+    await bruno.getByText('Revisamos e você tem razão.').waitFor();
+    // Regras: ligar outro valor na tela muda o que as pessoas leem.
+    await carla.getByRole('tab', { name: 'XP e conquistas' }).click();
+    await carla
+      .getByRole('listitem')
+      .filter({ hasText: 'Boa de Papo' })
+      .getByRole('button', { name: 'Editar' })
+      .click();
+    await field(dlg, 'Meta').fill('30');
+    await dlg.getByRole('button', { name: 'Salvar' }).click();
+    await carla.getByText('Publique 30 respostas').waitFor();
+    await bruno.goto(`${ORIGIN}/achievements`);
+    await bruno.getByText('Publique 30 respostas').waitFor();
+    await carla.getByRole('tab', { name: 'Saúde' }).click();
+    await carla.getByText('Limites gratuitos').waitFor();
+    await carla.getByRole('tab', { name: 'Usuários' }).click();
+    await carla.getByRole('searchbox').fill('bruno');
     await row.getByRole('button', { name: 'Suspender' }).waitFor();
     await carla.getByRole('tab', { name: 'Auditoria' }).click();
     await carla.getByText('Suspendeu uma conta').first().waitFor();
     for (const width of [360, 768, 1440]) {
       await carla.setViewportSize({ width, height: 900 });
-      for (const name of ['Visão geral', 'Usuários', 'Denúncias', 'Jogos', 'GamePro AI', 'Auditoria']) {
+      for (const name of [
+        'Visão geral',
+        'Usuários',
+        'Denúncias',
+        'Jogos',
+        'XP e conquistas',
+        'GamePro AI',
+        'Saúde',
+        'Auditoria',
+      ]) {
         await carla.getByRole('tab', { name }).click();
         await carla.waitForTimeout(250);
         assert.ok((await overflow(carla)) <= 0, `rolagem lateral em ${name} a ${width}px`);
-        if (width !== 768) await carla.screenshot({ path: `/tmp/admin-${width}-${name}.png` });
+        if (width === 1440) assert.deepEqual(await audit(carla), [], `acessibilidade: ${name}`);
+        if (width !== 768) await carla.screenshot({ path: `${SHOTS}/admin-${width}-${name}.png` });
       }
     }
     await alice.goto(`${ORIGIN}/admin`);
@@ -792,6 +888,69 @@ try {
     await dora.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
     assert.equal(await count(), 0);
     await ctx.close();
+  });
+  await it('acessibilidade: nenhuma falha WCAG A ou AA nas telas principais, em mesa e celular', async () => {
+    const guest = await person('visitante', { width: 390, height: 900 }, 'reduce');
+    const found = [];
+    const first = async (page, path) => {
+      await page.goto(ORIGIN + path);
+      return page.locator('main ul a').first().getAttribute('href');
+    };
+    const event = await first(alice, '/events');
+    const watch = (await sql.query('select event_id as id from watch_parties limit 1')).rows[0].id;
+    const room = (await sql.query(`select id from conversations where kind = 'channel' limit 1`)).rows[0].id;
+    for (const [page, width, routes] of [
+      [
+        alice,
+        1440,
+        [
+          '/',
+          '/communities',
+          `/c/${slug}`,
+          `/c/${slug}/chat/${room}`,
+          '/forum',
+          topic,
+          '/lfg',
+          '/events',
+          event,
+          `/watch/${watch}`,
+          '/games',
+          '/messages',
+          '/friends',
+          '/achievements',
+          '/ranking',
+          '/assistant',
+          '/settings',
+          '/notifications',
+          '/appeals',
+          '/u/alice',
+        ],
+      ],
+      [guest, 390, ['/', '/communities', `/c/${slug}`, '/forum', topic, '/events', '/games']],
+      [alice, 390, ['/', `/c/${slug}/chat/${room}`, '/lfg', '/settings', '/achievements']],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const r of routes) {
+        await page.goto(r.startsWith('http') ? r : ORIGIN + r);
+        await page.locator('main h1').first().waitFor({ state: 'attached' });
+        await page.waitForLoadState('networkidle').catch(() => {});
+        await page.waitForTimeout(500);
+        found.push(...(await audit(page)).map((v) => `${r} ${width}px ${v}`));
+      }
+    }
+    // Janelas de escrita, que só existem depois do clique.
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    for (const [path, name] of [
+      ['/communities', 'Criar comunidade'],
+      ['/events', 'Criar evento'],
+      ['/lfg', 'Abrir vaga'],
+    ]) {
+      await alice.goto(ORIGIN + path);
+      await alice.getByRole('button', { name }).first().click();
+      await alice.waitForTimeout(500);
+      found.push(...(await audit(alice)).map((v) => `${path} ${name}: ${v}`));
+    }
+    assert.deepEqual([...new Set(found)], []);
   });
   await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');

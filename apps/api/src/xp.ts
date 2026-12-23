@@ -3,6 +3,7 @@ import {
   levelForXp,
   tierForLevel,
   XP_RULES,
+  type Achievement,
   type Metric,
   type XpAction,
   type XpRule,
@@ -24,7 +25,9 @@ export async function award(
   ref: string,
   ctx: { gameId?: string | null; communityId?: string | null } = {},
 ): Promise<void> {
-  const rule: XpRule = XP_RULES[action];
+  const rule: XpRule =
+    (await db.one<XpRule>('select xp, daily, cooldown from xp_rules where action = $1', [action])) ??
+    XP_RULES[action];
   // A linha de progresso é a trava: concessões simultâneas da mesma pessoa entram em fila.
   await db.q('insert into user_progress (user_id) values ($1) on conflict do nothing', [userId]);
   await db.q('select 1 from user_progress where user_id = $1 for update', [userId]);
@@ -33,12 +36,12 @@ export async function award(
        from xp_transactions where user_id = $1 and action = $2 and created_at >= date_trunc('day', now(), 'UTC')`,
     [userId, action, rule.cooldown],
   );
-  if (usage && usage.n < rule.daily && !(rule.cooldown > 0 && usage.recent))
+  if (rule.xp && usage && usage.n < rule.daily && !(rule.cooldown > 0 && usage.recent))
     await credit(db, userId, action, ref, rule.xp, ctx);
   await unlock(db, env, userId);
 }
 
-async function credit(
+export async function credit(
   db: Db,
   userId: string,
   action: string,
@@ -59,7 +62,7 @@ async function credit(
   const xp = (before?.xp ?? 0) + amount;
   const level = levelForXp(xp);
   await db.q('update user_progress set xp = $2, level = $3 where user_id = $1', [userId, xp, level]);
-  if (action !== 'achievement') await celebrate(db, userId, 'xp', { action, amount });
+  if (action !== 'achievement' && amount > 0) await celebrate(db, userId, 'xp', { action, amount });
   if (level > (before?.level ?? 1))
     await celebrate(db, userId, 'level', { level, tier: tierForLevel(level).id });
   return true;
@@ -104,8 +107,8 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
       ])
     ).map((r) => r.id),
   );
-  const pending = ACHIEVEMENTS.filter((a) => !have.has(a.id));
-  if (!pending.length) return;
+  if (have.size === ACHIEVEMENTS.length) return;
+  const pending = (await achievements(db)).filter((a) => a.active && !have.has(a.id));
   const m = await metrics(db, env, userId);
   for (const a of pending) {
     if ((m[a.metric] ?? 0) < a.goal) continue;
@@ -114,9 +117,41 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
       [userId, a.id],
     );
     if (!row) continue;
-    await celebrate(db, userId, 'achievement', { id: a.id, xp: a.xp, rarity: a.rarity });
-    await credit(db, userId, 'achievement', a.id, a.xp);
+    await celebrate(db, userId, 'achievement', { id: a.id, xp: a.xp, rarity: a.rarity, goal: a.goal });
+    if (a.xp) await credit(db, userId, 'achievement', a.id, a.xp);
   }
+}
+
+/** Conquistas com os ajustes da administração por cima do padrão. */
+export async function achievements(db: Db): Promise<(Achievement & { active: boolean })[]> {
+  const own = new Map(
+    (
+      await db.q<{ id: string; xp: number; goal: number; active: boolean }>(
+        'select id, xp, goal, active from achievement_rules',
+      )
+    ).map((r) => [r.id, r]),
+  );
+  return ACHIEVEMENTS.map((a) => ({ ...a, active: true, ...own.get(a.id) }));
+}
+export async function rules(db: Db): Promise<Record<string, XpRule>> {
+  const own = await db.q<XpRule & { action: string }>('select action, xp, daily, cooldown from xp_rules');
+  return {
+    ...XP_RULES,
+    ...Object.fromEntries(
+      own.map(({ action, xp, daily, cooldown }) => [action, { xp, daily, cooldown }] as const),
+    ),
+  };
+}
+
+/** Correção manual da administração, com motivo na auditoria. Nunca deixa o saldo negativo. */
+export async function adjust(db: Db, userId: string, amount: number, ref: string): Promise<number> {
+  await db.q('insert into user_progress (user_id) values ($1) on conflict do nothing', [userId]);
+  const p = await db.one<{ xp: number }>('select xp from user_progress where user_id = $1 for update', [
+    userId,
+  ]);
+  const real = Math.max(amount, -(p?.xp ?? 0));
+  if (real) await credit(db, userId, 'adjustment', ref, real);
+  return real;
 }
 
 /** Reverte o XP ligado a um conteúdo removido pela moderação. */

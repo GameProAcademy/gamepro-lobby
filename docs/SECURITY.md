@@ -14,7 +14,7 @@
 | SQL injection                     | somente consultas parametrizadas                                                                | revisão                    |
 
 Os limites por minuto usam o binding `ratelimits` da Cloudflare e **não são exercitados pelos testes automatizados**.
-Não houve teste de intrusão externo nem teste de carga.
+Não houve teste de intrusão externo.
 
 Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros.
 

@@ -14,7 +14,7 @@ import {
   type Picture,
 } from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
-import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
+import { CoverPick, Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { RankList } from '../rank';
 import {
   AuditList,
@@ -38,6 +38,7 @@ import {
   useGame,
   type AuditRow,
 } from '../ui';
+import { AppealQueue } from './appeals';
 import { NewTopic, TopicList } from './forum';
 
 export function CommunityTile({ c }: { c: CommunityCard }) {
@@ -278,19 +279,17 @@ function EditCommunity({
 }) {
   const t = useT();
   const cover = useImages(1, 1600);
-  const [old, setOld] = useState(c.cover);
   return (
     <Modal title={t('editCommunity')} onClose={onClose}>
       <Form
         action={t('save')}
         onSubmit={async (f) => {
-          const next = cover.ids[0] ?? old;
           const ok = await onSave({
             name: str(f, 'name'),
             description: str(f, 'description'),
             rules: str(f, 'rules'),
             visibility: str(f, 'visibility'),
-            ...(next === c.cover ? {} : { cover: next }),
+            ...cover.change(c.cover),
           });
           if (ok) onClose();
         }}
@@ -319,22 +318,7 @@ function EditCommunity({
         <Field label={t('rules')}>
           <textarea name="rules" className="field" rows={3} maxLength={4000} defaultValue={c.rules} />
         </Field>
-        {old && !cover.list.length && (
-          <img
-            src={mediaUrl(old)}
-            alt={t('imagePreview')}
-            className="h-28 w-full rounded-lg border border-line object-cover"
-          />
-        )}
-        <Picked images={cover} />
-        <div className="flex flex-wrap gap-2">
-          <PickButton images={cover}>{t(old ? 'changeCover' : 'addCover')}</PickButton>
-          {old && !cover.list.length && (
-            <button type="button" className="btn-ghost" onClick={() => setOld(null)}>
-              {t('removeCover')}
-            </button>
-          )}
-        </div>
+        <CoverPick images={cover} current={c.cover} />
       </Form>
     </Modal>
   );
@@ -434,15 +418,22 @@ export function Community() {
                     <span className="btn-soft" role="status">
                       {t('pending')}
                     </span>
+                  ) : c.status === 'banned' ? (
+                    <Link to="/appeals" className="btn-soft">
+                      {t('appeal')}
+                    </Link>
                   ) : (
-                    c.status !== 'banned' && (
-                      <button className="btn-main" onClick={() => void run('/join', 'POST')}>
-                        {t(c.visibility === 'public' ? 'join' : 'requestJoin')}
-                      </button>
-                    )
+                    <button className="btn-main" onClick={() => void run('/join', 'POST')}>
+                      {t(c.visibility === 'public' ? 'join' : 'requestJoin')}
+                    </button>
                   )}
                 </div>
               </PageHead>
+              {c.status === 'banned' && (
+                <p role="status" className="-mt-3 mb-5 text-danger">
+                  {t('err_banned')}
+                </p>
+              )}
               <p className="-mt-3 max-w-[72ch] text-dim">{c.description}</p>
               <p className="mt-4 flex flex-wrap gap-x-5 text-dim">
                 <GameTag id={c.game_id} />
@@ -675,6 +666,7 @@ export function Moderation({ slug }: { slug?: string }) {
           )
         }
       </Load>
+      <AppealQueue {...(slug ? { slug } : {})} />
       {slug && (
         <>
           <h2 className="mt-8 mb-3 text-lg">{t('auditLog')}</h2>

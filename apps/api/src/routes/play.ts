@@ -11,7 +11,10 @@ import {
   mustCan,
   mustRead,
   notify,
+  push,
 } from '../access';
+import { deliver, letters } from '../push';
+import { attach } from './images';
 import { calendarFile } from '../calendar';
 import type { Db } from '../db';
 import { publisher } from '../human';
@@ -26,10 +29,42 @@ import {
   uuid,
   writer,
   type App,
+  type Ctx,
   type User,
 } from '../http';
 import { scheduleReminder } from '../reminders';
 import { award } from '../xp';
+
+/** Quem dirige o vídeo agora. Saiu do evento, o controle volta sozinho ao anfitrião. */
+const DRIVER = `coalesce((select p.user_id from event_participants p where p.event_id = w.event_id and p.user_id = w.controller_id), e.host_id)`;
+
+async function setCover(db: Db, user: User, ids: string[], cover: string) {
+  await attach(db, user, [cover], 'event', ids[0] ?? '');
+  await db.q('update events set cover = $2 where id = any($1::uuid[])', [ids, cover]);
+}
+
+/** Avisa todos os confirmados de uma vez: um evento pode ter milhares. Mesmas regras de `notify`. */
+async function tell(c: Ctx, db: Db, actor: User, id: string, data: Record<string, unknown>, key: string) {
+  const told = (
+    await db.q<{ user_id: string }>(
+      `insert into notifications (user_id, category, actor_id, link, data, dedupe_key)
+       select p.user_id, 'event', $2, '/events/' || $1, $3, $4 from event_participants p
+        where p.event_id = $1::uuid and p.user_id <> $2
+          and not exists (select 1 from notification_prefs f where f.user_id = p.user_id and f.category = 'event' and not f.enabled)
+          and not exists (select 1 from blocks b where b.blocker_id = p.user_id and b.blocked_id = $2)
+       on conflict (user_id, dedupe_key) do nothing returning user_id`,
+      [id, actor.id, JSON.stringify(data), key],
+    )
+  ).map((t) => t.user_id);
+  after(c, () => Promise.allSettled(told.slice(0, 500).map((u) => push(c, u, { t: 'notify' }))));
+  const mail = await letters(c.env, db, told, {
+    category: 'event',
+    actorId: actor.id,
+    link: `/events/${id}`,
+    data,
+  });
+  if (mail.length) after(c, () => deliver(c.env, mail));
+}
 
 export function playRoutes(app: Hono<App>) {
   app.get('/api/lfg', async (c) => {
@@ -306,22 +341,94 @@ export function playRoutes(app: Hono<App>) {
         }
         ids.push(id);
       }
+      if (p.cover) await setCover(db, user, ids, p.cover);
       return ids;
     });
     after(c, () => Promise.all(ids.map((id, i) => scheduleReminder(c.env, id, p.dates[i]?.startsAt ?? ''))));
     return c.json({ id: ids[0], ids }, 201);
   });
 
-  /** Quem controla a sala: o anfitrião. Devolve também a conversa, por onde o estado é distribuído. */
-  const control = async (db: Db, id: string, user: User) => {
-    const e = await db.one<{ host_id: string; over: boolean; synced: boolean; room: string }>(
-      `select e.host_id, (e.canceled_at is not null or e.ends_at < now()) as over, w.synced, v.id as room
+  // Editar: mesmas regras de criar. Mudou o horário, os confirmados são avisados e o lembrete é remarcado.
+  app.patch('/api/events/:id', async (c) => {
+    const user = await writer(c);
+    const p = await body(c, input.eventEdit);
+    const id = uuid(c.req.param('id'));
+    const moved = await c.get('db').tx(async (db) => {
+      const e = await db.one<{
+        community_id: string | null;
+        host_id: string;
+        title: string;
+        starts_at: Date;
+        ends_at: Date;
+        participant_count: number;
+        cover: string | null;
+        over: boolean;
+      }>(
+        `select community_id, host_id, title, starts_at, ends_at, participant_count, cover,
+                (canceled_at is not null or ends_at < now()) as over from events where id = $1 for update`,
+        [id],
+      );
+      if (!e) throw notFound();
+      if (e.host_id !== user.id) {
+        if (!e.community_id) throw forbidden();
+        mustCan(await communityAccess(db, { id: e.community_id }, user), 'manage_events');
+      }
+      if (e.over) throw new ApiError(409, 'event_over');
+      const start = p.startsAt ? new Date(p.startsAt) : e.starts_at;
+      const end = p.endsAt ? new Date(p.endsAt) : e.ends_at;
+      const changed = start.getTime() !== e.starts_at.getTime();
+      if (
+        end <= start ||
+        end.getTime() < Date.now() ||
+        end.getTime() - start.getTime() > 14 * 864e5 ||
+        (changed && (start.getTime() < Date.now() - 300_000 || start.getTime() > Date.now() + 365 * 864e5))
+      )
+        throw new ApiError(422, 'invalid_date');
+      if (p.capacity && p.capacity < e.participant_count) throw new ApiError(409, 'capacity_low');
+      await db.q(
+        `update events set title = coalesce($2, title), description = coalesce($3, description), starts_at = $4, ends_at = $5,
+                capacity = case when $6 then $7 else capacity end where id = $1`,
+        [id, p.title, p.description, start, end, p.capacity !== undefined, p.capacity ?? null],
+      );
+      if (p.cover !== undefined && p.cover !== e.cover) {
+        // A imagem solta só some se nenhuma outra data da série a usa.
+        await db.q('update events set cover = null where id = $1', [id]);
+        if (e.cover)
+          await db.q(
+            `update images i set event_id = (select id from events where cover = i.id order by starts_at limit 1) where id = $1`,
+            [e.cover],
+          );
+        if (p.cover) await setCover(db, user, [id], p.cover);
+      }
+      if (changed) {
+        const title = p.title ?? e.title;
+        await db.q(`delete from notifications where dedupe_key = 'remind:' || $1`, [id]);
+        await tell(c, db, user, id, { title, moved: true }, `event-move:${id}:${start.getTime()}`);
+      }
+      if (e.community_id) await audit(db, user, 'event.edit', id, { communityId: e.community_id });
+      return changed ? start : null;
+    });
+    if (moved) after(c, () => scheduleReminder(c.env, id, moved));
+    return c.json({ ok: true });
+  });
+
+  /** Quem controla a sala: o anfitrião ou quem ele escolheu, enquanto estiver confirmado. Devolve também a conversa, por onde o estado é distribuído. */
+  const control = async (db: Db, id: string, user: User, by: 'driver' | 'host' | 'both' = 'driver') => {
+    const e = await db.one<{
+      host_id: string;
+      driver: string;
+      over: boolean;
+      synced: boolean;
+      room: string;
+    }>(
+      `select e.host_id, ${DRIVER} as driver, (e.canceled_at is not null or e.ends_at < now()) as over, w.synced, v.id as room
          from events e join watch_parties w on w.event_id = e.id join conversations v on v.event_id = e.id
         where e.id = $1 for update of w`,
       [uuid(id)],
     );
     if (!e) throw notFound();
-    if (e.host_id !== user.id) throw forbidden();
+    const may = { driver: [e.driver], host: [e.host_id], both: [e.driver, e.host_id] }[by];
+    if (!may.includes(user.id)) throw forbidden();
     if (e.over) throw new ApiError(409, 'event_over');
     return e;
   };
@@ -341,13 +448,36 @@ export function playRoutes(app: Hono<App>) {
     after(c, () => broadcast(c, room, { t: 'playback', playing: p.playing, position: p.position }));
     return c.json({ ok: true });
   });
+  // Passar o controle: o anfitrião escolhe um confirmado ou retoma; quem recebeu só pode devolver.
+  app.put('/api/events/:id/controller', async (c) => {
+    const user = await writer(c);
+    const { userId } = await body(c, z.object({ userId: z.uuid().nullable() }));
+    const id = c.req.param('id');
+    const room = await c.get('db').tx(async (db) => {
+      const e = await control(db, id, user, 'both');
+      if (e.host_id !== user.id && userId) throw forbidden();
+      const next = userId === e.host_id ? null : userId;
+      if (
+        next &&
+        !(await db.one('select 1 as ok from event_participants where event_id = $1 and user_id = $2', [
+          id,
+          next,
+        ]))
+      )
+        throw notFound();
+      await db.q('update watch_parties set controller_id = $2 where event_id = $1', [id, next]);
+      return e.room;
+    });
+    after(c, () => broadcast(c, room, { t: 'media' }));
+    return c.json({ ok: true });
+  });
   app.put('/api/events/:id/media', async (c) => {
     const user = await writer(c);
     const media = parseMedia((await body(c, z.object({ url: z.string().max(300) }))).url);
     if (!media) throw new ApiError(422, 'media_invalid');
     const id = c.req.param('id');
     const room = await c.get('db').tx(async (db) => {
-      const e = await control(db, id, user);
+      const e = await control(db, id, user, 'host');
       await db.q(
         `update watch_parties set provider = $2, media_id = $3, synced = $4, playing = false, position_seconds = 0, changed_at = now() where event_id = $1`,
         [id, media.provider, media.id, media.synced],
@@ -422,8 +552,8 @@ export function playRoutes(app: Hono<App>) {
     // `age` evita depender do relógio de cada aparelho para saber em que ponto o vídeo está.
     const watch = await db.one(
       `select w.provider, w.media_id as id, w.synced, w.playing, w.position_seconds as position,
-              extract(epoch from now() - w.changed_at)::real as age, v.id as room
-         from watch_parties w join conversations v on v.event_id = w.event_id where w.event_id = $1`,
+              extract(epoch from now() - w.changed_at)::real as age, v.id as room, ${DRIVER} as driver
+         from watch_parties w join conversations v on v.event_id = w.event_id join events e on e.id = w.event_id where w.event_id = $1`,
       [c.req.param('id')],
     );
     return c.json({
@@ -477,7 +607,15 @@ export function playRoutes(app: Hono<App>) {
       ]);
       if (gone && e.host_id !== user.id) {
         const room = await db.one<{ id: string }>('select id from conversations where event_id = $1', [e.id]);
-        if (room) after(c, async () => c.env.ROOMS?.getByName(room.id).kick(user.id));
+        const drove = await db.one(
+          'update watch_parties set controller_id = null where event_id = $1 and controller_id = $2 returning 1 as ok',
+          [e.id, user.id],
+        );
+        if (room)
+          after(c, async () => {
+            await c.env.ROOMS?.getByName(room.id).kick(user.id);
+            if (drove) await broadcast(c, room.id, { t: 'media' });
+          });
       }
       return !gone;
     });
@@ -497,20 +635,7 @@ export function playRoutes(app: Hono<App>) {
         mustCan(await communityAccess(db, { id: e.community_id }, user), 'manage_events');
       }
       await db.q('update events set canceled_at = now() where id = $1', [e.id]);
-      for (const p of await db.q<{ user_id: string }>(
-        'select user_id from event_participants where event_id = $1',
-        [e.id],
-      ))
-        await notify(
-          c,
-          db,
-          p.user_id,
-          'event',
-          user.id,
-          `/events/${e.id}`,
-          { title: e.title, canceled: true },
-          `event-cancel:${e.id}`,
-        );
+      await tell(c, db, user, e.id, { title: e.title, canceled: true }, `event-cancel:${e.id}`);
       if (e.community_id) await audit(db, user, 'event.cancel', e.id, { communityId: e.community_id });
     });
     return c.json({ ok: true });

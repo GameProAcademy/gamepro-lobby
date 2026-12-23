@@ -11,6 +11,7 @@ import type { Env } from '../src/env';
 import { purgeAi } from '../src/ai';
 import { purgeImages } from '../src/routes/images';
 import { remind } from '../src/reminders';
+import { daily, routeOf } from '../src/health';
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!DATABASE_URL || !/localhost|127\.0\.0\.1/.test(DATABASE_URL))
@@ -619,6 +620,65 @@ describe('sala de vídeo, lembretes e calendário', () => {
     });
     expect((await play(alice, true, 5)).body.error).toBe('not_synced');
   });
+  it('passar o controle: só para confirmado; quem recebe dirige e devolve; saiu, volta ao anfitrião', async () => {
+    const pass = (c: string, userId: string | null) =>
+      call(c, 'PUT', `/api/events/${id}/controller`, { userId });
+    const play = (c: string) => call(c, 'PUT', `/api/events/${id}/playback`, { playing: true, position: 1 });
+    const driver = async () => (await call(alice, 'GET', `/api/events/${id}`)).body.watch.driver;
+    await call(alice, 'PUT', `/api/events/${id}/media`, { url: video });
+    expect((await pass(bruno, B.id)).status).toBe(403);
+    expect((await pass(alice, C.id)).status).toBe(404);
+    events.length = 0;
+    expect((await pass(alice, B.id)).status).toBe(200);
+    expect(events).toContainEqual({ room, event: { t: 'media' } });
+    expect(await driver()).toBe(B.id);
+    expect((await play(alice)).status).toBe(403);
+    expect((await play(bruno)).status).toBe(200);
+    // Dirigir não dá os outros poderes do anfitrião.
+    expect((await call(bruno, 'PUT', `/api/events/${id}/media`, { url: video })).status).toBe(403);
+    expect((await pass(bruno, C.id)).status).toBe(403);
+    expect((await pass(bruno, null)).status).toBe(200);
+    expect(await driver()).toBe(A.id);
+    // Saiu e voltou: não retoma o controle sozinho.
+    await pass(alice, B.id);
+    await call(bruno, 'PUT', `/api/events/${id}/join`, {});
+    expect((await play(alice)).status).toBe(200);
+    await call(bruno, 'PUT', `/api/events/${id}/join`, {});
+    expect(await driver()).toBe(A.id);
+    await call(alice, 'PUT', `/api/events/${id}/media`, { url: 'https://kick.com/gaules' });
+  });
+  it('editar: só quem organiza; mudar o início avisa e remarca; limite não fica abaixo dos confirmados', async () => {
+    const e = (
+      await make(alice, { kind: 'training', media: null, dates: [{ startsAt: at(5), endsAt: at(6) }] })
+    ).body.id;
+    await call(bruno, 'PUT', `/api/events/${e}/join`, {});
+    const edit = (c: string, data: object) => call(c, 'PATCH', `/api/events/${e}`, data);
+    const told = async () =>
+      (
+        await sql.query(`select data from notifications where user_id = $1 and link = $2 order by id`, [
+          B.id,
+          `/events/${e}`,
+        ])
+      ).rows;
+    expect((await edit(bruno, { title: 'Tomei conta' })).status).toBe(403);
+    expect((await edit(alice, { title: 'Treino novo', capacity: 5 })).status).toBe(200);
+    expect(await told()).toHaveLength(0);
+    await call(carla, 'PUT', `/api/events/${e}/join`, {});
+    expect((await edit(alice, { capacity: 2 })).body.error).toBe('capacity_low');
+    expect((await edit(alice, { startsAt: at(7) })).body.error).toBe('invalid_date');
+    const start = at(8);
+    expect((await edit(alice, { startsAt: start, endsAt: at(9) })).status).toBe(200);
+    expect(alarms.get(e)).toBe(Date.parse(start) - 15 * 60_000);
+    expect(await told()).toEqual([{ data: { title: 'Treino novo', moved: true } }]);
+    expect((await call('', 'GET', `/api/events/${e}`)).body.event).toMatchObject({
+      title: 'Treino novo',
+      capacity: 5,
+      starts_at: start,
+    });
+    await call(alice, 'DELETE', `/api/events/${e}`, {});
+    expect((await edit(alice, { title: 'Depois' })).body.error).toBe('event_over');
+    expect((await told()).at(-1)).toEqual({ data: { title: 'Treino novo', canceled: true } });
+  });
   it('convite só para amigos e uma vez; encerrada, a sala fica só para leitura', async () => {
     await sql.query(`delete from friendships`);
     const invite = () => call(alice, 'POST', `/api/events/${id}/invite`, { userId: C.id });
@@ -885,6 +945,43 @@ describe('imagens', () => {
     expect((await page()).cover).toBeNull();
     await call(alice, 'DELETE', `/api/topics/${topic}`, {});
     expect(await see(alice, topicImage)).toBe(404);
+  });
+  it('capa de evento: segue quem vê o evento, vale para a série e só some quando ninguém usa', async () => {
+    const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    const cover = await put(alice);
+    const { ids } = (
+      await call(alice, 'POST', '/api/events', {
+        kind: 'community',
+        title: 'Noite de treino',
+        cover,
+        dates: [
+          { startsAt: at(1), endsAt: at(2) },
+          { startsAt: at(169), endsAt: at(170) },
+        ],
+      })
+    ).body as { ids: [string, string] };
+    expect(await see('', cover)).toBe(200);
+    expect((await call('', 'GET', `/api/events/${ids[1]}`)).body.event.cover).toBe(cover);
+    expect((await call(bruno, 'PATCH', `/api/events/${ids[0]}`, { cover: null })).status).toBe(403);
+    // Trocar a primeira data não tira a imagem da segunda.
+    const next = await put(alice);
+    expect((await call(alice, 'PATCH', `/api/events/${ids[0]}`, { cover: next })).status).toBe(200);
+    expect([await see('', cover), await see('', next)]).toEqual([200, 200]);
+    await call(alice, 'PATCH', `/api/events/${ids[1]}`, { cover: null });
+    expect(await see('', cover)).toBe(404);
+    expect((await call(alice, 'PATCH', `/api/events/${ids[1]}`, { cover: next })).body.error).toBe(
+      'image_gone',
+    );
+    // Limpeza: fica enquanto o evento é recente; sai 30 dias depois do fim.
+    await purgeImages(env);
+    expect(files.has(next)).toBe(true);
+    await sql.query(
+      `update events set starts_at = now() - interval '41 days', ends_at = now() - interval '40 days' where id = $1`,
+      [ids[0]],
+    );
+    await purgeImages(env);
+    expect(files.has(next)).toBe(false);
+    for (const id of ids) await call(alice, 'DELETE', `/api/events/${id}`, {});
   });
   it('limites por pessoa e total valem mesmo com envios simultâneos; falha do R2 não deixa sobra', async () => {
     const count = async () => (await sql.query('select count(*)::int as n from images')).rows[0].n as number;
@@ -1325,6 +1422,148 @@ describe('administração e privacidade', () => {
     await call(carla, 'PUT', '/api/admin/games/jogo-teste', { ...game, active: false });
     expect(await list('/api/games')).not.toContain('jogo-teste');
     expect(await list('/api/admin/games')).toContain('jogo-teste');
+  });
+  it('recurso de suspensão: suspenso consegue recorrer uma vez; aceito, a conta volta', async () => {
+    const suspend = () =>
+      call(carla, 'POST', `/api/admin/users/${B.id}`, {
+        action: 'suspend',
+        days: 3,
+        reason: 'spam em série',
+      });
+    const mine = async () => (await call(bruno, 'GET', '/api/appeals/mine')).body;
+    const text = 'Foi engano: minha conta mandou o mesmo convite duas vezes.';
+    expect((await mine()).sanctions).toEqual([]);
+    await suspend();
+    const [s] = (await mine()).sanctions;
+    expect(s).toMatchObject({ kind: 'suspension', reason: 'spam em série', appealed: false });
+    const send = (c: string, sanctionId: number, body: string) =>
+      call(c, 'POST', '/api/appeals', { sanctionId, body });
+    expect((await send(alice, s.id, text)).status).toBe(404);
+    expect((await send(bruno, s.id, 'curto')).status).toBe(422);
+    expect((await send(bruno, s.id, text)).status).toBe(201);
+    expect((await send(bruno, s.id, text)).body.error).toBe('already_appealed');
+    expect((await call(alice, 'GET', '/api/appeals')).status).toBe(404);
+    const [a] = (await call(carla, 'GET', '/api/appeals')).body.appeals;
+    expect(a).toMatchObject({ body: text, by: 'carla', mine_to_judge: true });
+    // Quem moderou não decide sobre a própria punição; o super admin, sem ninguém acima, decide.
+    await sql.query(`update users set staff_role = 'moderator' where id = $1`, [A.id]);
+    await sql.query(`update audit_events set actor_id = $1 where id = $2`, [A.id, s.id]);
+    const decide = (c: string, accept: boolean) =>
+      call(c, 'POST', `/api/appeals/${a.id}`, { accept, answer: 'revisamos o caso' });
+    expect((await decide(alice, true)).body.error).toBe('own_decision');
+    expect((await decide(carla, true)).status).toBe(200);
+    expect((await decide(carla, true)).status).toBe(404);
+    await sql.query('update users set staff_role = null where id = $1', [A.id]);
+    expect((await call(bruno, 'PATCH', '/api/me', { bio: 'voltei' })).status).toBe(200);
+    const after = await mine();
+    expect(after.sanctions).toEqual([]);
+    expect(after.appeals[0]).toMatchObject({ status: 'accepted', answer: 'revisamos o caso' });
+    // Recurso antigo não derruba punição nova.
+    await suspend();
+    await send(bruno, (await mine()).sanctions[0].id, text);
+    await suspend();
+    const [old] = (await call(carla, 'GET', '/api/appeals')).body.appeals;
+    await call(carla, 'POST', `/api/appeals/${old.id}`, { accept: true, answer: 'aceito o antigo' });
+    expect((await call(bruno, 'PATCH', '/api/me', { bio: 'x' })).body.error).toBe('suspended');
+    await call(carla, 'POST', `/api/admin/users/${B.id}`, { action: 'restore', reason: 'fim do teste' });
+  });
+  it('recurso de banimento: decide a moderação da comunidade, em fila separada da plataforma', async () => {
+    const base = `/api/communities/${slug}`;
+    await call(bruno, 'POST', `${base}/join`, {});
+    const ban = { action: 'ban', reason: 'teste de recurso' };
+    expect((await call(alice, 'POST', `${base}/members/${B.id}`, ban)).status).toBe(200);
+    const [s] = (await call(bruno, 'GET', '/api/appeals/mine')).body.sanctions;
+    expect(s).toMatchObject({ kind: 'ban', reason: 'teste de recurso' });
+    await call(bruno, 'POST', '/api/appeals', { sanctionId: s.id, body: 'Peço que revejam, por favor.' });
+    expect((await call(bruno, 'GET', `/api/appeals?community=${slug}`)).status).toBe(403);
+    const q = (await call(alice, 'GET', `/api/appeals?community=${slug}`)).body.appeals;
+    expect(q).toHaveLength(1);
+    expect((await call(carla, 'GET', '/api/appeals')).body.appeals).toEqual([]);
+    const yes = { accept: true, answer: 'combinado' };
+    expect((await call(alice, 'POST', `/api/appeals/${q[0].id}`, yes)).status).toBe(200);
+    expect((await call(bruno, 'POST', `${base}/join`, {})).status).toBe(200);
+  });
+  it('XP e conquistas: a administração ajusta, vale daí em diante e fica na auditoria', async () => {
+    const rule = (c: string, xp: number, name = 'topic_created') =>
+      call(c, 'PUT', `/api/admin/rules/${name}`, { xp, daily: 50, cooldown: 0 });
+    const prize = (id: string, data: object) =>
+      call(carla, 'PUT', `/api/admin/achievements/${id}`, { xp: 10, goal: 1, active: true, ...data });
+    const xp = async () => (await call(bruno, 'GET', '/api/me')).body.user.xp;
+    const post = async () => {
+      // Só o intervalo entre tópicos: não é o que se testa aqui.
+      await sql.query(`update topics set created_at = created_at - interval '1 day' where author_id = $1`, [
+        B.id,
+      ]);
+      const was = await xp();
+      const topic = {
+        communityId,
+        title: 'Assunto novo',
+        body: 'Texto comprido o bastante para valer XP no fórum.',
+      };
+      expect((await call(bruno, 'POST', '/api/topics', topic)).status).toBe(201);
+      return (await xp()) - was;
+    };
+    expect((await rule(alice, 7)).status).toBe(404);
+    expect((await rule(carla, 501)).status).toBe(422);
+    expect((await rule(carla, 1, 'inexistente')).status).toBe(404);
+    await post(); // tira do caminho a conquista do primeiro tópico
+    await rule(carla, 7);
+    expect(await post()).toBe(7);
+    await rule(carla, 0);
+    expect(await post()).toBe(0);
+    expect((await call(bruno, 'GET', '/api/progress')).body.rules).not.toHaveProperty('topic_created');
+
+    // Meta de "uma vez só" não muda; as outras não descem a 1, porque o texto diria outra coisa.
+    expect((await prize('first_step', { goal: 2 })).status).toBe(422);
+    expect((await prize('talker', { goal: 1 })).status).toBe(422);
+    expect((await prize('talker', { goal: 40, active: false })).status).toBe(200);
+    const list = async () => (await call(bruno, 'GET', '/api/progress')).body.achievements;
+    expect((await list()).some((a: Json) => a.id === 'talker')).toBe(false);
+    await prize('talker', { goal: 40 });
+    expect((await list()).find((a: Json) => a.id === 'talker')).toMatchObject({ goal: 40, xp: 10 });
+
+    // Ajuste manual: nunca passa de zero, e o extrato continua batendo com o saldo.
+    const adjust = (c: string, amount: number) =>
+      call(c, 'POST', `/api/admin/users/${B.id}`, { action: 'xp', amount, reason: 'correção de teste' });
+    await sql.query(`delete from xp_transactions where ref = 't-rank'`); // semente de outro teste, fora do saldo
+    const was = await xp();
+    expect((await adjust(alice, 5)).status).toBe(404);
+    await adjust(carla, 30);
+    expect(await xp()).toBe(was + 30);
+    await adjust(carla, -9999);
+    expect(await xp()).toBe(0);
+    const sum = await sql.query('select sum(amount)::int as n from xp_transactions where user_id = $1', [
+      B.id,
+    ]);
+    expect(sum.rows[0].n).toBe(0);
+    const o = (await call(carla, 'GET', '/api/admin/overview')).body.audit.map((e: Json) => e.action);
+    expect(o).toEqual(expect.arrayContaining(['xp.rule', 'achievement.save', 'user.xp']));
+    await sql.query('delete from xp_rules; delete from achievement_rules');
+  });
+  it('saúde: conta erros sem guardar conteúdo, registra as tarefas e avisa uma vez por dia', async () => {
+    expect((await call(alice, 'GET', '/api/admin/health')).status).toBe(404);
+    expect(routeOf('GET', `/api/users/alice/x/${A.id}/12`)).toBe('GET /api/users/:nome/x/:id/:n');
+    await sql.query('alter table topics rename to topics_off');
+    expect((await call(bruno, 'GET', '/api/topics/1')).status).toBe(500);
+    await sql.query('alter table topics_off rename to topics');
+    let h = (await call(carla, 'GET', '/api/admin/health')).body;
+    expect(h.errors[0]).toMatchObject({ route: 'GET /api/topics/:n', n: 1 });
+    expect(h.limits.db.used).toBeGreaterThan(0);
+
+    const alerts = () =>
+      sql.query(`select data from notifications where user_id = $1 and dedupe_key like 'ops:%'`, [C.id]);
+    let ran = 0;
+    const fine = () => Promise.resolve(++ran);
+    const broken = () => Promise.reject(new Error('sem rede'));
+    await daily(env, { images: fine });
+    expect((await alerts()).rowCount).toBe(0);
+    await daily(env, { images: broken, ai: fine });
+    await daily(env, { images: broken });
+    expect(ran).toBe(2);
+    expect((await alerts()).rows).toEqual([{ data: { action: 'ops_alert', problems: ['jobs'] } }]);
+    h = (await call(carla, 'GET', '/api/admin/health')).body;
+    expect(h.jobs.find((j: Json) => j.job === 'images').ok).toBe(false);
+    expect(h.limits.failed).toBe('images');
   });
   it('denúncia entra na fila certa', async () => {
     await call(bruno, 'POST', '/api/reports', { targetType: 'user', targetId: C.id, reason: 'spam' });

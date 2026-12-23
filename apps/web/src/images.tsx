@@ -33,6 +33,7 @@ export function useImages(max: number = IMAGES.perPost, side = 1920) {
   const act = useAct();
   const [list, setList] = useState<Picture[]>([]);
   const [busy, setBusy] = useState(0);
+  const [dropped, setDropped] = useState(false);
   const add = async (files: Iterable<File>) => {
     const picked = [...files].filter((f) => f.type.startsWith('image/')).slice(0, max - list.length - busy);
     if (!picked.length) return;
@@ -49,7 +50,23 @@ export function useImages(max: number = IMAGES.perPost, side = 1920) {
     setList((l) => l.filter((i) => i.id !== id));
     void api(`/api/images/${id}`, 'DELETE').catch(() => {});
   };
-  return { list, setList, ids: list.map((i) => i.id), busy, add, remove, full: list.length + busy >= max };
+  /** Para capas: o campo só vai ao servidor se mudou. */
+  const change = (current: string | null) => {
+    const next = list[0]?.id ?? (dropped ? null : current);
+    return next === current ? {} : { cover: next };
+  };
+  return {
+    list,
+    setList,
+    ids: list.map((i) => i.id),
+    busy,
+    add,
+    remove,
+    full: list.length + busy >= max,
+    dropped,
+    setDropped,
+    change,
+  };
 }
 export type Images = ReturnType<typeof useImages>;
 
@@ -82,8 +99,7 @@ export function PickButton({
         type="button"
         className={className}
         disabled={images.full}
-        aria-label={t('addImage')}
-        title={t('addImage')}
+        {...(children ? {} : { 'aria-label': t('addImage'), title: t('addImage') })}
         onClick={() => ref.current?.click()}
       >
         {images.busy ? <LoaderCircle size={19} className="animate-spin" /> : <ImagePlus size={19} />}
@@ -120,6 +136,32 @@ export function Picked({ images }: { images: Images }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Trocar ou tirar a capa que já existe. */
+export function CoverPick({ images, current }: { images: Images; current: string | null }) {
+  const t = useT();
+  const old = images.dropped || images.list.length ? null : current;
+  return (
+    <>
+      {old && (
+        <img
+          src={mediaUrl(old)}
+          alt={t('imagePreview')}
+          className="h-28 w-full rounded-lg border border-line object-cover"
+        />
+      )}
+      <Picked images={images} />
+      <div className="flex flex-wrap gap-2">
+        <PickButton images={images}>{t(old ? 'changeCover' : 'addCover')}</PickButton>
+        {old && (
+          <button type="button" className="btn-ghost" onClick={() => images.setDropped(true)}>
+            {t('removeCover')}
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 

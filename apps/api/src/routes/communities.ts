@@ -307,7 +307,7 @@ export function communityRoutes(app: Hono<App>) {
       }
       const reason = 'reason' in p ? p.reason : null;
       if (reason)
-        await notify(c, db, target, 'moderation', null, link, {
+        await notify(c, db, target, 'moderation', null, p.action === 'ban' ? '/appeals' : link, {
           community: a.community.name,
           action: p.action,
           reason,

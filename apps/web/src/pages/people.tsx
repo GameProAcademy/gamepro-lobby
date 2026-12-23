@@ -399,7 +399,7 @@ export function Achievements() {
           <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
             <ul className="grid content-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {d.achievements.map((a) => {
-                const [name, about] = words(a.id);
+                const [name, about] = words(a.id, a.goal);
                 return (
                   <li
                     key={a.id}

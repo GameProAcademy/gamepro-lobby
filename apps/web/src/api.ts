@@ -29,6 +29,7 @@ export interface Me extends Card {
   xpFloor: number;
   xpNext: number;
   unread: number;
+  suspended_until: string | null;
   games: { gameId: string; rank: string | null; role: string | null }[];
 }
 export interface AiState {
@@ -180,6 +181,7 @@ export interface EventCard {
   capacity: number | null;
   participant_count: number;
   canceled_at: string | null;
+  cover: string | null;
   host: Card;
   joined: boolean;
 }
@@ -212,6 +214,7 @@ export interface Celebration {
     id?: string;
     xp?: number;
     rarity?: Rarity;
+    goal?: number;
   };
 }
 

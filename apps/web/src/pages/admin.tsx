@@ -1,8 +1,9 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { AiAdmin } from '../ai';
-import { api, useApi, useSend, type Card, type Me } from '../api';
-import { hasKey, useDates, useT } from '../i18n';
+import { api, useApi, useSend, type Card, type AchievementRow, type Me } from '../api';
+import { Badge, useAchievementText } from '../celebrate';
+import { hasKey, useDates, useT, type Key } from '../i18n';
 import {
   AuditList,
   Confirm,
@@ -51,7 +52,9 @@ export function Admin() {
   const { data, isLoading } = useApi<{ user: Me | null }>('/api/me');
   const role = data?.user?.staff_role;
   const full = role === 'admin' || role === 'super_admin';
-  const [tab, setTab] = useState<'overview' | 'users' | 'reports' | 'games' | 'assistant' | 'auditLog'>();
+  const [tab, setTab] = useState<
+    'overview' | 'users' | 'reports' | 'games' | 'progression' | 'assistant' | 'health' | 'auditLog'
+  >();
   const q = useApi<{ metrics: Record<string, number>; audit: AuditRow[] }>(
     full ? '/api/admin/overview' : null,
   );
@@ -64,7 +67,16 @@ export function Admin() {
       <Tabs
         list={
           full
-            ? (['overview', 'users', 'reports', 'games', 'assistant', 'auditLog'] as const)
+            ? ([
+                'overview',
+                'users',
+                'reports',
+                'games',
+                'progression',
+                'assistant',
+                'health',
+                'auditLog',
+              ] as const)
             : (['reports', 'users'] as const)
         }
         value={at}
@@ -74,7 +86,9 @@ export function Admin() {
       {at === 'users' && <Users role={role} selfId={data?.user?.id} />}
       {at === 'reports' && <Moderation />}
       {at === 'games' && <GamesAdmin />}
+      {at === 'progression' && <Progression />}
       {at === 'assistant' && <AiAdmin />}
+      {at === 'health' && <Health />}
       {at === 'auditLog' && <Load q={q}>{(d) => <AuditList events={d.audit} />}</Load>}
     </>
   );
@@ -107,7 +121,9 @@ function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
   const [find, setFind] = useState('');
   const [only, setOnly] = useState('');
   const [page, setPage] = useState(1);
-  const [open, setOpen] = useState<{ user: UserRow; action: 'suspend' | 'restore' | 'role' } | null>(null);
+  const [open, setOpen] = useState<{ user: UserRow; action: 'suspend' | 'restore' | 'role' | 'xp' } | null>(
+    null,
+  );
   const q = useApi<{ users: UserRow[]; more: boolean }>(
     `/api/admin/users?${new URLSearchParams({ q: find, only, page: String(page) }).toString()}`,
   );
@@ -185,6 +201,11 @@ function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
                             {t('staffRole')}
                           </button>
                         )}
+                        {role !== 'moderator' && (
+                          <button className="btn-ghost" onClick={() => setOpen({ user: u, action: 'xp' })}>
+                            {t('adjustXp')}
+                          </button>
+                        )}
                         <button
                           className="btn-soft"
                           onClick={() =>
@@ -226,7 +247,7 @@ function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
       )}
       {open && open.action !== 'restore' && (
         <Modal
-          title={`${t(open.action === 'suspend' ? 'suspendUser' : 'staffRole')}: ${open.user.card.name}`}
+          title={`${t({ suspend: 'suspendUser', role: 'staffRole', xp: 'adjustXp' }[open.action] as 'staffRole')}: ${open.user.card.name}`}
           onClose={() => setOpen(null)}
         >
           <Form
@@ -235,7 +256,9 @@ function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
               run(
                 open.action === 'suspend'
                   ? { action: 'suspend', days: Number(str(f, 'days')), reason: str(f, 'reason') }
-                  : { action: 'role', role: str(f, 'role') || null, reason: str(f, 'reason') },
+                  : open.action === 'xp'
+                    ? { action: 'xp', amount: Number(str(f, 'amount')), reason: str(f, 'reason') }
+                    : { action: 'role', role: str(f, 'role') || null, reason: str(f, 'reason') },
               )
             }
           >
@@ -250,6 +273,10 @@ function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
                   max={3650}
                   defaultValue={7}
                 />
+              </Field>
+            ) : open.action === 'xp' ? (
+              <Field label={t('xpAmount')}>
+                <input name="amount" type="number" className="field" required min={-10000} max={10000} />
               </Field>
             ) : (
               <Field label={t('staffRole')}>
@@ -392,5 +419,213 @@ function GamesAdmin() {
         </Modal>
       )}
     </>
+  );
+}
+
+interface Rule {
+  xp: number;
+  daily: number;
+  cooldown: number;
+}
+type Prize = AchievementRow & { active: boolean; unlocks: number };
+function Progression() {
+  const t = useT();
+  const act = useAct();
+  const words = useAchievementText();
+  const { num } = useDates();
+  const q = useApi<{ rules: Record<string, Rule>; achievements: Prize[] }>('/api/admin/rules');
+  const [open, setOpen] = useState<{ rule: string; now: Rule } | { prize: Prize } | null>(null);
+  const send = useSend(
+    (v: { path: string; data: object }) => api(`/api/admin/${v.path}`, 'PUT', v.data),
+    ['/api/admin', '/api/progress'],
+  );
+  const save = async (path: string, data: object) => {
+    if (await act(() => send.mutateAsync({ path, data }), 'saved')) setOpen(null);
+  };
+  const number = (name: string, label: Key, value: number, min: number, max: number) => (
+    <Field label={t(label)}>
+      <input name={name} type="number" className="field" required min={min} max={max} defaultValue={value} />
+    </Field>
+  );
+  return (
+    <>
+      <p className="mb-6 max-w-[72ch] text-dim">{t('progressionText')}</p>
+      <Load q={q}>
+        {(d) => (
+          <div className="grid gap-8 *:min-w-0 xl:grid-cols-2">
+            <section>
+              <h2 className="mb-3 text-xl">{t('howXp')}</h2>
+              <ul className="panel divide-y divide-line/70">
+                {Object.entries(d.rules).map(([k, r]) => (
+                  <li key={k} className="flex items-center gap-4 px-4 py-2.5">
+                    <span className="min-w-0 flex-1">
+                      {t(`x_${k}` as Key)}
+                      <span className="block text-sm text-dim">
+                        {r.xp && r.daily ? `+${r.xp} XP, ${r.daily} ${t('perDay')}` : t('ruleOff')}
+                      </span>
+                    </span>
+                    <button className="btn-ghost" onClick={() => setOpen({ rule: k, now: r })}>
+                      {t('edit')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section>
+              <h2 className="mb-3 text-xl">{t('achievements')}</h2>
+              <ul className="panel divide-y divide-line/70">
+                {d.achievements.map((a) => {
+                  const [name, about] = words(a.id, a.goal);
+                  return (
+                    <li key={a.id} className="flex items-center gap-4 px-4 py-2.5">
+                      <Badge id={a.id} rarity={a.rarity} size={40} locked={!a.active} />
+                      <span className="min-w-0 flex-1">
+                        {name}
+                        <span className="block text-sm text-dim">
+                          {about}, +{a.xp} XP. {t('unlockedBy')}: {num(a.unlocks)}
+                        </span>
+                        {!a.active && <span className="block text-sm text-gold">{t('ruleOff')}</span>}
+                      </span>
+                      <button className="btn-ghost" onClick={() => setOpen({ prize: a })}>
+                        {t('edit')}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+        )}
+      </Load>
+      {open && 'rule' in open && (
+        <Modal title={t(`x_${open.rule}` as Key)} onClose={() => setOpen(null)}>
+          <Form
+            action={t('save')}
+            onSubmit={(f) =>
+              save(`rules/${open.rule}`, {
+                xp: Number(str(f, 'xp')),
+                daily: Number(str(f, 'daily')),
+                cooldown: Number(str(f, 'cooldown')),
+              })
+            }
+          >
+            {number('xp', 'xpEach', open.now.xp, 0, 500)}
+            {number('daily', 'dailyMax', open.now.daily, 0, 100)}
+            {number('cooldown', 'cooldownSeconds', open.now.cooldown, 0, 86400)}
+          </Form>
+        </Modal>
+      )}
+      {open && 'prize' in open && (
+        <Modal title={words(open.prize.id)[0]} onClose={() => setOpen(null)}>
+          <Form
+            action={t('save')}
+            onSubmit={(f) =>
+              save(`achievements/${open.prize.id}`, {
+                xp: Number(str(f, 'xp')),
+                goal: open.prize.goal === 1 ? 1 : Number(str(f, 'goal')),
+                active: f.has('active'),
+              })
+            }
+          >
+            {number('xp', 'xpEach', open.prize.xp, 0, 1000)}
+            {open.prize.goal > 1 && number('goal', 'goalNumber', open.prize.goal, 2, 100000)}
+            <label className="flex min-h-11 items-center gap-3">
+              <input
+                name="active"
+                type="checkbox"
+                className="size-5 accent-lime"
+                defaultChecked={open.prize.active}
+              />
+              {t('prizeActive')}
+            </label>
+            <p className="text-sm text-dim">{t('prizeNote')}</p>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+interface HealthData {
+  version: string;
+  dbMs: number;
+  limits: Record<'db' | 'images' | 'errors', { used: number; max: number }> & { failed: string | null };
+  errors: { route: string; n: number; last_at: string }[];
+  jobs: { job: string; ok: boolean; detail: string; ran_at: string }[];
+}
+function Health() {
+  const t = useT();
+  const { num, ago } = useDates();
+  const q = useApi<HealthData>('/api/admin/health');
+  const mb = (n: number) => `${num(Math.round(n / 1_048_576))} MB`;
+  return (
+    <Load q={q}>
+      {(d) => (
+        <div className="grid gap-8 *:min-w-0 xl:grid-cols-2">
+          <section>
+            <h2 className="mb-3 text-xl">{t('limits')}</h2>
+            <ul className="panel grid gap-5 p-5">
+              {(['db', 'images', 'errors'] as const).map((k) => {
+                const { used, max } = d.limits[k];
+                const share = Math.min(1, used / max);
+                return (
+                  <li key={k}>
+                    <p className="flex justify-between gap-3">
+                      <span>{t(`h_${k}`)}</span>
+                      <span className="text-dim tabular-nums">
+                        {k === 'errors' ? `${num(used)} / ${num(max)}` : `${mb(used)} / ${mb(max)}`}
+                      </span>
+                    </p>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink">
+                      <div
+                        className={`h-full ${share >= 0.8 ? 'bg-danger' : 'bg-lime'}`}
+                        style={{ width: `${share * 100}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 text-sm text-dim">{t('healthText')}</p>
+            <p className="mt-3 text-sm break-all text-dim">
+              {t('dbAnswer')}: {num(d.dbMs)} ms. {t('version')}: {d.version.slice(0, 12)}
+            </p>
+          </section>
+          <section>
+            <h2 className="mb-3 text-xl">{t('dailyJobs')}</h2>
+            {d.jobs.length ? (
+              <ul className="panel mb-8 divide-y divide-line/70">
+                {d.jobs.map((j) => (
+                  <li key={j.job} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
+                    <span>{hasKey(`j_${j.job}`) ? t(`j_${j.job}` as Key) : j.job}</span>
+                    <span className={j.ok ? 'text-lime' : 'text-danger'}>
+                      {t(j.ok ? 'jobOk' : 'jobFailed')}
+                      <span className="ml-3 text-sm text-dim">{ago(j.ran_at)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty text={t('noJobs')} />
+            )}
+            <h2 className="mb-3 text-xl">{t('errorsWeek')}</h2>
+            {d.errors.length ? (
+              <ul className="panel divide-y divide-line/70">
+                {d.errors.map((e) => (
+                  <li key={e.route} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
+                    <span className="min-w-0 break-all">{e.route}</span>
+                    <span className="shrink-0 text-sm text-dim">
+                      {num(e.n)}, {ago(e.last_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty text={t('noErrors')} />
+            )}
+          </section>
+        </div>
+      )}
+    </Load>
   );
 }

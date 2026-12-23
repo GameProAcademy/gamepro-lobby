@@ -1,5 +1,5 @@
 import { EVENT_KINDS, LOCALES } from '@lobby/shared';
-import { CalendarPlus, Link2, Mic, MonitorPlay, Plus, UserPlus, Users } from 'lucide-react';
+import { CalendarPlus, Link2, Mic, MonitorPlay, Pencil, Plus, UserPlus, Users } from 'lucide-react';
 import { use, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { DraftHelp, fill } from '../ai';
@@ -16,6 +16,7 @@ import {
   type Lfg,
 } from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { CoverPick, mediaUrl, Picked, PickButton, useImages } from '../images';
 import {
   Confirm,
   Empty,
@@ -438,6 +439,14 @@ export function EventRow({ e }: { e: EventCard }) {
         style={spine(g?.accent)}
         className="spine row-link flex items-center gap-4 p-4"
       >
+        {e.cover && (
+          <img
+            src={mediaUrl(e.cover)}
+            alt=""
+            loading="lazy"
+            className="h-14 w-24 shrink-0 rounded-lg object-cover max-sm:h-12 max-sm:w-16"
+          />
+        )}
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{e.title}</span>
           <span className="mt-1 flex flex-wrap gap-x-3 text-sm text-dim">
@@ -463,6 +472,7 @@ function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
   const mine = useApi<{ communities: CommunityCard[] }>('/api/communities?mine=1');
   const [kind, setKind] = useState<string>(now ? 'watch_party' : 'community');
   const watch = kind === 'watch_party';
+  const cover = useImages(1, 1600);
   const title = t(now ? 'watchNow' : 'newEvent');
   return (
     <Modal title={title} onClose={onClose}>
@@ -494,6 +504,7 @@ function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
                   dates,
                   media: watch ? str(f, 'media') : null,
                   capacity: Number(str(f, 'capacity')) || null,
+                  cover: cover.ids[0] ?? null,
                 })
               ).id;
             })
@@ -581,6 +592,8 @@ function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
             <Field label={t('description')}>
               <textarea name="description" rows={3} maxLength={4000} className="field" />
             </Field>
+            <PickButton images={cover}>{t('addCover')}</PickButton>
+            <Picked images={cover} />
           </>
         )}
       </Form>
@@ -791,6 +804,83 @@ export function InviteFriends({ id }: { id: string }) {
   );
 }
 
+const forInput = (iso: string) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+function EditEvent({ e, onClose }: { e: EventCard; onClose: () => void }) {
+  const t = useT();
+  const act = useAct();
+  const cover = useImages(1, 1600);
+  const send = useSend((v: object) => api(`/api/events/${e.id}`, 'PATCH', v), ['/api/events']);
+  const [starts, ends] = [forInput(e.starts_at), forInput(e.ends_at)];
+  return (
+    <Modal title={t('editEvent')} onClose={onClose}>
+      <Form
+        action={t('save')}
+        onSubmit={async (f) => {
+          // Só vai o horário que mudou: o campo não tem segundos e "salvar" mexeria no início à toa.
+          const time = (k: string, was: string) =>
+            str(f, k) === was ? {} : { [`${k}At`]: new Date(str(f, k)).toISOString() };
+          const ok = await act(
+            () =>
+              send.mutateAsync({
+                title: str(f, 'title'),
+                description: str(f, 'description'),
+                ...time('starts', starts),
+                ...time('ends', ends),
+                capacity: Number(str(f, 'capacity')) || null,
+                ...cover.change(e.cover),
+              }),
+            'saved',
+          );
+          if (ok) onClose();
+        }}
+      >
+        <Field label={t('title')}>
+          <input
+            name="title"
+            className="field"
+            required
+            minLength={3}
+            maxLength={100}
+            defaultValue={e.title}
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('startsAt')}>
+            <input name="starts" type="datetime-local" className="field" defaultValue={starts} required />
+          </Field>
+          <Field label={t('endsAt')}>
+            <input name="ends" type="datetime-local" className="field" defaultValue={ends} required />
+          </Field>
+        </div>
+        <p className="-mt-2 text-sm text-dim">{t('editEventNote')}</p>
+        <Field label={t('capacity')}>
+          <input
+            name="capacity"
+            type="number"
+            min={2}
+            max={10000}
+            className="field"
+            defaultValue={e.capacity ?? ''}
+          />
+        </Field>
+        <Field label={t('description')}>
+          <textarea
+            name="description"
+            rows={4}
+            maxLength={4000}
+            className="field"
+            defaultValue={e.description}
+          />
+        </Field>
+        <CoverPick images={cover} current={e.cover} />
+      </Form>
+    </Modal>
+  );
+}
+
 export function EventDetail() {
   const { id = '' } = useParams();
   const t = useT();
@@ -798,6 +888,7 @@ export function EventDetail() {
   const act = useAct();
   const { when, num } = useDates();
   const [cancel, setCancel] = useState(false);
+  const [edit, setEdit] = useState(false);
   const q = useApi<EventPage>(`/api/events/${id}`);
   const send = useSend((v: [string, string]) => api(`/api/events/${id}${v[0]}`, v[1]), ['/api/events']);
   return (
@@ -805,6 +896,13 @@ export function EventDetail() {
       {({ event: e, canManage, participants, watch }) => (
         <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <section>
+            {e.cover && (
+              <img
+                src={mediaUrl(e.cover)}
+                alt=""
+                className="mb-5 h-40 w-full rounded-xl border border-line object-cover sm:h-64"
+              />
+            )}
             <p className="mb-2 flex flex-wrap gap-4 text-dim">
               <span>{t(`e_${e.kind}` as Key)}</span>
               <GameTag id={e.game_id} />
@@ -829,6 +927,12 @@ export function EventDetail() {
                   >
                     {t(e.joined ? 'notGoing' : 'going')}
                   </button>
+                  {canManage && Date.parse(e.ends_at) > Date.now() && (
+                    <button className="btn-soft" onClick={() => setEdit(true)}>
+                      <Pencil size={17} />
+                      {t('edit')}
+                    </button>
+                  )}
                   {canManage && (
                     <button className="btn-bad" onClick={() => setCancel(true)}>
                       {t('cancelEvent')}
@@ -883,6 +987,7 @@ export function EventDetail() {
               ))}
             </ul>
           </aside>
+          {edit && <EditEvent e={e} onClose={() => setEdit(false)} />}
           {cancel && (
             <Confirm
               title={t('cancelEvent')}

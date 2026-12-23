@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router';
 import { api, queryClient, signIn, useApi, useMe, useSend, type Card, type EventCard } from '../api';
 import { LocaleContext, useDates, useT } from '../i18n';
 import { mountPlayer, type Player, type Source } from '../player';
-import { Empty, Field, Form, Load, Modal, PageHead, str, useAct } from '../ui';
+import { Empty, Field, Form, Load, Modal, PageHead, Person, str, useAct } from '../ui';
 import { Room } from './chat';
 import { InviteFriends, ShareLink } from './play';
 
@@ -15,6 +15,8 @@ interface WatchState extends Source {
   /** Segundos desde a última mudança, medidos no servidor. */
   age: number;
   room: string;
+  /** Quem controla o vídeo agora. */
+  driver: string;
 }
 export interface EventPage {
   event: EventCard;
@@ -43,7 +45,7 @@ function Stage({ id, media, host, bus }: { id: string; media: WatchState; host: 
   /** Desde quando mandamos tocar e o player segue parado. */
   const stuck = useRef(0);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'ready' | 'failed' | 'narrow'>('idle');
-  const [following, setFollowing] = useState(!host);
+  const [following, setFollowing] = useState(true);
   const [blocked, setBlocked] = useState(false);
   const follow = useRef(following);
   useEffect(() => {
@@ -279,6 +281,7 @@ export function Watch() {
   const [bus] = useState<Bus>({});
   const [cheers, setCheers] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const [swap, setSwap] = useState(false);
+  const [pass, setPass] = useState(false);
   const socket = useRef<(raw: string) => void>(undefined);
   const refetch = () => void queryClient.invalidateQueries({ queryKey: [`/api/events/${id}`] });
   const onEvent = useCallback(
@@ -297,9 +300,14 @@ export function Watch() {
   );
   return (
     <Load q={q}>
-      {({ event: e, watch: w }) => {
+      {({ event: e, watch: w, participants }) => {
         if (!w) return <Empty text={t('notFound')} />;
         const host = e.host.id === me?.id;
+        const driving = w.driver === me?.id;
+        const driver = participants.find((p) => p.id === w.driver);
+        const others = participants.filter((p) => p.id !== e.host.id);
+        const giveTo = (userId: string | null) =>
+          act(() => send.mutateAsync(['/controller', { userId }]).then(refetch), 'saved');
         const over = Boolean(e.canceled_at) || Date.parse(e.ends_at) < Date.now();
         return (
           <div className="grid gap-6 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_25rem]">
@@ -310,6 +318,26 @@ export function Watch() {
                     <button className="btn-soft" onClick={() => setSwap(true)}>
                       {t('swapVideo')}
                     </button>
+                  )}
+                  {!over && w.synced && w.driver !== e.host.id && (host || driving) ? (
+                    <button className="btn-soft" onClick={() => void giveTo(null)}>
+                      {t(host ? 'takeControl' : 'returnControl')}
+                    </button>
+                  ) : (
+                    host &&
+                    !over &&
+                    w.synced && (
+                      <button
+                        className="btn-soft"
+                        onClick={() => {
+                          // Quem entrou depois desta página ainda não está na lista.
+                          refetch();
+                          setPass(true);
+                        }}
+                      >
+                        {t('passControl')}
+                      </button>
+                    )
                   )}
                   {me && !over && <InviteFriends id={id} />}
                   <ShareLink path={`/events/${id}`} />
@@ -333,7 +361,7 @@ export function Watch() {
                 </Empty>
               ) : (
                 <>
-                  <Stage key={`${w.provider}${w.id}`} id={id} media={w} host={host} bus={bus} />
+                  <Stage key={`${w.provider}${w.id}`} id={id} media={w} host={driving} bus={bus} />
                   <Cheers list={cheers} send={(x) => socket.current?.(`react:${x}`)} />
                 </>
               )}
@@ -349,9 +377,33 @@ export function Watch() {
                     {e.host.name}
                   </Link>
                 </span>
+                {w.synced && driver && driver.id !== e.host.id && (
+                  <span>
+                    {t('controlledBy')} <span className="text-text">{driver.name}</span>
+                  </span>
+                )}
               </p>
             </section>
             {me && (e.joined || host) && <Room id={w.room} embedded onEvent={onEvent} socket={socket} />}
+            {pass && (
+              <Modal title={t('passControl')} onClose={() => setPass(false)}>
+                <p className="mb-4 text-dim">{t('passControlText')}</p>
+                {!others.length && <Empty text={t('passNobody')} />}
+                <ul className="grid gap-3">
+                  {others.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-3">
+                      <Person user={p} size={38} />
+                      <button
+                        className="btn-soft"
+                        onClick={() => void giveTo(p.id).then((ok) => ok && setPass(false))}
+                      >
+                        {t('choose')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Modal>
+            )}
             {swap && (
               <Modal title={t('swapVideo')} onClose={() => setSwap(false)}>
                 <Form
