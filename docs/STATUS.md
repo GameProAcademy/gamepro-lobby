@@ -13,7 +13,9 @@ Também: vaga de time do anúncio à partida concluída; denúncia, remoção, f
 
 Em 23/12: verificação contra robôs concluída por uma pessoa (e recusada à automação); suspensão, recurso e volta da conta; controle da sala passado e retomado com o player do YouTube em sincronia; mudança de horário de evento com aviso ao vivo.
 
-Em aberto: no primeiro teste num Android, o aviso com o Lobby fechado só apareceu ao abrir o navegador. A urgência passou a alta; falta repetir. Só testado fora de produção: logout global e exclusão de conta.
+Aviso num Android com o Chrome fechado: no primeiro teste só apareceu ao abrir o navegador; com a urgência alta, chegou sozinho (15:50).
+
+Só testado fora de produção: logout global e exclusão de conta.
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 
@@ -41,6 +43,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Verificação contra robôs (Turnstile) na primeira publicação, válida por 90 dias
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
 
+- Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
 - Conversa a partir de uma mensagem do chat (threads), com contagem ao vivo e aviso a quem foi respondido
 - Perfil com contas externas e atividade recente; início com jogadores dos mesmos jogos
 - Painel: comunidades (destacar, remover com motivo, trazer de volta)
@@ -52,6 +55,6 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 
 ## Não iniciado
 
-- GIFs e imagens animadas (busca de GIF exige chave de um provedor)
+- GIFs e imagens animadas (provedor escolhido: KLIPY; falta a chave)
 - Teste com leitor de tela, por uma pessoa
 - Voz: fase 2, com plano em [VOICE.md](VOICE.md)

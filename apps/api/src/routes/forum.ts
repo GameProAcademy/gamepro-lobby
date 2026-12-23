@@ -30,10 +30,10 @@ import { award, reverse } from '../xp';
 import { attach, IMAGES_OF } from './images';
 
 /** Comunidades cujo conteúdo a pessoa pode ler ($1 = usuário). */
-const READABLE = `(c.deleted_at is null and (c.visibility = 'public' or exists
+export const READABLE = `(c.deleted_at is null and (c.visibility = 'public' or exists
   (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active')) and not exists
   (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned'))`;
-const NOT_BLOCKED = (author: string) =>
+export const NOT_BLOCKED = (author: string) =>
   `not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = ${author})`;
 
 interface Topic {
@@ -75,7 +75,7 @@ export function forumRoutes(app: Hono<App>) {
               (select i.id from images i where i.topic_id = t.id order by i.position limit 1) as image, c.slug, c.name as community, ${USER_CARD('u')} as author
          from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id
         where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')}
-          and ($2 = '' or t.search @@ websearch_to_tsquery('simple', $2)) and ($3::text is null or t.game_id = $3)
+          and ($2 = '' or t.search @@ find_words($2)) and ($3::text is null or t.game_id = $3)
           and ($4::text is null or c.slug = $4) and ($5::text is null or t.category = $5) and ($6::text is null or $6 = any(t.tags))
           and (not $7 or exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $1))
         order by ${c.req.query('community') ? 't.pinned desc,' : ''} ${order} limit 21 offset $8`,

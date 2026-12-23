@@ -147,7 +147,7 @@ export function moderationRoutes(app: Hono<App>) {
               (select count(*) from reports r where r.target_type = 'user' and r.target_id = u.id::text and r.status = 'open') as reports
          from users u
         where u.iss <> 'deleted'
-          and ($1 = '' or (u.handle || ' ' || u.display_name) ilike '%' || $1 || '%' or u.gamepro_id = $1)
+          and ($1 = '' or fold(u.handle || ' ' || u.display_name) like '%' || fold($1) || '%' or u.gamepro_id = $1)
           and ($2 <> 'suspended' or u.suspended_until > now()) and ($2 <> 'staff' or u.staff_role is not null)
         order by u.last_seen_at desc, u.id limit 31 offset $3`,
       [q, only, (page - 1) * 30],
@@ -233,7 +233,7 @@ export function moderationRoutes(app: Hono<App>) {
               (select count(*) from topics t where t.community_id = c.id and t.deleted_at is null)::int as topics,
               (select count(*) from reports r where r.community_id = c.id and r.status = 'open')::int as reports
          from communities c join users u on u.id = c.owner_id
-        where (c.deleted_at is null or ${REMOVED}) and ($1 = '' or c.name ilike '%' || $1 || '%' or c.slug ilike '%' || $1 || '%')
+        where (c.deleted_at is null or ${REMOVED}) and ($1 = '' or fold(c.name || ' ' || c.slug) like '%' || fold($1) || '%')
         order by c.deleted_at is not null, reports desc, c.member_count desc, c.created_at desc limit 31 offset $2`,
       [q, (page - 1) * 30],
     );

@@ -202,6 +202,11 @@ export const NOTIFICATION_CATEGORIES = [
   'moderation',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+// ───────────── Busca geral
+export const SEARCH_TYPES = ['communities', 'topics', 'players', 'lfg', 'events', 'games'] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
+export const SEARCH = { min: 2, max: 60, preview: 4, page: 20 } as const;
+
 export const TOPIC_CATEGORIES = ['general', 'guides', 'questions', 'news', 'showcase'] as const;
 export const EVENT_KINDS = [
   'community',

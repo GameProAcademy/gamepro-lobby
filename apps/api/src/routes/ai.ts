@@ -153,7 +153,7 @@ export function aiRoutes(app: Hono<App>) {
     const { question } = await body(c, input.aiAsk);
     const db = c.get('db');
     const words = [
-      ...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))),
+      ...new Set((question.toLowerCase().match(/[\p{L}\p{Nd}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))),
     ].slice(0, 12);
     const none = { answer: null, topics: [], communities: [] };
     if (!words.length) return c.json(none);
@@ -169,7 +169,7 @@ export function aiRoutes(app: Hono<App>) {
                  where r.topic_id = t.id and r.deleted_at is null
                    and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = r.author_id)
                  order by (r.id = t.solution_id) desc nulls last, r.reaction_count desc, r.id limit 3) x) as replies
-         from topics t join communities c on c.id = t.community_id, to_tsquery('simple', $2) q
+         from topics t join communities c on c.id = t.community_id, to_tsquery('simple', fold($2)) q
         where t.deleted_at is null and c.deleted_at is null and c.visibility = 'public' and t.search @@ q
           and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = t.author_id)
           and not exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned')
