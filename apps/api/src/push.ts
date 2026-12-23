@@ -146,6 +146,7 @@ export async function deliver(env: Env, list: Letter[]): Promise<void> {
   const mine = publicKey(env) ?? '';
   const gone: string[] = [];
   let failed = 0;
+  const answers: number[] = [];
   await Promise.all(
     list.slice(0, MAX_LETTERS).map(async ({ device, payload, ttl }) => {
       try {
@@ -161,7 +162,8 @@ export async function deliver(env: Env, list: Letter[]): Promise<void> {
             'content-encoding': 'aes128gcm',
             'content-type': 'application/octet-stream',
             ttl: String(ttl),
-            urgency: 'normal',
+            // "normal" deixa o Android segurar o aviso até a pessoa mexer no celular. Reação, que poderia esperar, não vem aqui.
+            urgency: 'high',
           },
           body: await seal(JSON.stringify(payload), device),
           redirect: 'manual',
@@ -169,13 +171,14 @@ export async function deliver(env: Env, list: Letter[]): Promise<void> {
         // Desinstalou, bloqueou ou limpou o navegador: o endereço morreu.
         if (res.status === 404 || res.status === 410) gone.push(device.endpoint);
         else if (!res.ok) failed++;
+        answers.push(res.status);
       } catch {
         failed++;
       }
     }),
   );
-  if (failed || gone.length)
-    console.log(JSON.stringify({ at: 'push', sent: list.length, failed, gone: gone.length }));
+  // Só contagem e código da resposta: nem endereço, nem conteúdo.
+  console.log(JSON.stringify({ at: 'push', sent: list.length, failed, gone: gone.length, answers }));
   if (!gone.length) return;
   const { db, close } = await connect(env.DATABASE_URL);
   try {

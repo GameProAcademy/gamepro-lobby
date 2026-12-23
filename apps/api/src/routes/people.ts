@@ -1,11 +1,23 @@
-import { input, NOTIFICATION_CATEGORIES, xpForLevel } from '@lobby/shared';
+import { input, LOCALES, NOTICES, NOTIFICATION_CATEGORIES, xpForLevel } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
 import { sessionHash } from '../auth';
-import { publicKey, pushService } from '../push';
+import { deliver, publicKey, pushService } from '../push';
 import { publisher } from '../human';
-import { ApiError, body, forbidden, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
+import {
+  after,
+  ApiError,
+  body,
+  forbidden,
+  int,
+  me,
+  notFound,
+  USER_CARD,
+  uuid,
+  writer,
+  type App,
+} from '../http';
 import { achievements, award, metrics, rules } from '../xp';
 
 export function peopleRoutes(app: Hono<App>) {
@@ -395,6 +407,31 @@ export function peopleRoutes(app: Hono<App>) {
            (select endpoint from push_devices where user_id = $1 order by created_at desc limit 5)`,
         [user.id],
       );
+    });
+    return c.json({ ok: true });
+  });
+  // Aviso de teste para este aparelho, com tempo de fechar o Lobby (aberto na tela, ele não toca de propósito).
+  app.post('/api/push/test', async (c) => {
+    const user = await writer(c);
+    const { endpoint } = await body(c, input.pushDevice.pick({ endpoint: true }));
+    const device = await c
+      .get('db')
+      .one<{ endpoint: string; p256dh: string; auth: string }>(
+        'select endpoint, p256dh, auth from push_devices where endpoint = $1 and user_id = $2',
+        [endpoint, user.id],
+      );
+    if (!device) throw notFound();
+    const payload = {
+      title: 'GamePro Lobby',
+      body:
+        NOTICES.n_push_test[LOCALES.indexOf(user.locale as (typeof LOCALES)[number])] ??
+        NOTICES.n_push_test[2],
+      link: '/notifications',
+      tag: 'test',
+    };
+    after(c, async () => {
+      await new Promise((ok) => setTimeout(ok, c.env.VERSION ? 10_000 : 0));
+      await deliver(c.env, [{ device, payload, ttl: 600 }]);
     });
     return c.json({ ok: true });
   });

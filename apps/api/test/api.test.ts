@@ -1087,7 +1087,7 @@ describe('avisos no aparelho', () => {
     expect(sent).toHaveLength(1);
     const token = /^vapid t=([^,]+), k=(.{87})$/.exec(sent[0]?.headers.authorization ?? '')?.[1] ?? '';
     expect(decodeJwt(token)).toMatchObject({ aud: 'https://fcm.googleapis.com', sub: ORIGIN });
-    expect(sent[0]?.headers['content-encoding']).toBe('aes128gcm');
+    expect(sent[0]?.headers).toMatchObject({ 'content-encoding': 'aes128gcm', urgency: 'high' });
     expect(sent[0]?.size).toBeGreaterThan(120);
     await call(alice, 'PUT', `/api/reactions/topic/${topic}`, { emoji: '🔥' });
     expect(sent).toHaveLength(1);
@@ -1099,6 +1099,14 @@ describe('avisos no aparelho', () => {
     await answer(3);
     expect(sent).toHaveLength(1);
     await call(bruno, 'PATCH', '/api/me', { presence: 'online' });
+  });
+  it('aviso de teste: só para o próprio aparelho', async () => {
+    const before = sent.length;
+    const mine = { endpoint: device('celular-6').endpoint };
+    expect((await call(alice, 'POST', '/api/push/test', mine)).status).toBe(404);
+    expect(sent).toHaveLength(before);
+    expect((await call(bruno, 'POST', '/api/push/test', mine)).status).toBe(200);
+    expect(sent.slice(before).map((s) => s.url)).toEqual([mine.endpoint]);
   });
   it('falha do serviço não derruba a ação; endereço morto é apagado; sair da conta remove o aparelho', async () => {
     status = 500;

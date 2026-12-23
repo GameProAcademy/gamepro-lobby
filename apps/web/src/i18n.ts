@@ -1947,6 +1947,27 @@ const M = {
     'Avisarme con el Lobby cerrado',
     'M’avertir quand le Lobby est fermé',
   ],
+  pushTest: [
+    'Enviar um aviso de teste',
+    'Enviar um aviso de teste',
+    'Send a test notification',
+    'Enviar un aviso de prueba',
+    'Envoyer une notification de test',
+  ],
+  pushTestSent: [
+    'Feche o Lobby agora: o aviso chega em 10 segundos.',
+    'Fecha o Lobby agora: o aviso chega em 10 segundos.',
+    'Close the Lobby now: it arrives in 10 seconds.',
+    'Cierra el Lobby ahora: llega en 10 segundos.',
+    'Fermez le Lobby maintenant : elle arrive dans 10 secondes.',
+  ],
+  pushAndroid: [
+    'Não chegou? Nas configurações do Android, em Apps, abra o navegador, permita notificações e deixe a bateria sem restrições.',
+    'Não chegou? Nas definições do Android, em Apps, abre o navegador, permite notificações e deixa a bateria sem restrições.',
+    'Nothing arrived? In Android settings, under Apps, open your browser, allow notifications and set battery to unrestricted.',
+    '¿No llegó? En los ajustes de Android, en Aplicaciones, abre el navegador, permite notificaciones y deja la batería sin restricciones.',
+    'Rien reçu ? Dans les réglages Android, sous Applications, ouvrez votre navigateur, autorisez les notifications et retirez les restrictions de batterie.',
+  ],
   pushHelp: [
     'Valem as escolhas abaixo. Reações não tocam aqui, e com o status “Ocupado” nada chega.',
     'Valem as escolhas abaixo. As reações não tocam aqui, e com o estado “Ocupado” nada chega.',

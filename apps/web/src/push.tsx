@@ -110,6 +110,26 @@ export function DevicePush() {
           />
         )}
         <p className="px-4 py-3 text-sm text-dim">{t(note)}</p>
+        {state === 'on' && (
+          <div className="border-t border-line/70 px-4 py-3">
+            <button
+              className="btn-soft"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void act(async () => {
+                  const s = await current();
+                  await api('/api/push/test', 'POST', { endpoint: s?.endpoint ?? '' });
+                }, 'pushTestSent').finally(() => setBusy(false));
+              }}
+            >
+              {t('pushTest')}
+            </button>
+            {/Android/.test(navigator.userAgent) && (
+              <p className="mt-3 text-sm text-dim">{t('pushAndroid')}</p>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );
