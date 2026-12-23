@@ -17,6 +17,8 @@ import { playRoutes } from './routes/play';
 import { searchRoutes } from './routes/search';
 import { publicPage } from './seo';
 
+/** GIFs: o provedor exige que o navegador fale direto com ele (os mesmos endereços em apps/web/public/_headers). */
+const GIF_MEDIA = 'https://static.klipy.com https://static1.klipy.com https://static2.klipy.com';
 const MAX_BODY = 64 * 1024;
 
 export function createApp() {
@@ -60,7 +62,7 @@ export function createApp() {
         ? `frame-src ${cloudflare}; `
         : '';
     const h: Record<string, string> = {
-      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER}; connect-src 'self' ${ws}; frame-ancestors ${human ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER} ${GIF_MEDIA}; connect-src 'self' ${ws} https://api.klipy.com; frame-ancestors ${human ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
       'strict-transport-security': 'max-age=31536000',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',

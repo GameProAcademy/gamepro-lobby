@@ -37,9 +37,13 @@ export function peopleRoutes(app: Hono<App>) {
     );
     if (!row) throw notFound();
     const { stale, ...data } = row;
+    // Chave de uso no navegador, como o KLIPY exige; só chega a quem entrou.
+    const gifs = c.env.KLIPY_KEY || null;
     // A sessão dura dias: sem isto, "último acesso" seria só o último login.
     if (stale) await db.q('update users set last_seen_at = now() where id = $1', [user.id]);
-    return c.json({ user: { ...data, xpFloor: xpForLevel(row.level), xpNext: xpForLevel(row.level + 1) } });
+    return c.json({
+      user: { ...data, gifs, xpFloor: xpForLevel(row.level), xpNext: xpForLevel(row.level + 1) },
+    });
   });
 
   app.patch('/api/me', async (c) => {
@@ -139,7 +143,7 @@ export function peopleRoutes(app: Hono<App>) {
       await db.q('delete from friendships where $1 in (user_a, user_b)', [user.id]);
       await db.q('delete from blocks where $1 in (blocker_id, blocked_id)', [user.id]);
       await db.q(
-        `update messages set body = '[deleted]', deleted_at = now() where author_id = $1
+        `update messages set body = '[deleted]', gif = null, deleted_at = now() where author_id = $1
            and conversation_id in (select id from conversations where kind <> 'channel')`,
         [user.id],
       );
@@ -164,7 +168,7 @@ export function peopleRoutes(app: Hono<App>) {
       topics: await list('select id, title, body, created_at from topics where author_id = $1'),
       replies: await list('select id, topic_id, body, created_at from replies where author_id = $1'),
       messages: await list(
-        'select id, conversation_id, body, created_at from messages where author_id = $1 and deleted_at is null',
+        `select id, conversation_id, body, gif->>'url' as gif, created_at from messages where author_id = $1 and deleted_at is null`,
       ),
       images: await list('select id, width, height, bytes, created_at from images where owner_id = $1'),
       push_devices: await list(

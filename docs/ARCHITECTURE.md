@@ -41,6 +41,14 @@ O anfitrião pode passar o controle a um confirmado (`watch_parties.controller_i
 
 `fold()` tira acento e caixa no texto e no termo. Tópicos usam `tsvector` com começo de palavra (`find_words()`); jogadores, trigramas; o resto é pequeno e varrido direto. Com 50 mil tópicos e 20 mil pessoas, local: até 30 ms por tipo; termo de 2 letras que casa com tudo, 0,4 s. Limite de 60 buscas por minuto por pessoa ou IP.
 
+## GIFs
+
+KLIPY (`apps/web/src/gif.tsx`), decisão do dono em 23/12/2026. As regras deles proíbem passar buscas ou arquivos por servidor próprio sem aprovação, guardar arquivos e reordenar resultados: por isso o navegador fala direto com `api.klipy.com` e `static*.klipy.com`, liberados na CSP, e a chave (`KLIPY_KEY`) chega ao navegador de quem entrou. Ela identifica o app, não dá acesso a dados do Lobby.
+
+A mensagem guarda só a referência (`messages.gif`), e o servidor recusa qualquer endereço fora dos domínios de mídia do KLIPY. Ele não tem como conferir se o GIF passou pelo filtro: isso fica para denúncia e moderação. "Search KLIPY" no campo é exigência de marca. Chave recusada (401, 403 ou 404): o botão some e o chat segue.
+
+Chave de teste: 100 chamadas por hora no total. Para trocar pela de produção: atualizar o segredo `KLIPY_KEY` no GitHub e publicar.
+
 ## GamePro AI
 
 `apps/api/src/ai.ts` é a única porta para o modelo; as rotas ficam em `routes/ai.ts`. Outro provedor (Claude, OpenRouter) = outro item na lista `providers`.

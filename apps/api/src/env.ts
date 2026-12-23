@@ -24,6 +24,8 @@ export interface Env {
   TURNSTILE_SITEKEY?: string;
   TURNSTILE_SECRET?: string;
   TURNSTILE_URL?: string;
+  /** Chave do KLIPY (GIFs). Sem ela, o botão de GIF não aparece. */
+  KLIPY_KEY?: string;
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
   RL_SEARCH?: RateLimit;

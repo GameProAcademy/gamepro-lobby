@@ -22,6 +22,7 @@ import {
   type Notice,
 } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
+import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import {
   Avatar,
@@ -770,6 +771,11 @@ function SettingsForm({ me }: { me: Me }) {
       </Form>
       <section className="mt-12 border-t border-line pt-6">
         <h2 className="mb-4 text-xl">{t('privacy')}</h2>
+        {me.gifs && (
+          <div className="panel mb-4">
+            <GifToggle />
+          </div>
+        )}
         <div className="flex flex-wrap gap-3">
           <a className="btn-soft" href="/api/me/export" download="gamepro-lobby.json">
             <Download size={18} />

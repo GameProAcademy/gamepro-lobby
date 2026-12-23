@@ -16,7 +16,7 @@
 Os limites por minuto usam o binding `ratelimits` da Cloudflare e **não são exercitados pelos testes automatizados**.
 Não houve teste de intrusão externo.
 
-Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros.
+Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros. GIFs: só depois de a pessoa permitir, por aparelho, o navegador dela fala com o KLIPY, que recebe o endereço IP e o termo buscado, sem identificação da conta.
 
 ## Repositório
 
