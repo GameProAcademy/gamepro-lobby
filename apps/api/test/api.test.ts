@@ -1376,6 +1376,17 @@ describe('administração e privacidade', () => {
       expect.arrayContaining(['user.suspend', 'user.restore']),
     );
   });
+  it('último acesso acompanha o uso, não só o login', async () => {
+    const seen = async () =>
+      (
+        await sql.query("select last_seen_at > now() - interval '1 minute' as now from users where id = $1", [
+          B.id,
+        ])
+      ).rows[0].now;
+    await sql.query(`update users set last_seen_at = now() - interval '2 days' where id = $1`, [B.id]);
+    expect((await call(bruno, 'GET', '/api/me')).body.user).not.toHaveProperty('stale');
+    expect(await seen()).toBe(true);
+  });
   it('lista de usuários: só a equipe vê, com busca, filtros e sem curinga na busca', async () => {
     expect((await call(alice, 'GET', '/api/admin/users')).status).toBe(404);
     expect((await call(alice, 'GET', '/api/admin/games')).status).toBe(404);
@@ -1434,6 +1445,13 @@ describe('administração e privacidade', () => {
     const text = 'Foi engano: minha conta mandou o mesmo convite duas vezes.';
     expect((await mine()).sanctions).toEqual([]);
     await suspend();
+    // Suspenso segue recebendo os próprios avisos ao vivo (sem o objeto de tempo real, o teste para no 503), mas não entra em salas.
+    const ws = { upgrade: 'websocket', origin: ORIGIN };
+    const { HUBS, ...offline } = env;
+    env = offline as Env;
+    expect((await call(bruno, 'GET', '/ws/me', undefined, ws)).status).toBe(503);
+    env = { ...offline, HUBS } as Env;
+    expect((await call(bruno, 'GET', `/ws/rooms/${channel}`, undefined, ws)).body.error).toBe('suspended');
     const [s] = (await mine()).sanctions;
     expect(s).toMatchObject({ kind: 'suspension', reason: 'spam em série', appealed: false });
     const send = (c: string, sanctionId: number, body: string) =>
@@ -1442,6 +1460,12 @@ describe('administração e privacidade', () => {
     expect((await send(bruno, s.id, 'curto')).status).toBe(422);
     expect((await send(bruno, s.id, text)).status).toBe(201);
     expect((await send(bruno, s.id, text)).body.error).toBe('already_appealed');
+    const queue = () =>
+      sql.query(
+        `select link, actor_id from notifications where user_id = $1 and data->>'action' = 'queue_appeal'`,
+        [C.id],
+      );
+    expect((await queue()).rows).toEqual([{ link: '/admin', actor_id: null }]);
     expect((await call(alice, 'GET', '/api/appeals')).status).toBe(404);
     const [a] = (await call(carla, 'GET', '/api/appeals')).body.appeals;
     expect(a).toMatchObject({ body: text, by: 'carla', mine_to_judge: true });
@@ -1462,6 +1486,8 @@ describe('administração e privacidade', () => {
     await suspend();
     await send(bruno, (await mine()).sanctions[0].id, text);
     await suspend();
+    // Com um aviso ainda por ler, o segundo recurso não gera outro.
+    expect((await queue()).rowCount).toBe(1);
     const [old] = (await call(carla, 'GET', '/api/appeals')).body.appeals;
     await call(carla, 'POST', `/api/appeals/${old.id}`, { accept: true, answer: 'aceito o antigo' });
     expect((await call(bruno, 'PATCH', '/api/me', { bio: 'x' })).body.error).toBe('suspended');
@@ -1476,6 +1502,10 @@ describe('administração e privacidade', () => {
     expect(s).toMatchObject({ kind: 'ban', reason: 'teste de recurso' });
     await call(bruno, 'POST', '/api/appeals', { sanctionId: s.id, body: 'Peço que revejam, por favor.' });
     expect((await call(bruno, 'GET', `/api/appeals?community=${slug}`)).status).toBe(403);
+    const told = await sql.query(
+      `select user_id, link from notifications where data->>'action' = 'queue_appeal' and link <> '/admin'`,
+    );
+    expect(told.rows).toEqual([{ user_id: A.id, link: `/c/${slug}` }]);
     const q = (await call(alice, 'GET', `/api/appeals?community=${slug}`)).body.appeals;
     expect(q).toHaveLength(1);
     expect((await call(carla, 'GET', '/api/appeals')).body.appeals).toEqual([]);

@@ -13,8 +13,8 @@ export function peopleRoutes(app: Hono<App>) {
     const user = c.get('user');
     if (!user) return c.json({ user: null });
     const db = c.get('db');
-    const row = await db.one<{ xp: number; level: number }>(
-      `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.locale, u.presence, u.gamepro_id,
+    const row = await db.one<{ xp: number; level: number; stale: boolean }>(
+      `select u.last_seen_at < now() - interval '1 hour' as stale, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.locale, u.presence, u.gamepro_id,
               u.is_private, u.dm_policy, u.ai_enabled, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
               coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
@@ -24,7 +24,10 @@ export function peopleRoutes(app: Hono<App>) {
       [user.id],
     );
     if (!row) throw notFound();
-    return c.json({ user: { ...row, xpFloor: xpForLevel(row.level), xpNext: xpForLevel(row.level + 1) } });
+    const { stale, ...data } = row;
+    // A sessão dura dias: sem isto, "último acesso" seria só o último login.
+    if (stale) await db.q('update users set last_seen_at = now() where id = $1', [user.id]);
+    return c.json({ user: { ...data, xpFloor: xpForLevel(row.level), xpNext: xpForLevel(row.level + 1) } });
   });
 
   app.patch('/api/me', async (c) => {

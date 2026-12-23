@@ -160,6 +160,34 @@ export async function notify(
   const mail = await letters(c.env, db, [userId], { category, actorId, link, data });
   if (mail.length) after(c, () => deliver(c.env, mail));
 }
+/**
+ * Chegou algo na fila de moderação: avisa quem pode decidir (até 20 pessoas). Enquanto houver um aviso igual por ler,
+ * não manda outro, e nunca diz quem denunciou.
+ */
+export async function alertModerators(
+  c: Ctx,
+  db: Db,
+  kind: 'report' | 'appeal',
+  communityId: string | null,
+  exceptId: string,
+): Promise<void> {
+  const action = `queue_${kind}`;
+  const to = await db.q<{ id: string; slug: string | null; name: string | null }>(
+    `select u.id, c.slug, c.name from users u left join communities c on c.id = $1
+      where u.id <> $2 and case when $1::uuid is null then u.staff_role is not null
+        else exists (select 1 from memberships m join community_roles r on r.id = m.role_id where m.community_id = $1
+               and m.user_id = u.id and m.status = 'active' and r.permissions && '{moderate,administer}') end
+        and not exists (select 1 from notifications n where n.user_id = u.id and n.category = 'moderation' and n.read_at is null
+               and n.data->>'action' = $3 and n.data->>'community' is not distinct from c.name)
+      order by u.id limit 20`,
+    [communityId, exceptId, action],
+  );
+  for (const t of to)
+    await notify(c, db, t.id, 'moderation', null, t.slug ? `/c/${t.slug}` : '/admin', {
+      action,
+      community: t.name,
+    });
+}
 export async function push(c: Ctx, userId: string, event: object): Promise<void> {
   await c.env.HUBS?.getByName(userId).send(event);
 }

@@ -142,6 +142,8 @@ function Shell() {
           refresh('/api/topics/');
           refresh('/api/lfg');
           refresh('/api/events');
+          refresh('/api/appeals');
+          refresh('/api/reports');
         }
         if (e.t === 'dm') refresh('/api/conversations');
       },
