@@ -6,21 +6,10 @@ import {
   type LinkKind,
   NOTIFICATION_CATEGORIES,
 } from '@lobby/shared';
-import { Ban, Download, Mail, UserMinus, UserPlus } from 'lucide-react';
+import { Ban, Check, CheckCheck, Download, Mail, UserMinus, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import {
-  api,
-  queryClient,
-  useApi,
-  useGames,
-  useMe,
-  useSend,
-  type AchievementRow,
-  type Card,
-  type Me,
-  type Notice,
-} from '../api';
+import { api, useApi, useGames, useMe, useSend, type Card, type Me, type Notice } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
 import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
@@ -42,7 +31,6 @@ import {
   XpBar,
 } from '../ui';
 import { DevicePush } from '../push';
-import { RankList } from '../rank';
 
 const LINK_NAMES: Record<LinkKind, string> = {
   discord: 'Discord',
@@ -122,7 +110,7 @@ export function Profile() {
                           const r = await api<{ id: string }>('/api/conversations', 'POST', {
                             userIds: [u.id],
                           });
-                          void go(`/messages/${r.id}`);
+                          void go(`/chat/${r.id}`);
                         })
                       }
                     >
@@ -426,184 +414,128 @@ export function Friends() {
   );
 }
 
-export function Achievements() {
-  const t = useT();
-  const me = useMe();
-  const words = useAchievementText();
-  const { num, ago } = useDates();
-  const q = useApi<{
-    rules: Record<string, { xp: number; daily: number }>;
-    achievements: AchievementRow[];
-    history: { id: number; action: string; amount: number; created_at: string }[];
-  }>('/api/progress');
-  return (
-    <>
-      <PageHead title={t('achievements')} />
-      {me && (
-        <section className="panel mb-8 flex items-center gap-5 p-5 sm:p-7">
-          <Avatar user={me} size={84} />
-          <div className="min-w-0 flex-1">
-            <XpBar xp={me.xp} />
-            <p className="mt-2 text-dim">
-              {num(me.xpNext - me.xp)} {t('xpToNext')}
-            </p>
-          </div>
-        </section>
-      )}
-      <Load q={q}>
-        {(d) => (
-          <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
-            <ul className="grid content-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-              {d.achievements.map((a) => {
-                const [name, about] = words(a.id, a.goal);
-                return (
-                  <li
-                    key={a.id}
-                    className="panel flex gap-4 p-4"
-                    style={a.unlockedAt ? { borderColor: `${RARITY[a.rarity]}66` } : {}}
-                  >
-                    <Badge id={a.id} rarity={a.rarity} size={60} locked={!a.unlockedAt} />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-display font-medium">{name}</p>
-                      <p className="text-dim">{about}</p>
-                      <p className="mt-1.5 flex flex-wrap gap-x-3 text-sm">
-                        <span style={{ color: RARITY[a.rarity] }}>{t(a.rarity)}</span>
-                        <span className="text-lime">+{a.xp} XP</span>
-                        <span className="text-dim">
-                          {a.unlockedAt ? ago(a.unlockedAt) : `${a.progress} / ${a.goal}`}
-                        </span>
-                      </p>
-                      {!a.unlockedAt && (
-                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink">
-                          <div
-                            className="h-full bg-dim"
-                            style={{ width: `${(a.progress / a.goal) * 100}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <aside>
-              <h2 className="mb-3 text-xl">{t('howXp')}</h2>
-              <ul className="panel mb-8 divide-y divide-line/70">
-                {Object.entries(d.rules).map(([k, r]) => (
-                  <li key={k} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
-                    <span>
-                      {t(`x_${k}` as Key)}
-                      <span className="block text-sm text-dim">
-                        {r.daily} {t('perDay')}
-                      </span>
-                    </span>
-                    <span className="font-medium text-lime">+{r.xp}</span>
-                  </li>
-                ))}
-              </ul>
-              <h2 className="mb-3 text-xl">{t('history')}</h2>
-              <ul className="panel divide-y divide-line/70">
-                {d.history.map((h) => (
-                  <li key={h.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
-                    <span>
-                      {t(`x_${h.action}` as Key)}
-                      <span className="block text-sm text-dim">{ago(h.created_at)}</span>
-                    </span>
-                    <span className={h.amount > 0 ? 'text-lime' : 'text-danger'}>
-                      {h.amount > 0 && '+'}
-                      {h.amount}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </aside>
-          </div>
-        )}
-      </Load>
-    </>
-  );
-}
-
-export function Ranking() {
-  const t = useT();
-  return (
-    <div className="max-w-5xl">
-      <PageHead title={t('ranking')} />
-      <RankList />
-    </div>
-  );
-}
+/** Agrupa as categorias em poucos filtros, na ordem de interesse de quem abre a central. */
+const NOTICE_GROUPS = {
+  ng_messages: ['message'],
+  ng_invites: ['invite', 'lfg'],
+  ng_friends: ['friend'],
+  ng_discussions: ['reply', 'mention', 'reaction'],
+  ng_events: ['event', 'watch'],
+  ng_achievements: ['achievement'],
+  ng_system: ['moderation'],
+} satisfies Record<string, readonly (typeof NOTIFICATION_CATEGORIES)[number][]>;
+type NoticeGroup = keyof typeof NOTICE_GROUPS;
 
 export function Notifications() {
   const t = useT();
   const act = useAct();
   const { ago } = useDates();
+  const words = useAchievementText();
+  const [group, setGroup] = useState<NoticeGroup | null>(null);
   const q = useApi<{ items: Notice[]; prefs: Record<string, boolean> }>('/api/notifications');
-  const loaded = Boolean(q.data);
-  useEffect(() => {
-    if (loaded)
-      void api('/api/notifications/read', 'POST')
-        .then(() => queryClient.invalidateQueries({ queryKey: ['/api/me'] }))
-        .catch(() => {});
-  }, [loaded]);
+  const read = useSend(
+    (ids?: number[]) => api('/api/notifications/read', 'POST', ids ? { ids } : {}),
+    ['/api/notifications', '/api/me'],
+  );
   const pref = useSend(
     (v: { category: string; enabled: boolean }) => api('/api/notifications/prefs', 'PUT', v),
     ['/api/notifications'],
   );
+  const about = (n: Notice) => {
+    if (n.category === 'achievement' && typeof n.data.achievement === 'string')
+      return words(n.data.achievement)[0];
+    return [n.data.title, n.data.reason, n.data.community].find((x) => typeof x === 'string') ?? '';
+  };
   return (
     <>
-      <PageHead title={t('notifications')} />
-      <Load q={q}>
-        {(d) => (
-          <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_20rem]">
-            <section>
-              {d.items.length ? (
-                <ul className="panel divide-y divide-line/70 overflow-hidden">
-                  {d.items.map((n) => (
-                    <li key={n.id}>
-                      <Link
-                        to={n.link}
-                        className={`row-link flex items-center gap-3 p-4 ${n.read_at ? '' : 'bg-lime/5'}`}
-                      >
-                        {n.actor && <Avatar user={n.actor} size={38} />}
-                        <span className="min-w-0 flex-1">
-                          <span>
-                            {n.actor && <strong className="font-medium">{n.actor.name} </strong>}
-                            {t(noticeKey(n))}
-                          </span>
-                          <span className="block truncate text-dim">
-                            {[n.data.title, n.data.reason, n.data.community].find(
-                              (x) => typeof x === 'string',
-                            ) ?? ''}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-sm text-dim">{ago(n.created_at)}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Empty text={t('noNotifications')} />
-              )}
-            </section>
-            <div>
-              <DevicePush />
-              <fieldset>
-                <legend className="mb-3 font-display text-xl font-semibold">{t('notifyMe')}</legend>
-                <div className="panel divide-y divide-line/70">
-                  {NOTIFICATION_CATEGORIES.map((k) => (
-                    <Toggle
-                      key={k}
-                      label={t(`k_${k}`)}
-                      on={d.prefs[k] ?? true}
-                      set={(enabled) => void act(() => pref.mutateAsync({ category: k, enabled }))}
-                    />
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-          </div>
+      <PageHead title={t('notifications')}>
+        {q.data?.items.some((n) => !n.read_at) && (
+          <button className="btn-soft" onClick={() => void act(() => read.mutateAsync(undefined))}>
+            <CheckCheck size={18} />
+            {t('readAll')}
+          </button>
         )}
+      </PageHead>
+      <Load q={q}>
+        {(d) => {
+          const groups = (Object.keys(NOTICE_GROUPS) as NoticeGroup[]).filter((k) =>
+            d.items.some((n) => (NOTICE_GROUPS[k] as readonly string[]).includes(n.category)),
+          );
+          const list = d.items.filter(
+            (n) => !group || (NOTICE_GROUPS[group] as readonly string[]).includes(n.category),
+          );
+          return (
+            <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_20rem]">
+              <section>
+                {groups.length > 1 && (
+                  <div role="group" aria-label={t('filters')} className="mb-4 flex flex-wrap gap-2">
+                    {([null, ...groups] as const).map((k) => (
+                      <button
+                        key={k ?? 'all'}
+                        aria-pressed={group === k}
+                        onClick={() => setGroup(k)}
+                        className={`min-h-10 rounded-lg border px-3 font-medium transition-colors duration-300 ${group === k ? 'border-lime/60 text-lime' : 'border-line text-dim hover:text-text'}`}
+                      >
+                        {t(k ?? 'ng_all')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {list.length ? (
+                  <ul className="panel divide-y divide-line/70 overflow-hidden">
+                    {list.map((n) => (
+                      <li key={n.id} className={`flex items-center ${n.read_at ? '' : 'bg-lime/5'}`}>
+                        <Link
+                          to={n.link}
+                          onClick={() => !n.read_at && read.mutate([n.id])}
+                          className="row-link flex min-w-0 flex-1 items-center gap-3 p-4"
+                        >
+                          {n.actor && <Avatar user={n.actor} size={38} />}
+                          <span className="min-w-0 flex-1">
+                            <span>
+                              {n.actor && <strong className="font-medium">{n.actor.name} </strong>}
+                              {t(noticeKey(n))}
+                            </span>
+                            <span className="block truncate text-dim">{about(n)}</span>
+                          </span>
+                          <span className="shrink-0 text-sm text-dim">{ago(n.created_at)}</span>
+                        </Link>
+                        {!n.read_at && (
+                          <button
+                            className="icon-btn mr-2"
+                            aria-label={t('readOne')}
+                            title={t('readOne')}
+                            onClick={() => void act(() => read.mutateAsync([n.id]))}
+                          >
+                            <Check size={18} />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <Empty text={t('noNotifications')} />
+                )}
+              </section>
+              <div>
+                <DevicePush />
+                <fieldset>
+                  <legend className="mb-3 font-display text-xl font-semibold">{t('notifyMe')}</legend>
+                  <div className="panel divide-y divide-line/70">
+                    {NOTIFICATION_CATEGORIES.map((k) => (
+                      <Toggle
+                        key={k}
+                        label={t(`k_${k}`)}
+                        on={d.prefs[k] ?? true}
+                        set={(enabled) => void act(() => pref.mutateAsync({ category: k, enabled }))}
+                      />
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+          );
+        }}
       </Load>
     </>
   );

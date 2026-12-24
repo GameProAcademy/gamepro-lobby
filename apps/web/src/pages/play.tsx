@@ -1,7 +1,7 @@
 import { EVENT_KINDS, LOCALES } from '@lobby/shared';
 import { CalendarPlus, Link2, Mic, MonitorPlay, Pencil, Plus, UserPlus, Users } from 'lucide-react';
 import { use, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DraftHelp, fill } from '../ai';
 import {
   api,
@@ -90,19 +90,21 @@ export function LfgRow({ s }: { s: Lfg }) {
     </li>
   );
 }
-export function LfgPage() {
+export function NewLfg({
+  team,
+  onClose,
+}: {
+  /** Vaga de uma equipe já montada: quem for aceito entra nela. */
+  team?: { id: string; name: string; gameId: string; roles: string[]; free: number };
+  onClose: () => void;
+}) {
   const t = useT();
-  const me = useMe();
   const { locale } = use(LocaleContext);
   const act = useAct();
   const go = useNavigate();
   const games = useGames();
-  const [f, setF] = useState({ game: '', region: '', language: '' });
-  const [open, setOpen] = useState(false);
-  const [pick, setPick] = useState('');
+  const [pick, setPick] = useState(team?.gameId ?? '');
   const g = games.find((x) => x.id === (pick || games[0]?.id));
-  const filter = games.find((x) => x.id === f.game);
-  const q = useApi<{ sessions: Lfg[] }>(`/api/lfg?${new URLSearchParams(f).toString()}`);
   const Opt = ({ name, label, list }: { name: string; label: Key; list: string[] }) => (
     <Field label={t(label)}>
       <select name={name} className="field">
@@ -113,17 +115,147 @@ export function LfgPage() {
       </select>
     </Field>
   );
+  if (!g) return null;
+  return (
+    <Modal title={t('newLfg')} onClose={onClose}>
+      <Form
+        key={g.id}
+        action={t('newLfg')}
+        onSubmit={async (d) => {
+          let id = '';
+          if (
+            await act(async () => {
+              id = (
+                await api<{ id: string }>('/api/lfg', 'POST', {
+                  gameId: g.id,
+                  title: str(d, 'title'),
+                  description: str(d, 'description'),
+                  mode: orNull(d, 'mode'),
+                  rankMin: orNull(d, 'rank'),
+                  region: orNull(d, 'region'),
+                  language: str(d, 'language'),
+                  roles: d.getAll('roles'),
+                  slots: Number(str(d, 'slots')),
+                  startsAt: iso(d, 'starts'),
+                  micRequired: d.get('mic') === 'on',
+                  teamId: team?.id ?? null,
+                })
+              ).id;
+            })
+          )
+            void go(`/lfg/${id}`);
+        }}
+      >
+        <Field label={t('game')}>
+          <select
+            className="field"
+            value={g.id}
+            disabled={Boolean(team)}
+            onChange={(e) => setPick(e.target.value)}
+          >
+            {games.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <DraftHelp
+          kind="lfg"
+          onUse={(d, form) => {
+            fill(form, 'title', d.title);
+            fill(form, 'description', d.text);
+          }}
+        />
+        <Field label={t('title')}>
+          <input
+            name="title"
+            className="field"
+            required
+            minLength={3}
+            maxLength={100}
+            defaultValue={team?.name}
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Opt name="mode" label="mode" list={g.modes} />
+          <Opt name="rank" label="rankMin" list={g.ranks} />
+          <Opt name="region" label="region" list={g.regions} />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label={t('slots')}>
+            <input
+              name="slots"
+              type="number"
+              className="field"
+              min={1}
+              max={team?.free ?? g.max_party - 1}
+              defaultValue={team?.free ?? 1}
+              required
+            />
+          </Field>
+          <Field label={t('language')}>
+            <select name="language" className="field" defaultValue={locale}>
+              {LOCALES.map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('startsAt')}>
+            <input name="starts" type="datetime-local" className="field" defaultValue={soon(1)} required />
+          </Field>
+        </div>
+        <fieldset>
+          <legend className="label">{t('rolesWanted')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {g.roles.map((r) => (
+              <label
+                key={r}
+                className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 has-checked:border-lime/60 has-checked:text-lime"
+              >
+                <input
+                  type="checkbox"
+                  name="roles"
+                  value={r}
+                  className="accent-lime"
+                  defaultChecked={team?.roles.includes(r)}
+                />
+                {r}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label className="flex min-h-11 items-center gap-3">
+          <input type="checkbox" name="mic" className="size-5 accent-lime" />
+          {t('mic')}
+        </label>
+        <Field label={t('description')}>
+          <textarea name="description" className="field" rows={2} maxLength={1000} />
+        </Field>
+      </Form>
+    </Modal>
+  );
+}
+/** Partidas abertas: vagas com hora marcada, para quem já sabe quando quer jogar. */
+export function Matches() {
+  const t = useT();
+  const me = useMe();
+  const games = useGames();
+  const [params, setParams] = useSearchParams();
+  const f = {
+    game: params.get('game') ?? '',
+    region: params.get('region') ?? '',
+    language: params.get('language') ?? '',
+    mine: params.get('mine') ?? '',
+  };
+  const setF = (v: typeof f) =>
+    setParams(new URLSearchParams(Object.entries(v).filter(([, x]) => x)), { replace: true });
+  const [open, setOpen] = useState(false);
+  const filter = games.find((x) => x.id === f.game);
+  const q = useApi<{ sessions: Lfg[] }>(`/api/lfg?${new URLSearchParams(f).toString()}`);
   return (
     <>
-      <PageHead title={t('lfg')}>
-        {me && (
-          <button className="btn-main" onClick={() => setOpen(true)}>
-            <Plus size={18} />
-            {t('newLfg')}
-          </button>
-        )}
-      </PageHead>
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,1fr)_auto_auto]">
         <GameSelect value={f.game} onChange={(game) => setF({ ...f, game, region: '' })} />
         <select
           className="field"
@@ -148,6 +280,21 @@ export function LfgPage() {
             <option key={l}>{l}</option>
           ))}
         </select>
+        {me && (
+          <>
+            <button
+              className={`btn-soft ${f.mine ? 'border-lime/60 text-lime' : ''}`}
+              aria-pressed={Boolean(f.mine)}
+              onClick={() => setF({ ...f, mine: f.mine ? '' : '1' })}
+            >
+              {t('myMatches')}
+            </button>
+            <button className="btn-main" onClick={() => setOpen(true)}>
+              <Plus size={18} />
+              {t('newLfg')}
+            </button>
+          </>
+        )}
       </div>
       <Load q={q}>
         {(d) =>
@@ -158,116 +305,18 @@ export function LfgPage() {
               ))}
             </ul>
           ) : (
-            <Empty text={t('noLfg')} />
+            <Empty text={t('noLfg')}>
+              {me && (
+                <button className="btn-main" onClick={() => setOpen(true)}>
+                  <Plus size={18} />
+                  {t('newLfg')}
+                </button>
+              )}
+            </Empty>
           )
         }
       </Load>
-      {open && g && (
-        <Modal title={t('newLfg')} onClose={() => setOpen(false)}>
-          <Form
-            key={g.id}
-            action={t('newLfg')}
-            onSubmit={async (d) => {
-              let id = '';
-              if (
-                await act(async () => {
-                  id = (
-                    await api<{ id: string }>('/api/lfg', 'POST', {
-                      gameId: g.id,
-                      title: str(d, 'title'),
-                      description: str(d, 'description'),
-                      mode: orNull(d, 'mode'),
-                      rankMin: orNull(d, 'rank'),
-                      region: orNull(d, 'region'),
-                      language: str(d, 'language'),
-                      roles: d.getAll('roles'),
-                      slots: Number(str(d, 'slots')),
-                      startsAt: iso(d, 'starts'),
-                      micRequired: d.get('mic') === 'on',
-                    })
-                  ).id;
-                })
-              )
-                void go(`/lfg/${id}`);
-            }}
-          >
-            <Field label={t('game')}>
-              <select className="field" value={g.id} onChange={(e) => setPick(e.target.value)}>
-                {games.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <DraftHelp
-              kind="lfg"
-              onUse={(d, form) => {
-                fill(form, 'title', d.title);
-                fill(form, 'description', d.text);
-              }}
-            />
-            <Field label={t('title')}>
-              <input name="title" className="field" required minLength={3} maxLength={100} />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Opt name="mode" label="mode" list={g.modes} />
-              <Opt name="rank" label="rankMin" list={g.ranks} />
-              <Opt name="region" label="region" list={g.regions} />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label={t('slots')}>
-                <input
-                  name="slots"
-                  type="number"
-                  className="field"
-                  min={1}
-                  max={g.max_party - 1}
-                  defaultValue={1}
-                  required
-                />
-              </Field>
-              <Field label={t('language')}>
-                <select name="language" className="field" defaultValue={locale}>
-                  {LOCALES.map((l) => (
-                    <option key={l}>{l}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('startsAt')}>
-                <input
-                  name="starts"
-                  type="datetime-local"
-                  className="field"
-                  defaultValue={soon(1)}
-                  required
-                />
-              </Field>
-            </div>
-            <fieldset>
-              <legend className="label">{t('rolesWanted')}</legend>
-              <div className="flex flex-wrap gap-2">
-                {g.roles.map((r) => (
-                  <label
-                    key={r}
-                    className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 has-checked:border-lime/60 has-checked:text-lime"
-                  >
-                    <input type="checkbox" name="roles" value={r} className="accent-lime" />
-                    {r}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <label className="flex min-h-11 items-center gap-3">
-              <input type="checkbox" name="mic" className="size-5 accent-lime" />
-              {t('mic')}
-            </label>
-            <Field label={t('description')}>
-              <textarea name="description" className="field" rows={2} maxLength={1000} />
-            </Field>
-          </Form>
-        </Modal>
-      )}
+      {open && <NewLfg onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -325,6 +374,7 @@ export function LfgDetail() {
                   </div>
                 )}
               </dl>
+              {s.team_id && <p className="mb-4 text-lime">{t('lfgOfTeam')}</p>}
               {s.description && <Prose text={s.description} />}
               {!isHost &&
                 (mine ? (
@@ -465,23 +515,21 @@ export function EventRow({ e }: { e: EventCard }) {
     </li>
   );
 }
-function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
+function NewEvent({ onClose }: { onClose: () => void }) {
   const t = useT();
   const act = useAct();
   const go = useNavigate();
   const mine = useApi<{ communities: CommunityCard[] }>('/api/communities?mine=1');
-  const [kind, setKind] = useState<string>(now ? 'watch_party' : 'community');
+  const [kind, setKind] = useState<string>('community');
   const watch = kind === 'watch_party';
   const cover = useImages(1, 1600);
-  const title = t(now ? 'watchNow' : 'newEvent');
+  const title = t('newEvent');
   return (
     <Modal title={title} onClose={onClose}>
       <Form
         action={title}
         onSubmit={async (f) => {
-          const first = now
-            ? [new Date(), new Date(Date.now() + 6 * 3_600_000)]
-            : [new Date(str(f, 'starts')), new Date(str(f, 'ends'))];
+          const first = [new Date(str(f, 'starts')), new Date(str(f, 'ends'))];
           // Soma semanas no calendário da pessoa: o horário local se mantém mesmo com horário de verão.
           const dates = Array.from({ length: Number(str(f, 'repeat')) || 1 }, (_, w) => {
             const [startsAt, endsAt] = first.map((d) => {
@@ -509,33 +557,29 @@ function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
               ).id;
             })
           )
-            void go(`/${now ? 'watch' : 'events'}/${id}`);
+            void go(`/events/${id}`);
         }}
       >
-        {!now && (
-          <DraftHelp
-            kind="event"
-            onUse={(d, form) => {
-              fill(form, 'title', d.title);
-              fill(form, 'description', d.text);
-            }}
-          />
-        )}
+        <DraftHelp
+          kind="event"
+          onUse={(d, form) => {
+            fill(form, 'title', d.title);
+            fill(form, 'description', d.text);
+          }}
+        />
         <Field label={t('title')}>
           <input name="title" className="field" required minLength={3} maxLength={100} />
         </Field>
-        <div className={`grid gap-4 ${now ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
-          {!now && (
-            <Field label={t('kind')}>
-              <select className="field" value={kind} onChange={(e) => setKind(e.target.value)}>
-                {EVENT_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`e_${k}`)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label={t('kind')}>
+            <select className="field" value={kind} onChange={(e) => setKind(e.target.value)}>
+              {EVENT_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {t(`e_${k}`)}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label={t('game')}>
             <GameSelect />
           </Field>
@@ -558,44 +602,34 @@ function NewEvent({ now, onClose }: { now: boolean; onClose: () => void }) {
             <p className="-mt-2 text-sm text-dim">{t('mediaHelp')}</p>
           </>
         )}
-        {!now && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('startsAt')}>
-                <input
-                  name="starts"
-                  type="datetime-local"
-                  className="field"
-                  defaultValue={soon(24)}
-                  required
-                />
-              </Field>
-              <Field label={t('endsAt')}>
-                <input name="ends" type="datetime-local" className="field" defaultValue={soon(26)} required />
-              </Field>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('repeat')}>
-                <select name="repeat" className="field">
-                  <option value="1">{t('repeatNever')}</option>
-                  {[2, 3, 4, 5, 6, 7, 8].map((n) => (
-                    <option key={n} value={n}>
-                      {t('repeatWeekly')} {n} {t('repeatTimes')}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('capacity')}>
-                <input name="capacity" type="number" min={2} max={10000} className="field" />
-              </Field>
-            </div>
-            <Field label={t('description')}>
-              <textarea name="description" rows={3} maxLength={4000} className="field" />
-            </Field>
-            <PickButton images={cover}>{t('addCover')}</PickButton>
-            <Picked images={cover} />
-          </>
-        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('startsAt')}>
+            <input name="starts" type="datetime-local" className="field" defaultValue={soon(24)} required />
+          </Field>
+          <Field label={t('endsAt')}>
+            <input name="ends" type="datetime-local" className="field" defaultValue={soon(26)} required />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('repeat')}>
+            <select name="repeat" className="field">
+              <option value="1">{t('repeatNever')}</option>
+              {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                <option key={n} value={n}>
+                  {t('repeatWeekly')} {n} {t('repeatTimes')}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('capacity')}>
+            <input name="capacity" type="number" min={2} max={10000} className="field" />
+          </Field>
+        </div>
+        <Field label={t('description')}>
+          <textarea name="description" rows={3} maxLength={4000} className="field" />
+        </Field>
+        <PickButton images={cover}>{t('addCover')}</PickButton>
+        <Picked images={cover} />
       </Form>
     </Modal>
   );
@@ -689,18 +723,18 @@ export function Events() {
   const me = useMe();
   const [game, setGame] = useState('');
   const [view, setView] = useState<'list' | 'calendar'>('list');
-  const [open, setOpen] = useState<'event' | 'now' | null>(null);
+  const [open, setOpen] = useState(false);
   const q = useApi<{ events: EventCard[] }>(`/api/events?game=${game}`);
   return (
     <>
       <PageHead title={t('events')}>
         {me && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn-soft" onClick={() => setOpen('now')}>
+            <Link className="btn-soft" to="/watch">
               <MonitorPlay size={18} />
-              {t('watchNow')}
-            </button>
-            <button className="btn-main" onClick={() => setOpen('event')}>
+              {t('watchTogether')}
+            </Link>
+            <button className="btn-main" onClick={() => setOpen(true)}>
               <Plus size={18} />
               {t('newEvent')}
             </button>
@@ -735,11 +769,18 @@ export function Events() {
               ))}
             </ul>
           ) : (
-            <Empty text={t('noEvents')} />
+            <Empty text={t('noEvents')}>
+              {me && (
+                <button className="btn-main" onClick={() => setOpen(true)}>
+                  <Plus size={18} />
+                  {t('newEvent')}
+                </button>
+              )}
+            </Empty>
           )
         }
       </Load>
-      {open && <NewEvent now={open === 'now'} onClose={() => setOpen(null)} />}
+      {open && <NewEvent onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -760,7 +801,7 @@ export function ShareLink({ path }: { path: string }) {
     </button>
   );
 }
-export function InviteFriends({ id }: { id: string }) {
+export function InviteFriends({ base }: { base: string }) {
   const t = useT();
   const act = useAct();
   const friends = useFriends();
@@ -784,7 +825,7 @@ export function InviteFriends({ id }: { id: string }) {
                     disabled={sent.includes(f.card.id)}
                     onClick={() =>
                       void act(() =>
-                        api(`/api/events/${id}/invite`, 'POST', { userId: f.card.id }).then(() =>
+                        api(`${base}/invite`, 'POST', { userId: f.card.id }).then(() =>
                           setSent((s) => [...s, f.card.id]),
                         ),
                       )
@@ -958,7 +999,7 @@ export function EventDetail() {
             </dl>
             {!e.canceled_at && (
               <div className="mb-6 flex flex-wrap items-center gap-2">
-                {me && <InviteFriends id={id} />}
+                {me && <InviteFriends base={`/api/events/${id}`} />}
                 <a className="btn-soft" href={`/api/events/${id}/calendar.ics`} download>
                   <CalendarPlus size={18} />
                   {t('addToCalendar')}
@@ -1000,47 +1041,5 @@ export function EventDetail() {
         </div>
       )}
     </Load>
-  );
-}
-
-export function Games() {
-  const t = useT();
-  const { num } = useDates();
-  const games = useGames();
-  return (
-    <>
-      <PageHead title={t('games')} />
-      <div className="grid gap-5 md:grid-cols-2">
-        {games.map((g) => (
-          <section
-            key={g.id}
-            className="panel spine overflow-hidden p-6"
-            style={{
-              ...spine(g.accent),
-              backgroundImage: `linear-gradient(110deg, ${g.accent}26, transparent 60%)`,
-            }}
-          >
-            <h2 className="text-2xl" style={{ color: g.accent }}>
-              {g.name}
-            </h2>
-            <p className="text-dim">{g.genre}</p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              <Link className="btn-soft" to={`/forum?game=${g.id}`}>
-                {t('forum')}
-              </Link>
-              <Link className="btn-soft" to="/communities">
-                {num(g.communities)} {t('communities').toLowerCase()}
-              </Link>
-              <Link className="btn-soft" to="/lfg">
-                {t('lfg')} ({num(g.lfg)})
-              </Link>
-              <Link className="btn-soft" to="/friends">
-                {num(g.players)} {t('players')}
-              </Link>
-            </div>
-          </section>
-        ))}
-      </div>
-    </>
   );
 }

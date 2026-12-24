@@ -21,7 +21,7 @@ App OAuth `gamepro-lobby-web` (público, produto `lobby`), redirect `https://lob
 
 1. Mesclar o PR de abertura: `INDEXABLE` em `"true"` e `X-Robots-Tag` fora de `apps/web/public/_headers`. Publicar.
 2. Admin do GamePro ID › Produtos › GamePro Lobby: **Ligado**, com acesso padrão.
-3. Conferir login de uma conta comum, do super admin e `https://lobby.gamepro.gg/forum` sem `X-Robots-Tag`.
+3. Conferir login de uma conta comum, do super admin e `https://lobby.gamepro.gg/discussions` sem `X-Robots-Tag`.
 
 Para fechar de novo na hora: voltar o produto para **Reservado**. Quem já está dentro continua até a sessão vencer (7 dias) ou ser encerrada.
 
@@ -36,6 +36,8 @@ A faixa gratuita do R2 (10 GB) é da conta Cloudflare inteira; em 22/12/2026 os 
 A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de conteúdo removido há 30 dias, até 300 por dia. Antes de apagar, copia para o bucket privado `gamepro-lobby-trash`, que esvazia sozinho em 14 dias; se a cópia falhar, não apaga. Para recuperar: copiar o arquivo (o nome é o id) de volta para `gamepro-lobby-images` e recriar a linha em `images` a partir da cópia do banco. Isso protege contra remoção errada, não contra a perda do bucket inteiro. Registro no log: `purge_images`.
 
 ## Voltar atrás
+
+`0012_play_rooms.sql` (Lobby 2.0) só cria tabelas, colunas e valores aceitos; o código da versão 1 funciona sobre ela. Voltar não exige desfazer a migration, e as equipes e salas criadas ficam guardadas para quando a versão 2 voltar.
 
 `wrangler rollback` volta o código. As migrations são aditivas, então a versão anterior continua funcionando. Para dados:
 
@@ -52,7 +54,7 @@ As cópias têm DMs e perfis: o bucket não pode ficar público. Conta excluída
 
 - **Administração › Saúde**: banco e imagens contra o limite gratuito, erros por rota nos últimos 7 dias e o resultado das tarefas diárias, inclusive o backup (mais de 30 h sem cópia vira alerta). Uma vez por dia, se algo passar de 80%, os erros chegarem a 20 ou uma tarefa falhar, os administradores recebem aviso no Lobby (e no aparelho, se ligado).
 - **Avisos no aparelho**: cada envio deixa no log `at: push` a contagem e o código do serviço (201 = o Google ou a Apple aceitou). Aceito e não chegou é o aparelho segurando: na tela Notificações, "Enviar um aviso de teste" separa os dois casos.
-- **Vigia** (GitHub Actions, duas vezes por hora quando o GitHub não pula): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
+- **Vigia** (GitHub Actions, pedida duas vezes por hora; o GitHub tem rodado umas 3 por dia, então uma queda pode levar horas para ser avisada): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
 
 - Logs do Worker são JSON (`level`, `path`, `pg`).
 - Painel `/admin`: usuários, mensagens em 24 h, denúncias e tamanho do banco. O limite do Free é 1 GB.
@@ -84,6 +86,10 @@ Conferidos na documentação dos provedores em 24/12/2026. O que passa do limite
 | R2                    | 10 GB por mês                         | conta GamePro inteira | passa a cobrar                            |
 | Workers AI            | 10 mil neurônios por dia              | conta GamePro inteira | teto do Lobby em 8 mil; a IA pausa        |
 | KLIPY, chave de teste | 100 chamadas por hora                 | só do Lobby           | busca de GIF falha; o chat segue          |
+
+Medido em produção em 24/12: pedidos da API usam de 9 a 62 ms de CPU, acima dos 10 ms do plano gratuito. A Cloudflare tolerou todos, mas pode passar a recusar (erro 1102) com volume alto. É o ponto do plano gratuito a vigiar mais de perto depois de abrir.
+
+No mesmo dia, na página inicial, num computador no Brasil: primeiro conteúdo e LCP em 0,75 s, CLS 0,016 (uma medição, não uma média).
 
 O login depende do banco do GamePro Core, com a mesma cota de 100 CU-h.
 

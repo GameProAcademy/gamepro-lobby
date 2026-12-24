@@ -15,13 +15,24 @@ import { imageRoutes } from './routes/images';
 import { moderationRoutes } from './routes/moderation';
 import { peopleRoutes } from './routes/people';
 import { playRoutes } from './routes/play';
+import { homeRoutes } from './routes/home';
+import { roomRoutes } from './routes/rooms';
+import { teamRoutes } from './routes/teams';
 import { searchRoutes } from './routes/search';
 import { publicPage } from './seo';
 
 /** GIFs: o provedor exige que o navegador fale direto com ele (os mesmos endereços em apps/web/public/_headers). */
 const GIF_MEDIA = 'https://static.klipy.com https://static1.klipy.com https://static2.klipy.com';
 /** Telas que um buscador pode guardar depois da abertura. O resto (contas, conversas, painel, API) nunca. */
-const PUBLIC_PAGE = /^\/(?:$|(?:forum|communities|lfg|events|games|rules)$|c\/[^/]+$|t\/\d+$|events\/|lfg\/)/;
+const PUBLIC_PAGE =
+  /^\/(?:$|(?:discussions|communities|events|games|rules)$|c\/[^/]+$|t\/\d+$|events\/|games\/[a-z0-9-]+$)/;
+const MOVED = {
+  '/forum': '/discussions',
+  '/lfg': '/play/matches',
+  '/messages': '/chat',
+  '/achievements': '/progress/achievements',
+  '/ranking': '/progress/ranking',
+};
 const MAX_BODY = 64 * 1024;
 
 const measured = bodyLimit({
@@ -163,6 +174,9 @@ export function createApp() {
   forumRoutes(app);
   chatRoutes(app);
   playRoutes(app);
+  roomRoutes(app);
+  teamRoutes(app);
+  homeRoutes(app);
   moderationRoutes(app);
   imageRoutes(app);
   aiRoutes(app);
@@ -170,6 +184,10 @@ export function createApp() {
   appealRoutes(app);
   searchRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
+
+  // Endereços da versão 1 continuam valendo, com os filtros que tinham.
+  for (const [from, to] of Object.entries(MOVED))
+    app.get(from, (c) => c.redirect(to + new URL(c.req.url).search, 301));
 
   app.use('/t/:id', withDb);
   app.get('/t/:id', (c) => publicPage(c));

@@ -32,12 +32,17 @@
 @layer base {
   :root {
     color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: #3b473d transparent;
   }
   body {
     @apply bg-ink font-sans text-text antialiased;
-    /* Luz de arena: um foco único, baixo, atrás do cabeçalho. */
-    background-image: radial-gradient(900px 420px at 62% -180px, #a4ee6520, transparent 70%);
+    /* Luz de arena: um foco alto e um contraluz frio ao fundo. Fixos, para o conteúdo passar por cima deles. */
+    background-image:
+      radial-gradient(1000px 460px at 64% -200px, #a4ee6522, transparent 70%),
+      radial-gradient(900px 620px at 104% 108%, #2f7d5a26, transparent 70%);
     background-repeat: no-repeat;
+    background-attachment: fixed;
   }
   h1,
   h2,
@@ -66,7 +71,66 @@
 
 @layer components {
   .panel {
-    @apply rounded-xl border border-line bg-panel/85 backdrop-blur-md;
+    @apply rounded-xl border border-line;
+    background: linear-gradient(180deg, #1e251f, #171c18);
+    box-shadow:
+      inset 0 1px 0 #ffffff0a,
+      0 22px 44px -34px #000;
+  }
+  /* No celular a lista vira um trilho que desliza de lado: a página fica curta e nada some. */
+  .rail {
+    @apply grid gap-4;
+  }
+  @media (width < 40rem) {
+    .rail {
+      grid-auto-flow: column;
+      grid-auto-columns: min(84%, 21rem);
+      margin-inline: -1rem;
+      padding: 0.25rem 1rem 1rem;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: 1rem;
+      scrollbar-width: none;
+    }
+    .rail.rail-half {
+      grid-auto-columns: 44%;
+    }
+    .rail > * {
+      scroll-snap-align: start;
+    }
+  }
+  /* Cartão que se levanta: só onde o cartão inteiro leva a algum lugar. */
+  .lift {
+    transition:
+      transform 0.5s var(--ease-glide),
+      border-color 0.5s var(--ease-glide),
+      box-shadow 0.5s var(--ease-glide);
+  }
+  .lift:hover,
+  .lift:focus-within {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--game, var(--color-lime)) 45%, var(--color-line));
+    box-shadow:
+      inset 0 1px 0 #ffffff12,
+      0 30px 50px -30px #000;
+  }
+  .scene {
+    @apply pointer-events-none absolute inset-0 size-full transition-transform duration-1000 ease-glide;
+  }
+  .lift:hover .scene {
+    transform: scale(1.04);
+  }
+  /* Véu que garante a leitura do texto sobre a arte, em qualquer cor de jogo. */
+  .veil {
+    @apply pointer-events-none absolute inset-0;
+    background: linear-gradient(0deg, #0b0e0cf2 6%, #0b0e0cb8 42%, #0b0e0c26 78%);
+  }
+  .veil-side {
+    @apply pointer-events-none absolute inset-0;
+    background:
+      linear-gradient(90deg, #0b0e0cf5 0%, #0b0e0cd9 38%, #0b0e0c40 74%, transparent),
+      linear-gradient(0deg, #0b0e0ccc, transparent 45%);
   }
   .btn-main {
     @apply btn bg-lime text-ink hover:bg-[#b9f584] hover:shadow-[0_6px_28px_-8px_#a4ee6588];
@@ -82,6 +146,9 @@
   }
   .icon-btn {
     @apply grid size-11 shrink-0 place-items-center rounded-lg text-dim transition-colors duration-300 hover:bg-raise hover:text-text;
+  }
+  .count {
+    @apply grid h-5 min-w-5 place-items-center rounded-full bg-lime px-1.5 text-xs font-semibold text-ink tabular-nums;
   }
   .field {
     @apply min-h-11 w-full rounded-lg border border-line bg-coal px-3 py-2 text-text transition-colors duration-300 placeholder:text-dim/70 focus:border-lime/70 focus:outline-none;
@@ -167,6 +234,33 @@ html[data-saving]::before {
 .rise {
   animation: rise 0.6s var(--ease-glide) both;
 }
+/* Telas e listas entram devagar, uma peça de cada vez. */
+.page-in {
+  animation: rise 0.5s var(--ease-glide) both;
+}
+.stagger > * {
+  animation: rise 0.6s var(--ease-glide) both;
+}
+.stagger > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+.stagger > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+.stagger > :nth-child(4) {
+  animation-delay: 0.18s;
+}
+.stagger > :nth-child(n + 5) {
+  animation-delay: 0.24s;
+}
+dialog[open]::backdrop {
+  animation: fade 0.35s ease-out both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
 .skeleton {
   animation: pulse-soft 2.2s ease-in-out infinite;
   @apply rounded-lg bg-raise;
@@ -184,6 +278,7 @@ html[data-saving]::before {
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;

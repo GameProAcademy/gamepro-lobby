@@ -97,6 +97,7 @@ beforeAll(async () => {
     send: async (event: { t: string }) => void events.push({ room, event }),
     kick: async (u: string) => void kicks.push(u),
     online: async () => true,
+    count: async () => 1,
     entered: async () => {},
     reauth: async (u: string) => void reauths.push(u),
   });
@@ -793,6 +794,392 @@ describe('sala de vídeo, lembretes e calendário', () => {
   });
 });
 
+describe('Jogar Junto: disponibilidade e equipes', () => {
+  const ready = (who: string, more: object = {}) =>
+    call(who, 'PUT', '/api/play/availability', {
+      games: [{ gameId: 'valorant', rank: 'Gold', role: 'Duelist', region: 'BR', mode: 'Competitive' }],
+      languages: ['pt-BR'],
+      style: 'competitive',
+      hours: 2,
+      ...more,
+    });
+  const find = async (who: string, query = '') =>
+    ((await call(who, 'GET', `/api/play/players${query}`)).body.players as Json[]).map((p) => p.card.id);
+  beforeAll(async () => {
+    await sql.query('delete from friendships; delete from blocks; update users set is_private = false');
+  });
+
+  it('exige login e prazo; só aceita o que existe no jogo; rank e função ficam no perfil', async () => {
+    expect((await call('', 'GET', '/api/play/players')).status).toBe(401);
+    expect((await ready(alice, { hours: 13 })).status).toBe(422);
+    expect((await ready(alice, { games: [] })).status).toBe(422);
+    expect((await ready(alice, { games: [{ gameId: 'inventado' }] })).status).toBe(422);
+    expect(
+      (await ready(alice, { startsAt: new Date(Date.now() + 9 * 864e5).toISOString() })).body.error,
+    ).toBe('invalid_date');
+    expect(
+      (await ready(alice, { games: [{ gameId: 'valorant', rank: 'Gold', role: 'Sentinel', region: 'Lua' }] }))
+        .status,
+    ).toBe(200);
+    const mine = (await call(alice, 'GET', '/api/play/players')).body.mine;
+    expect(mine.now).toBe(true);
+    expect(mine.games).toEqual([
+      { gameId: 'valorant', rank: 'Gold', role: 'Sentinel', mode: null, region: null },
+    ]);
+    expect((await call(alice, 'GET', '/api/me')).body.user.games).toContainEqual({
+      gameId: 'valorant',
+      rank: 'Gold',
+      role: 'Sentinel',
+    });
+  });
+  it('aparece para os outros, com filtros e motivos; some ao vencer, ao desligar, com bloqueio e perfil privado', async () => {
+    await ready(alice);
+    await ready(bruno, {
+      games: [{ gameId: 'valorant', rank: 'Silver', role: 'Controller', region: 'BR', mode: 'Competitive' }],
+    });
+    const p = (await call(alice, 'GET', '/api/play/players')).body.players[0];
+    expect(p.card.id).toBe(B.id);
+    expect(p.match).toEqual(['game', 'rank', 'region', 'language', 'style', 'mode', 'role']);
+    expect(await find(alice)).not.toContain(A.id);
+    expect(await find(alice, '?game=valorant&role=Controller&region=BR&now=1')).toEqual([B.id]);
+    for (const q of ['?game=cs2', '?role=Duelist', '?region=NA', '?language=fr', '?style=casual', '?mic=1'])
+      expect(await find(alice, q), q).toEqual([]);
+    await sql.query(`update users set is_private = true where id = $1`, [B.id]);
+    expect(await find(alice)).toEqual([]);
+    await sql.query(`update users set is_private = false where id = $1`, [B.id]);
+    await ready(bruno, { visibility: 'friends' });
+    expect(await find(alice)).toEqual([]);
+    await ready(bruno);
+    await call(bruno, 'PUT', `/api/blocks/${A.id}`, {});
+    expect(await find(alice)).toEqual([]);
+    await call(bruno, 'DELETE', `/api/blocks/${A.id}`, {});
+    await sql.query(
+      `update availability set starts_at = now() - interval '3 hours', until = now() - interval '1 second' where user_id = $1`,
+      [B.id],
+    );
+    expect(await find(alice)).toEqual([]);
+    expect((await call('', 'GET', '/api/home')).body).toMatchObject({ players: [], ready: 1 });
+    await ready(bruno);
+    await call(bruno, 'DELETE', '/api/play/availability', {});
+    expect(await find(alice)).toEqual([]);
+  });
+
+  let team = '',
+    room = '';
+  const make = (who: string, more: object = {}) =>
+    call(who, 'POST', '/api/teams', { name: 'Lobos', gameId: 'valorant', size: 2, ...more });
+  it('monta equipe sem time prévio: convida quem está à disposição, e só entra quem aceita', async () => {
+    expect((await make(alice, { invite: [B.id] })).body.error).toBe('not_available');
+    await ready(bruno);
+    expect((await make(alice, { roles: ['Entry'] })).status).toBe(422);
+    team = (await make(alice, { invite: [B.id], roles: ['Controller'] })).body.id;
+    const seen = (await call(alice, 'GET', `/api/teams/${team}`)).body;
+    room = seen.team.room;
+    expect(seen.members).toHaveLength(1);
+    expect(seen.invites).toMatchObject([{ status: 'pending' }]);
+    expect((await call(carla, 'GET', `/api/teams/${team}`)).status).toBe(404);
+    // Convidado vê a equipe, mas não a conversa.
+    expect((await call(bruno, 'GET', `/api/teams/${team}`)).body.team.room).toBeNull();
+    expect((await call(bruno, 'GET', `/api/conversations/${room}/messages`)).status).toBe(404);
+    expect((await call(bruno, 'GET', '/api/teams')).body.invites).toMatchObject([
+      { id: team, name: 'Lobos' },
+    ]);
+    const note = (await call(bruno, 'GET', '/api/notifications')).body.items[0];
+    expect(note).toMatchObject({ category: 'lfg', link: `/play/team/${team}`, data: { team: 'invite' } });
+    // Ninguém entra na equipe pela porta do grupo comum.
+    expect(
+      (await call(alice, 'POST', `/api/conversations/${room}/members`, { userId: B.id })).body.error,
+    ).toBe('team_invite');
+    expect((await call(carla, 'POST', `/api/teams/${team}/answer`, { accept: true })).status).toBe(404);
+    expect((await call(bruno, 'POST', `/api/teams/${team}/answer`, { accept: true })).status).toBe(200);
+    expect((await call(bruno, 'GET', `/api/conversations/${room}/messages`)).status).toBe(200);
+    expect((await call(bruno, 'GET', '/api/conversations')).body.conversations).toContainEqual(
+      expect.objectContaining({ id: room, team }),
+    );
+  });
+  it('lotada não passa do tamanho; só quem comanda altera; recusa não vira insistência', async () => {
+    await ready(carla);
+    await call(alice, 'POST', `/api/teams/${team}/invites`, { userIds: [C.id] });
+    expect((await call(carla, 'POST', `/api/teams/${team}/answer`, { accept: true })).body.error).toBe(
+      'full',
+    );
+    expect((await call(bruno, 'PATCH', `/api/teams/${team}`, { size: 3 })).status).toBe(403);
+    expect((await call(alice, 'PATCH', `/api/teams/${team}`, { size: 1 })).status).toBe(422);
+    expect((await call(alice, 'PATCH', `/api/teams/${team}`, { size: 3, name: 'Lobos BR' })).status).toBe(
+      200,
+    );
+    expect((await call(carla, 'POST', `/api/teams/${team}/answer`, { accept: false })).status).toBe(200);
+    await call(alice, 'POST', `/api/teams/${team}/invites`, { userIds: [C.id] });
+    expect((await call(carla, 'GET', '/api/teams')).body.invites).toEqual([]);
+  });
+  it('vaga da equipe: quem é aceito entra nela; ninguém abre vaga de equipe alheia nem além do espaço', async () => {
+    const open = (who: string, slots = 1) =>
+      call(who, 'POST', '/api/lfg', {
+        gameId: 'valorant',
+        title: 'Falta um',
+        language: 'pt-BR',
+        slots,
+        startsAt: new Date().toISOString(),
+        teamId: team,
+      });
+    expect((await open(bruno)).status).toBe(403);
+    expect((await open(alice, 2)).body.error).toBe('full');
+    const id = (await open(alice)).body.id;
+    await call(carla, 'POST', `/api/lfg/${id}/apply`, {});
+    expect((await call(alice, 'POST', `/api/lfg/${id}/applications/${C.id}`, { accept: true })).status).toBe(
+      200,
+    );
+    expect((await call(carla, 'GET', `/api/teams/${team}`)).body.members).toHaveLength(3);
+  });
+  it('quem comanda sai e a equipe continua com o mais antigo; o último a sair a encerra', async () => {
+    expect((await call(bruno, 'DELETE', `/api/teams/${team}/members/${C.id}`, {})).status).toBe(403);
+    kicks.length = 0;
+    await call(alice, 'DELETE', `/api/conversations/${room}/members/me`, {});
+    expect(kicks).toEqual([A.id]);
+    expect((await call(alice, 'GET', `/api/teams/${team}`)).status).toBe(404);
+    expect((await call(bruno, 'GET', `/api/teams/${team}`)).body.team.owner).toBe(true);
+    expect((await call(bruno, 'DELETE', `/api/teams/${team}/members/${C.id}`, {})).status).toBe(200);
+    await call(bruno, 'DELETE', `/api/teams/${team}/members/${B.id}`, {});
+    const t = await sql.query('select closed_at from teams where id = $1', [team]);
+    expect(t.rows[0].closed_at).not.toBeNull();
+  });
+  it('aceites simultâneos não passam do tamanho', async () => {
+    const id = (await make(alice, { size: 2 })).body.id;
+    await sql.query(`insert into team_invites (team_id, user_id, invited_by) values ($1,$2,$4),($1,$3,$4)`, [
+      id,
+      B.id,
+      C.id,
+      A.id,
+    ]);
+    const r = await Promise.all(
+      [bruno, carla].map((x) => call(x, 'POST', `/api/teams/${id}/answer`, { accept: true })),
+    );
+    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+  });
+});
+
+describe('Assistir Juntos sem evento', () => {
+  const video = 'https://youtu.be/dQw4w9WgXcQ';
+  let open = '',
+    secret = '',
+    code = '';
+  it('abre na hora só com nome e vídeo; pública aparece na lista, privada não', async () => {
+    expect((await call('', 'POST', '/api/rooms', { name: 'x', media: video })).status).toBe(401);
+    expect(
+      (await call(alice, 'POST', '/api/rooms', { name: 'x', media: 'https://golpe.example' })).body.error,
+    ).toBe('media_invalid');
+    open = (await call(alice, 'POST', '/api/rooms', { name: 'Final', media: video })).body.id;
+    secret = (
+      await call(alice, 'POST', '/api/rooms', { name: 'Só nós', media: video, visibility: 'private' })
+    ).body.id;
+    const list = async (who: string) =>
+      ((await call(who, 'GET', '/api/rooms')).body.rooms as Json[]).map((r) => r.id);
+    expect(await list('')).toContain(open);
+    expect(await list(bruno)).not.toContain(secret);
+    expect(await list(alice)).toContain(secret);
+    expect((await call(alice, 'POST', '/api/rooms', { name: '3', media: video })).status).toBe(201);
+    expect((await call(alice, 'POST', '/api/rooms', { name: '4', media: video })).body.error).toBe(
+      'limit_reached',
+    );
+  });
+  it('privada só existe para quem tem o código; o código não vaza para quem está fora', async () => {
+    code = (await call(alice, 'GET', `/api/rooms/${secret}`)).body.room.code;
+    expect(code).toMatch(/^[a-z0-9]{12}$/);
+    expect((await call(bruno, 'GET', `/api/rooms/${secret}`)).status).toBe(404);
+    expect((await call(bruno, 'GET', `/api/rooms/${secret}?code=errado`)).status).toBe(404);
+    expect((await call(bruno, 'POST', `/api/rooms/${secret}/join`, {})).status).toBe(404);
+    const seen = (await call(bruno, 'GET', `/api/rooms/${secret}?code=${code}`)).body;
+    expect(seen.room).toMatchObject({ title: 'Só nós', joined: false, code: null });
+    expect(JSON.stringify(seen)).not.toContain(code);
+    expect((await call(bruno, 'POST', `/api/rooms/${secret}/join`, { code })).status).toBe(200);
+  });
+  it('chat só para quem entrou, sem virar aviso nem conversa direta; o anfitrião modera e comanda', async () => {
+    const chat = (await call(alice, 'GET', `/api/rooms/${open}`)).body.watch.room;
+    const say = (c: string) =>
+      call(c, 'POST', `/api/conversations/${chat}/messages`, { clientId: randomUUID(), body: 'oi' });
+    expect((await say(bruno)).status).toBe(403);
+    await call(bruno, 'POST', `/api/rooms/${open}/join`, {});
+    events.length = 0;
+    expect((await say(alice)).status).toBe(201);
+    expect(events.filter((e) => e.event.t === 'dm' || e.event.t === 'notify')).toEqual([]);
+    expect(
+      ((await call(bruno, 'GET', '/api/conversations')).body.conversations as Json[]).map((v) => v.id),
+    ).not.toContain(chat);
+    const play = (c: string) =>
+      call(c, 'PUT', `/api/rooms/${open}/playback`, { playing: true, position: 30 });
+    expect((await play(bruno)).status).toBe(403);
+    expect((await call(alice, 'PUT', `/api/rooms/${open}/controller`, { userId: C.id })).status).toBe(404);
+    await call(alice, 'PUT', `/api/rooms/${open}/controller`, { userId: B.id });
+    expect((await play(bruno)).status).toBe(200);
+    expect((await call('', 'GET', `/api/rooms/${open}`)).body.watch).toMatchObject({
+      playing: true,
+      driver: B.id,
+    });
+    // Saiu: o controle volta ao anfitrião e a conexão cai.
+    kicks.length = 0;
+    await call(bruno, 'POST', `/api/rooms/${open}/leave`, {});
+    expect(kicks).toEqual([B.id]);
+    expect((await call('', 'GET', `/api/rooms/${open}`)).body.watch.driver).toBe(A.id);
+  });
+  it('convite só para amigos; bloqueado não vê; encerrada ou esquecida sai da lista e fica para leitura', async () => {
+    expect((await call(alice, 'POST', `/api/rooms/${open}/invite`, { userId: C.id })).status).toBe(403);
+    await sql.query(
+      `insert into friendships (user_a, user_b, requested_by, status) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $1, 'accepted') on conflict do nothing`,
+      [A.id, C.id],
+    );
+    expect((await call(alice, 'POST', `/api/rooms/${secret}/invite`, { userId: C.id })).status).toBe(200);
+    expect((await call(carla, 'GET', '/api/notifications')).body.items[0]).toMatchObject({
+      category: 'watch',
+      link: `/watch/room/${secret}?code=${code}`,
+    });
+    await call(alice, 'PUT', `/api/blocks/${B.id}`, {});
+    expect((await call(bruno, 'GET', `/api/rooms/${open}`)).status).toBe(404);
+    await call(alice, 'DELETE', `/api/blocks/${B.id}`, {});
+    await call(alice, 'POST', `/api/rooms/${open}/leave`, {});
+    await sql.query(`update watch_parties set active_at = now() - interval '13 hours' where id = $1`, [
+      secret,
+    ]);
+    const ids = ((await call(alice, 'GET', '/api/rooms')).body.rooms as Json[]).map((r) => r.id);
+    expect(ids).not.toContain(open);
+    expect(ids).not.toContain(secret);
+    expect((await call(bruno, 'POST', `/api/rooms/${open}/join`, {})).body.error).toBe('event_over');
+    const chat = (await call(alice, 'GET', `/api/rooms/${secret}`)).body.watch.room;
+    expect((await call(alice, 'GET', `/api/conversations/${chat}/messages`)).body.conversation.canSend).toBe(
+      false,
+    );
+  });
+  it('sala pode ser denunciada por quem a vê, e a equipe encerra ao aceitar', async () => {
+    const mk = (visibility: string) =>
+      call(alice, 'POST', '/api/rooms', {
+        name: 'Sala ruim',
+        media: 'https://youtu.be/dQw4w9WgXcQ',
+        visibility,
+      });
+    const id = (await mk('public')).body.id;
+    const hidden = (await mk('private')).body.id;
+    const report = (targetId: string) =>
+      call(bruno, 'POST', '/api/reports', { targetType: 'room', targetId, reason: 'spam', details: '' });
+    expect((await report(hidden)).status).toBe(404);
+    expect((await report(id)).status).toBe(201);
+    const row = (await call(carla, 'GET', '/api/reports')).body.reports.find(
+      (r: { target_id: string }) => r.target_id === id,
+    );
+    expect(row.content).toBe('Sala ruim');
+    const act = { status: 'actioned', reason: 'fora das regras' };
+    expect((await call(bruno, 'POST', `/api/reports/${row.id}`, act)).status).toBe(404);
+    expect((await call(carla, 'POST', `/api/reports/${row.id}`, act)).status).toBe(200);
+    expect((await call(bruno, 'POST', `/api/rooms/${id}/join`, {})).body.error).toBe('event_over');
+    await call(alice, 'POST', `/api/rooms/${hidden}/leave`, {});
+  });
+  it('sala de evento segue presa ao evento e aparece quando ele começa', async () => {
+    const id = (
+      await call(alice, 'POST', '/api/events', {
+        kind: 'watch_party',
+        title: 'Sala do evento',
+        media: video,
+        dates: [
+          { startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() },
+        ],
+      })
+    ).body.id;
+    expect((await call('', 'GET', '/api/rooms')).body.rooms).toContainEqual(
+      expect.objectContaining({ id, kind: 'event' }),
+    );
+    expect((await call('', 'GET', `/api/rooms/${id}`)).status).toBe(404);
+    // O evento não vira sala independente nem o contrário.
+    expect(
+      (await call(alice, 'PUT', `/api/rooms/${id}/playback`, { playing: true, position: 1 })).status,
+    ).toBe(404);
+    expect(
+      (await call(alice, 'PUT', `/api/events/${id}/playback`, { playing: true, position: 1 })).status,
+    ).toBe(200);
+  });
+});
+
+describe('central de chat, avisos, progresso e jogos', () => {
+  it('canais só de comunidades em que a pessoa está, com não lidas; o total de conversas vai no /me', async () => {
+    const found = ((await call(bruno, 'GET', '/api/conversations')).body.channels as Json[]).map((v) => v.id);
+    const own = await sql.query(
+      `select v.id from conversations v join memberships m on m.community_id = v.community_id and m.status = 'active' where m.user_id = $1`,
+      [B.id],
+    );
+    expect(found.sort()).toEqual(own.rows.map((r) => r.id).sort());
+    const dm = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id] })).body.id;
+    const before = (await call(bruno, 'GET', '/api/me')).body.user.chats;
+    const m = (
+      await call(alice, 'POST', `/api/conversations/${dm}/messages`, { clientId: randomUUID(), body: 'e aí' })
+    ).body.message;
+    expect((await call(bruno, 'GET', '/api/me')).body.user.chats).toBeGreaterThanOrEqual(Math.max(1, before));
+    const unread = (await call(bruno, 'GET', '/api/me')).body.user.chats;
+    // Ler a conversa também apaga o aviso dela, inclusive os gravados com o endereço antigo; os outros ficam.
+    await sql.query(
+      `insert into notifications (user_id, category, link) values ($1,'message',$2),($1,'message','/chat/outra')`,
+      [B.id, `/messages/${dm}`],
+    );
+    const pending = async () =>
+      (
+        await sql.query(
+          `select link from notifications where user_id = $1 and read_at is null and (link like $2 or link = '/chat/outra')`,
+          [B.id, `%/${dm}`],
+        )
+      ).rows.map((r) => r.link);
+    expect((await pending()).length).toBeGreaterThan(1);
+    await call(bruno, 'PUT', `/api/conversations/${dm}/read`, { lastId: m.id });
+    expect((await call(bruno, 'GET', '/api/me')).body.user.chats).toBe(unread - 1);
+    expect(await pending()).toEqual(['/chat/outra']);
+  });
+  it('marcar um aviso como lido não mexe nos outros; sem ids, todos', async () => {
+    const unread = async () => (await call(carla, 'GET', '/api/me')).body.user.unread as number;
+    await sql.query(
+      `insert into notifications (user_id, category, link) values ($1,'reply','/a'),($1,'reply','/b')`,
+      [C.id],
+    );
+    const n = await unread();
+    const first = (await call(carla, 'GET', '/api/notifications')).body.items[0];
+    await call(carla, 'POST', '/api/notifications/read', { ids: [first.id] });
+    expect(await unread()).toBe(n - 1);
+    await call(bruno, 'POST', '/api/notifications/read', {});
+    expect(await unread()).toBe(n - 1);
+    await call(carla, 'POST', '/api/notifications/read', {});
+    expect(await unread()).toBe(0);
+  });
+  it('conquista também fica nos avisos, uma vez', async () => {
+    const r = await sql.query(
+      `select n.user_id, count(*)::int as n, (select count(*)::int from achievement_unlocks a where a.user_id = n.user_id) as un
+         from notifications n where category = 'achievement' group by 1`,
+    );
+    expect(r.rowCount).toBeGreaterThan(0);
+    for (const x of r.rows) expect(x.n).toBe(x.un);
+  });
+  it('progresso traz posição e números próprios; ranking de comunidades só com públicas', async () => {
+    const p = (await call(alice, 'GET', '/api/progress')).body.stats;
+    expect(p.rank).toBeGreaterThan(0);
+    expect(p.people).toBeGreaterThanOrEqual(p.rank);
+    const rows = (await call(alice, 'GET', '/api/leaderboard/communities?period=all')).body.rows as Json[];
+    expect(rows.length).toBeGreaterThan(0);
+    const hidden = await sql.query(
+      `select slug from communities where visibility <> 'public' or deleted_at is not null`,
+    );
+    for (const h of hidden.rows) expect(rows.map((r) => r.slug)).not.toContain(h.slug);
+  });
+  it('página do jogo e Início respondem para visitante sem expor jogadores', async () => {
+    expect((await call('', 'GET', '/api/games/valorant')).body).toMatchObject({ players: [] });
+    expect((await call('', 'GET', '/api/games/inventado')).status).toBe(404);
+    await call(carla, 'DELETE', '/api/play/availability', {});
+    const h = (await call('', 'GET', '/api/home')).body;
+    expect([h.players, h.friends, h.availability]).toEqual([[], [], null]);
+    // A conta de quem está disponível não inclui quem olha.
+    await call(carla, 'PUT', '/api/play/availability', {
+      games: [{ gameId: 'cs2' }],
+      languages: ['pt-BR'],
+      hours: 1,
+    });
+    expect((await call('', 'GET', '/api/home')).body.ready).toBe(h.ready + 1);
+    expect((await call(carla, 'GET', '/api/home')).body.ready).toBe(h.ready);
+    await call(carla, 'DELETE', '/api/play/availability', {});
+  });
+});
+
 describe('grupos, cargos e ranking da comunidade', () => {
   it('grupo: chama gente, sai na hora e perde o acesso; DM não tem saída', async () => {
     const id = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id], name: 'Trio de treino' }))
@@ -1344,6 +1731,46 @@ describe('GamePro AI', () => {
     expect((await call(bruno, 'POST', '/api/ai/ask', { question: `' | !!) & (` })).status).toBe(200);
     expect(asks).toHaveLength(0);
   });
+  it('pergunta dentro da comunidade: lê só ela, e privada só para quem é membro', async () => {
+    reply = () => say({ answer: 'ok', topics: [1], communities: [] });
+    const ask = (who: string, community: string) =>
+      call(who, 'POST', '/api/ai/ask', { question: 'como passar do zorblax', community });
+    expect((await ask(alice, priv.slug)).status).toBe(404);
+    expect(asks).toEqual([]);
+    const r = await ask(alice, pub.slug);
+    expect(r.body.topics).toMatchObject([{ id: topic }]);
+    expect(asks[0]?.content).not.toContain('secreta');
+  });
+  it('jogadores: a IA só devolve filtros que existem, sem ver ninguém; progresso usa só os próprios números', async () => {
+    reply = () =>
+      say({
+        game: 'valorant',
+        rank: 'Gold',
+        role: 'Hacker',
+        region: 'BR',
+        language: 'pt-BR',
+        style: 'x',
+        now: true,
+      });
+    const r = await call(alice, 'POST', '/api/ai/players', { want: 'suporte de Valorant agora' });
+    expect(r.body).toEqual({
+      game: 'valorant',
+      rank: 'Gold',
+      role: null,
+      region: 'BR',
+      mode: null,
+      language: 'pt-BR',
+      style: null,
+      now: true,
+      mic: false,
+    });
+    expect(asks[0]?.content + (asks[0]?.system ?? '')).not.toMatch(/bruno|carla/i);
+    asks = [];
+    reply = () => say({ summary: 'Nível 2.', tips: ['a'] });
+    const p = await call(alice, 'POST', '/api/ai/progress', {});
+    expect(p.body).toEqual({ summary: 'Nível 2.', tips: ['a'] });
+    expect(asks[0]?.content).toContain('xpMissingForNextLevel');
+  });
   it('denúncia: só moderação, nunca mensagem privada, e não decide nada', async () => {
     reply = () => say({ verdict: 'unclear', why: 'Falta contexto.', check: ['histórico'] });
     const reportOf = async (type: string, target: string, community: string | null) =>
@@ -1474,9 +1901,10 @@ describe('administração e privacidade', () => {
   it('buscadores: nada antes da abertura; depois, só as telas públicas', async () => {
     const tag = async (path: string) =>
       (await app.request(ORIGIN + path, {}, env, ctx)).headers.get('x-robots-tag');
-    expect(await tag('/forum')).toBe('noindex, nofollow');
+    expect(await tag('/discussions')).toBe('noindex, nofollow');
     env.INDEXABLE = 'true';
-    for (const p of ['/', '/forum', '/c/arena', '/rules', '/events']) expect(await tag(p), p).toBeNull();
+    for (const p of ['/', '/discussions', '/c/arena', '/rules', '/events', '/games/cs2'])
+      expect(await tag(p), p).toBeNull();
     for (const p of [
       '/admin',
       '/messages',
@@ -1488,6 +1916,18 @@ describe('administração e privacidade', () => {
     ])
       expect(await tag(p), p).toBe('noindex, nofollow');
     delete env.INDEXABLE;
+  });
+  it('endereços da versão 1 levam aos novos, com os filtros', async () => {
+    for (const [from, to] of [
+      ['/forum?game=cs2', '/discussions?game=cs2'],
+      ['/lfg', '/play/matches'],
+      ['/messages', '/chat'],
+      ['/ranking', '/progress/ranking'],
+      ['/achievements', '/progress/achievements'],
+    ]) {
+      const { res } = await call('', 'GET', from ?? '');
+      expect([res.status, res.headers.get('location')]).toEqual([301, to]);
+    }
   });
   it('corpo sem tamanho declarado também tem teto, e visita sem sessão válida tem limite por endereço', async () => {
     const send = (bytes: number) =>
