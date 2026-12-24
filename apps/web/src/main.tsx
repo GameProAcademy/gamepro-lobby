@@ -377,6 +377,14 @@ const Logo = ({ small }: { small?: boolean }) => (
   </Link>
 );
 
+/** Guardado no aparelho para a próxima abertura já começar no idioma certo. */
+function keepLocale(l: Locale) {
+  try {
+    localStorage.setItem('lobby.locale', l);
+  } catch {
+    /* armazenamento bloqueado */
+  }
+}
 function Root() {
   const [locale, set] = useState<Locale>(initialLocale);
   const { data } = useApi<{ user: Me | null }>('/api/me');
@@ -386,15 +394,14 @@ function Root() {
   }, [locale]);
   useEffect(() => {
     // Conta conectada: vale o idioma salvo nela, em qualquer aparelho.
-    if (account && (LOCALES as readonly string[]).includes(account)) set(account as Locale);
+    if (account && (LOCALES as readonly string[]).includes(account)) {
+      set(account as Locale);
+      keepLocale(account as Locale);
+    }
   }, [account]);
   const setLocale = (l: Locale) => {
     set(l);
-    try {
-      localStorage.setItem('lobby.locale', l);
-    } catch {
-      /* armazenamento bloqueado */
-    }
+    keepLocale(l);
   };
   return (
     <LocaleContext value={{ locale, setLocale }}>

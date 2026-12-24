@@ -40,10 +40,9 @@ export default ts.config(
     files: ['tests/e2e/*.mjs'],
     languageOptions: {
       globals: Object.fromEntries(
-        ['btoa', 'localStorage', 'PushManager', 'PushEvent', 'ExtendableEvent', 'self'].map((k) => [
-          k,
-          'readonly',
-        ]),
+        ['btoa', 'localStorage', 'NodeFilter', 'PushManager', 'PushEvent', 'ExtendableEvent', 'self'].map(
+          (k) => [k, 'readonly'],
+        ),
       ),
     },
   },
@@ -53,6 +52,9 @@ export default ts.config(
       globals: {
         addEventListener: 'readonly',
         sessionStorage: 'readonly',
+        localStorage: 'readonly',
+        document: 'readonly',
+        navigator: 'readonly',
         location: 'readonly',
         setTimeout: 'readonly',
         performance: 'readonly',
