@@ -29,6 +29,7 @@ import {
 } from '../http';
 import { award } from '../xp';
 import { attach, IMAGES_OF } from './images';
+import { handOver } from './teams';
 
 const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.deleted_at is null then m.body else '' end as body, m.deleted_at is not null as deleted,
     m.reply_to, m.thread_id, (select count(*) from messages x where x.thread_id = m.id and x.deleted_at is null)::int as replies, m.pinned, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
@@ -52,18 +53,31 @@ async function canDm(db: Db, from: string, to: string) {
 }
 
 export function chatRoutes(app: Hono<App>) {
+  // Central de Chat: diretas, grupos e canais numa consulta só. Salas de vídeo e de evento ficam na própria sala.
   app.get('/api/conversations', async (c) => {
     const user = me(c);
+    const db = c.get('db');
     return c.json({
-      conversations: await c.get('db').q(
-        `select c.id, c.kind, c.name, c.last_message_at,
-           (select coalesce(json_agg(${USER_CARD('u')}), '[]') from conversation_members o join users u on u.id = o.user_id
+      conversations: await db.q(
+        `select c.id, c.kind, c.name, c.last_message_at, (select t.id from teams t where t.conversation_id = c.id) as team,
+           (select coalesce(json_agg(${USER_CARD('u')} order by o.joined_at), '[]') from conversation_members o join users u on u.id = o.user_id
              where o.conversation_id = c.id and o.user_id <> $1) as others,
            (select case when gif is not null and body = '' then 'GIF' else left(body, 90) end from messages where conversation_id = c.id and deleted_at is null order by id desc limit 1) as preview,
            (select count(*) from messages x where x.conversation_id = c.id and x.author_id <> $1 and x.deleted_at is null and x.id > coalesce(rs.last_read_id, 0)) as unread
          from conversation_members cm join conversations c on c.id = cm.conversation_id
          left join read_states rs on rs.conversation_id = c.id and rs.user_id = $1
-         where cm.user_id = $1 and c.deleted_at is null order by c.last_message_at desc nulls last limit 100`,
+         where cm.user_id = $1 and c.kind in ('dm','group') and c.deleted_at is null order by c.last_message_at desc nulls last limit 100`,
+        [user.id],
+      ),
+      // Não lidas do canal contam a partir da entrada na comunidade, até 99: canal cheio não pode pesar no banco.
+      channels: await db.q(
+        `select v.id, v.name, v.last_message_at, c.slug, c.name as community, c.game_id,
+                (select count(*) from (select 1 from messages x where x.conversation_id = v.id and x.id > coalesce(rs.last_read_id, 0)
+                   and x.author_id <> $1 and x.deleted_at is null and (rs.last_read_id is not null or x.created_at > m.joined_at) limit 99) n) as unread
+           from memberships m join communities c on c.id = m.community_id and c.deleted_at is null
+           join conversations v on v.community_id = c.id and v.deleted_at is null
+           left join read_states rs on rs.conversation_id = v.id and rs.user_id = $1
+          where m.user_id = $1 and m.status = 'active' order by c.name, c.id, v.position, v.created_at limit 200`,
         [user.id],
       ),
     });
@@ -91,7 +105,10 @@ export function chatRoutes(app: Hono<App>) {
       if (!made)
         return (await db.one<{ id: string }>('select id from conversations where dm_key = $1', [key]))?.id;
       for (const u of [user.id, ...others])
-        await db.q('insert into conversation_members values ($1,$2)', [made.id, u]);
+        await db.q('insert into conversation_members (conversation_id, user_id) values ($1,$2)', [
+          made.id,
+          u,
+        ]);
       return made.id;
     });
     return c.json({ id }, 201);
@@ -105,6 +122,9 @@ export function chatRoutes(app: Hono<App>) {
     await c.get('db').tx(async (db) => {
       const { conv } = await conversationAccess(db, id, user);
       if (conv.kind !== 'group') throw notFound();
+      // Numa equipe, a pessoa precisa aceitar o convite.
+      if (await db.one('select 1 as ok from teams where conversation_id = $1', [id]))
+        throw new ApiError(409, 'team_invite');
       await db.one('select 1 as ok from conversations where id = $1 for update', [id]);
       const n = await db.one<{ n: number }>(
         'select count(*) as n from conversation_members where conversation_id = $1',
@@ -112,14 +132,17 @@ export function chatRoutes(app: Hono<App>) {
       );
       if ((n?.n ?? 0) >= 10) throw new ApiError(409, 'limit_reached');
       await canDm(db, user.id, userId);
-      await db.q('insert into conversation_members values ($1,$2) on conflict do nothing', [id, userId]);
+      await db.q(
+        'insert into conversation_members (conversation_id, user_id) values ($1,$2) on conflict do nothing',
+        [id, userId],
+      );
       await notify(
         c,
         db,
         userId,
         'message',
         user.id,
-        `/messages/${id}`,
+        `/chat/${id}`,
         { title: conv.name, group: true },
         `group:${id}`,
       );
@@ -128,13 +151,16 @@ export function chatRoutes(app: Hono<App>) {
   });
   app.delete('/api/conversations/:id/members/me', async (c) => {
     const user = me(c);
-    const db = c.get('db');
-    const { conv } = await conversationAccess(db, uuid(c.req.param('id')), user);
-    if (conv.kind !== 'group') throw notFound();
-    await db.q('delete from conversation_members where conversation_id = $1 and user_id = $2', [
-      conv.id,
-      user.id,
-    ]);
+    const conv = await c.get('db').tx(async (db) => {
+      const { conv } = await conversationAccess(db, uuid(c.req.param('id')), user);
+      if (conv.kind !== 'group') throw notFound();
+      await handOver(db, conv.id, user.id);
+      await db.q('delete from conversation_members where conversation_id = $1 and user_id = $2', [
+        conv.id,
+        user.id,
+      ]);
+      return conv;
+    });
     after(c, async () => c.env.ROOMS?.getByName(conv.id).kick(user.id));
     return c.json({ ok: true });
   });
@@ -173,6 +199,12 @@ export function chatRoutes(app: Hono<App>) {
         id: conv.id,
         kind: conv.kind,
         name: conv.name,
+        communityName: access?.community.name ?? null,
+        team:
+          conv.kind === 'group'
+            ? ((await db.one<{ id: string }>('select id from teams where conversation_id = $1', [conv.id]))
+                ?.id ?? null)
+            : null,
         slowMode: conv.slow_mode_seconds,
         community: access?.community.slug ?? null,
         canSend: access ? access.can('reply') && !access.muted : !closed,
@@ -206,7 +238,8 @@ export function chatRoutes(app: Hono<App>) {
       );
       if (again)
         return { message: await db.one(`${MESSAGE} where m.id = $1`, [again.id]), members: [], fresh: false };
-      const members = access
+      // Na sala de vídeo ninguém recebe aviso por mensagem: quem está nela já vê.
+      const members = !['dm', 'group'].includes(conv.kind)
         ? []
         : (
             await db.q<{ user_id: string }>(
@@ -247,11 +280,7 @@ export function chatRoutes(app: Hono<App>) {
       if (!row) throw new ApiError(409, 'retry');
       await attach(db, user, p.images, 'message', row.id);
       await db.q('update conversations set last_message_at = now() where id = $1', [id]);
-      const link = access
-        ? `/c/${access.community.slug}/chat/${id}`
-        : conv.event_id
-          ? `/watch/${conv.event_id}`
-          : `/messages/${id}`;
+      const link = access ? `/c/${access.community.slug}/chat/${id}` : `/chat/${id}`;
       if (access) {
         const named = await mentioned(db, p.body, access.community.id);
         for (const m of named) await notify(c, db, m, 'mention', user.id, link, { channel: conv.name });

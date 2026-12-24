@@ -25,6 +25,7 @@ import {
   writer,
   type App,
   type Ctx,
+  type User,
 } from '../http';
 import { award } from '../xp';
 import { attach } from './images';
@@ -70,27 +71,34 @@ async function join(c: Ctx, db: Db, a: Access, userId: string, status: 'active' 
   return 'active';
 }
 
+export const listCommunities = (
+  db: Db,
+  user: User | null,
+  f: { q?: string; game?: string | null; mine?: boolean } = {},
+  limit = 60,
+) =>
+  db.q<{ status: string | null }>(
+    `select c.id, c.slug, c.name, c.description, c.game_id, c.visibility, c.member_count, c.featured, m.status,
+            (select i.id from images i where i.community_id = c.id) as cover
+       from communities c left join memberships m on m.community_id = c.id and m.user_id = $1
+      where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
+        and ($2 = '' or fold(c.name || ' ' || c.description) like '%' || fold($2) || '%')
+        and ($3::text is null or c.game_id = $3) and (not $4 or m.status = 'active')
+      order by c.featured desc, (c.game_id in (select game_id from user_games where user_id = $1)) desc nulls last,
+               c.member_count desc, c.created_at desc limit ${limit}`,
+    [user?.id ?? null, (f.q ?? '').replace(/[\\%_]/g, '\\$&'), f.game ?? null, Boolean(f.mine)],
+  );
+
 export function communityRoutes(app: Hono<App>) {
-  app.get('/api/communities', async (c) => {
-    const user = c.get('user');
-    const q = (c.req.query('q') ?? '')
-      .trim()
-      .slice(0, 60)
-      .replace(/[\\%_]/g, '\\$&');
-    return c.json({
-      communities: await c.get('db').q(
-        `select c.id, c.slug, c.name, c.description, c.game_id, c.visibility, c.member_count, c.featured, m.status,
-                (select i.id from images i where i.community_id = c.id) as cover
-           from communities c left join memberships m on m.community_id = c.id and m.user_id = $1
-          where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
-            and ($2 = '' or fold(c.name || ' ' || c.description) like '%' || fold($2) || '%')
-            and ($3::text is null or c.game_id = $3) and (not $4 or m.status = 'active')
-          order by c.featured desc, (c.game_id in (select game_id from user_games where user_id = $1)) desc nulls last,
-                   c.member_count desc, c.created_at desc limit 60`,
-        [user?.id ?? null, q, c.req.query('game') || null, c.req.query('mine') === '1'],
-      ),
-    });
-  });
+  app.get('/api/communities', async (c) =>
+    c.json({
+      communities: await listCommunities(c.get('db'), c.get('user'), {
+        q: (c.req.query('q') ?? '').trim().slice(0, 60),
+        game: c.req.query('game') || null,
+        mine: c.req.query('mine') === '1',
+      }),
+    }),
+  );
 
   app.post('/api/communities', async (c) => {
     const user = await publisher(c);

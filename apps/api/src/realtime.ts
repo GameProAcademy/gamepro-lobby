@@ -60,6 +60,10 @@ abstract class Sockets extends DurableObject<Env> {
 }
 
 export class Room extends Sockets {
+  /** Pessoas com a sala aberta agora, sem tocar no banco. */
+  count(): number {
+    return new Set(this.live().map((ws) => (ws.deserializeAttachment() as Who).id)).size;
+  }
   /** A sessão acabou ou mudou: o cliente reconecta e o Worker confere tudo de novo. */
   reauth(userId: string): void {
     for (const ws of this.live(userId)) ws.close(4001, 'reauth');

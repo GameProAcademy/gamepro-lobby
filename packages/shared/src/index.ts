@@ -201,6 +201,8 @@ export const NOTIFICATION_CATEGORIES = [
   'lfg',
   'message',
   'moderation',
+  'watch',
+  'achievement',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 // ───────────── Busca geral
@@ -215,6 +217,18 @@ export const SEARCH_TYPES = [
 ] as const;
 export type SearchType = (typeof SEARCH_TYPES)[number];
 export const SEARCH = { min: 2, max: 60, preview: 4, page: 20 } as const;
+
+// ───────────── Jogar Junto
+export const PLAY_STYLES = ['any', 'casual', 'competitive'] as const;
+export const PLAY_PARTIES = ['any', 'duo', 'team'] as const;
+/** Motivos de compatibilidade, na ordem em que aparecem no cartão. */
+export const PLAY_MATCHES = ['game', 'rank', 'region', 'language', 'style', 'mode', 'role'] as const;
+export type PlayMatch = (typeof PLAY_MATCHES)[number];
+/** Disponibilidade nunca fica ligada sozinha: no máximo 12 h por vez, marcada com até 7 dias. */
+export const AVAILABILITY = { maxHours: 12, aheadDays: 7 } as const;
+export const TEAM = { max: 10, open: 5, invites: 20 } as const;
+/** Sala sem ninguém mexendo por esse tempo some da lista e fecha. */
+export const ROOM = { idleHours: 12, open: 3, people: 100 } as const;
 
 export const TOPIC_CATEGORIES = ['general', 'guides', 'questions', 'news', 'showcase'] as const;
 export const EVENT_KINDS = [
@@ -378,6 +392,53 @@ export const input = {
     startsAt: z.iso.datetime(),
     durationMinutes: z.number().int().min(15).max(720).default(60),
     micRequired: z.boolean().default(false),
+    /** Vaga de uma equipe: quem for aceito entra nela. */
+    teamId: z.uuid().nullish(),
+  }),
+  availability: z.object({
+    games: z
+      .array(
+        z.object({
+          gameId: z.string().max(40),
+          rank: z.string().max(40).nullish(),
+          role: z.string().max(40).nullish(),
+          mode: z.string().max(40).nullish(),
+          region: z.string().max(20).nullish(),
+        }),
+      )
+      .min(1)
+      .max(10),
+    style: z.enum(PLAY_STYLES).default('any'),
+    party: z.enum(PLAY_PARTIES).default('any'),
+    languages: z.array(z.enum(LOCALES)).max(5).default([]),
+    mic: z.boolean().default(false),
+    note: z.string().trim().max(200).default(''),
+    visibility: z.enum(['everyone', 'friends']).default('everyone'),
+    /** Vazio = agora. */
+    startsAt: z.iso.datetime().nullish(),
+    hours: z.number().int().min(1).max(AVAILABILITY.maxHours),
+  }),
+  team: z.object({
+    name: text(3, 60),
+    gameId: z.string().max(40),
+    size: z.number().int().min(2).max(TEAM.max),
+    roles: z.array(z.string().max(40)).max(10).default([]),
+    note: z.string().trim().max(300).default(''),
+    invite: z.array(z.uuid()).max(TEAM.max).default([]),
+  }),
+  teamEdit: z
+    .object({
+      name: text(3, 60),
+      size: z.number().int().min(2).max(TEAM.max),
+      roles: z.array(z.string().max(40)).max(10),
+      note: z.string().trim().max(300),
+    })
+    .partial(),
+  room: z.object({
+    name: text(1, 60),
+    media: z.string().max(300),
+    visibility: z.enum(['public', 'private']).default('public'),
+    gameId: z.string().max(40).nullish(),
   }),
   event: z.object({
     communityId: z.uuid().nullish(),
@@ -406,7 +467,9 @@ export const input = {
     })
     .partial(),
   aiDraft: z.object({ kind: z.enum(['topic', 'event', 'lfg']), notes: text(10, 3000) }),
-  aiAsk: z.object({ question: text(5, 300) }),
+  /** `community`: só o que há nela. */
+  aiAsk: z.object({ question: text(5, 300), community: z.string().max(40).nullish() }),
+  aiPlayers: z.object({ want: text(5, 300) }),
   pushDevice: z.object({
     endpoint: z.url().max(1000),
     keys: z.object({

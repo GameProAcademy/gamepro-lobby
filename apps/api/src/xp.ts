@@ -118,6 +118,14 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
     );
     if (!row) continue;
     await celebrate(db, userId, 'achievement', { id: a.id, xp: a.xp, rarity: a.rarity, goal: a.goal });
+    // Também fica na central de avisos, para quem não viu o popup. Sem som: a comemoração já aparece na tela.
+    await db.q(
+      `insert into notifications (user_id, category, link, data, dedupe_key)
+       select $1, 'achievement', '/progress/achievements', $2, $3
+        where not exists (select 1 from notification_prefs where user_id = $1 and category = 'achievement' and not enabled)
+       on conflict (user_id, dedupe_key) do nothing`,
+      [userId, JSON.stringify({ achievement: a.id }), `achievement:${a.id}`],
+    );
     if (a.xp) await credit(db, userId, 'achievement', a.id, a.xp);
   }
 }
