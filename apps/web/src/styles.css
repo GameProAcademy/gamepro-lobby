@@ -32,6 +32,8 @@
 @layer base {
   :root {
     color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: #3b473d transparent;
   }
   body {
     @apply bg-ink font-sans text-text antialiased;

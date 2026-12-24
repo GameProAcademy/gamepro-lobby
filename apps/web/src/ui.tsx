@@ -217,7 +217,7 @@ export function Tabs<K extends Key>({
       {/* Só as abas são da lista; busca e botões ao lado não. Setas andam entre elas. */}
       <div
         role="tablist"
-        className="flex max-w-full overflow-x-auto"
+        className="flex max-w-full overflow-x-auto [scrollbar-width:none]"
         onKeyDown={(e) => {
           const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
           const tabs = [...e.currentTarget.children] as HTMLElement[];

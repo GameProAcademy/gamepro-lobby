@@ -822,6 +822,7 @@ describe('Jogar Junto: disponibilidade e equipes', () => {
         .status,
     ).toBe(200);
     const mine = (await call(alice, 'GET', '/api/play/players')).body.mine;
+    expect(mine.now).toBe(true);
     expect(mine.games).toEqual([
       { gameId: 'valorant', rank: 'Gold', role: 'Sentinel', mode: null, region: null },
     ]);
@@ -1110,8 +1111,22 @@ describe('central de chat, avisos, progresso e jogos', () => {
     ).body.message;
     expect((await call(bruno, 'GET', '/api/me')).body.user.chats).toBeGreaterThanOrEqual(Math.max(1, before));
     const unread = (await call(bruno, 'GET', '/api/me')).body.user.chats;
+    // Ler a conversa também apaga o aviso dela, inclusive os gravados com o endereço antigo; os outros ficam.
+    await sql.query(
+      `insert into notifications (user_id, category, link) values ($1,'message',$2),($1,'message','/chat/outra')`,
+      [B.id, `/messages/${dm}`],
+    );
+    const pending = async () =>
+      (
+        await sql.query(
+          `select link from notifications where user_id = $1 and read_at is null and (link like $2 or link = '/chat/outra')`,
+          [B.id, `%/${dm}`],
+        )
+      ).rows.map((r) => r.link);
+    expect((await pending()).length).toBeGreaterThan(1);
     await call(bruno, 'PUT', `/api/conversations/${dm}/read`, { lastId: m.id });
     expect((await call(bruno, 'GET', '/api/me')).body.user.chats).toBe(unread - 1);
+    expect(await pending()).toEqual(['/chat/outra']);
   });
   it('marcar um aviso como lido não mexe nos outros; sem ids, todos', async () => {
     const unread = async () => (await call(carla, 'GET', '/api/me')).body.user.unread as number;
@@ -1150,8 +1165,18 @@ describe('central de chat, avisos, progresso e jogos', () => {
   it('página do jogo e Início respondem para visitante sem expor jogadores', async () => {
     expect((await call('', 'GET', '/api/games/valorant')).body).toMatchObject({ players: [] });
     expect((await call('', 'GET', '/api/games/inventado')).status).toBe(404);
+    await call(carla, 'DELETE', '/api/play/availability', {});
     const h = (await call('', 'GET', '/api/home')).body;
     expect([h.players, h.friends, h.availability]).toEqual([[], [], null]);
+    // A conta de quem está disponível não inclui quem olha.
+    await call(carla, 'PUT', '/api/play/availability', {
+      games: [{ gameId: 'cs2' }],
+      languages: ['pt-BR'],
+      hours: 1,
+    });
+    expect((await call('', 'GET', '/api/home')).body.ready).toBe(h.ready + 1);
+    expect((await call(carla, 'GET', '/api/home')).body.ready).toBe(h.ready);
+    await call(carla, 'DELETE', '/api/play/availability', {});
   });
 });
 

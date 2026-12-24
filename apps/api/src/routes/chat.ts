@@ -391,6 +391,12 @@ export function chatRoutes(app: Hono<App>) {
       `insert into read_states values ($1,$2,$3) on conflict (user_id, conversation_id) do update set last_read_id = greatest(read_states.last_read_id, excluded.last_read_id)`,
       [user.id, conv.id, lastId],
     );
+    // Quem leu a conversa já viu o que o aviso anunciava. `/messages/` é o endereço dos avisos da versão 1.
+    await db.q(
+      `update notifications set read_at = now() where user_id = $1 and read_at is null and category in ('message','mention','reply')
+         and (link in ('/chat/' || $2, '/messages/' || $2) or link like '/c/%/chat/' || $2)`,
+      [user.id, conv.id],
+    );
     return c.json({ ok: true });
   });
 

@@ -52,8 +52,8 @@ const READY = `a.style, a.party, a.languages, a.mic, a.note, a.starts_at, a.unti
      left join user_games ug on ug.user_id = x.user_id and ug.game_id = x.game_id where x.user_id = a.user_id) as games`;
 
 async function myReady(db: Db, user: User) {
-  return db.one<Ready & { visibility: string }>(
-    `select ${READY}, a.visibility from availability a where a.user_id = $1 and a.until > now()`,
+  return db.one<Ready & { visibility: string; now: boolean }>(
+    `select ${READY}, a.visibility, a.starts_at <= now() as now from availability a where a.user_id = $1 and a.until > now()`,
     [user.id],
   );
 }

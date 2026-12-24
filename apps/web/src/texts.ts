@@ -312,7 +312,7 @@ export const TEXTS = {
   ],
   myTeams: ['Minhas equipes', 'As minhas equipas', 'My teams', 'Mis equipos', 'Mes équipes'],
   noTeams: [
-    'Você ainda não tem equipe. Crie uma ao lado, mesmo sozinho: dá para chamar gente depois.',
+    'Você ainda não tem equipe. Crie uma aqui, mesmo sem ninguém: dá para chamar gente depois.',
     'Ainda não tens equipa. Cria uma aqui, mesmo sem ninguém: podes chamar gente depois.',
     'No team yet. Create one here, even on your own: you can invite people later.',
     'Aún no tienes equipo. Crea uno aquí, aunque estés solo: puedes invitar después.',

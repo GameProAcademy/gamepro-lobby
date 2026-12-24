@@ -42,7 +42,7 @@ export function GameTile({ g, wide }: { g: Pick<Game, 'id' | 'name' | 'accent' |
         to={`/games/${g.id}`}
         className={`flex flex-col justify-end p-4 ${wide ? 'aspect-video sm:p-6' : 'aspect-4/5'}`}
       >
-        <Art id={g.id} accent={g.accent} className="scene -z-20" />
+        <Art id={g.id} accent={g.accent} className="scene -z-20" tall />
         <span className="veil -z-10" />
         <span
           className={`font-display leading-tight font-semibold ${wide ? 'text-2xl sm:text-3xl' : 'text-lg'}`}

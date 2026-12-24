@@ -189,9 +189,12 @@ export function Art({
   id,
   accent = '#a4ee65',
   className,
+  tall,
 }: {
   id: string;
   accent?: string;
+  /** Cartão em pé: enquadra o ponto principal da cena, que no Counter-Strike 2 fica à direita. */
+  tall?: boolean;
   className?: string;
 }) {
   const key = useId();
@@ -199,7 +202,7 @@ export function Art({
   const Draw = SCENES[id] ?? Ridges;
   return (
     <svg
-      viewBox="0 0 1200 675"
+      viewBox={tall ? `${id === 'cs2' ? 480 : 310} 0 600 675` : '0 0 1200 675'}
       preserveAspectRatio="xMidYMid slice"
       aria-hidden
       focusable="false"
