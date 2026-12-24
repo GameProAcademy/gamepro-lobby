@@ -1211,6 +1211,7 @@ try {
     '/assistant',
     '/settings',
     '/notifications',
+    '/rules',
     '/messages',
     '/u/alice',
   ];

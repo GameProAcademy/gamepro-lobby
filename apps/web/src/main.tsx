@@ -14,6 +14,7 @@ import {
   Search as SearchIcon,
   MessagesSquare,
   Settings,
+  ScrollText,
   ShieldCheck,
   Swords,
   Trophy,
@@ -58,6 +59,7 @@ const Games = lazy(() => play().then((m) => ({ default: m.Games })));
 const Assistant = lazy(() => import('./ai').then((m) => ({ default: m.Assistant })));
 const Appeals = lazy(() => import('./pages/appeals').then((m) => ({ default: m.Appeals })));
 const Search = lazy(() => import('./pages/search').then((m) => ({ default: m.Search })));
+const Rules = lazy(() => import('./pages/rules').then((m) => ({ default: m.Rules })));
 const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
 type Item = { to: string; key: Key; icon: typeof House; auth?: boolean };
@@ -193,6 +195,10 @@ function Shell() {
           {t('admin')}
         </NavLink>
       )}
+      <NavLink to="/rules" className={item}>
+        <ScrollText size={20} />
+        {t('rulesNav')}
+      </NavLink>
       {me && (
         <button className={item({ isActive: false })} onClick={() => void signOut()}>
           <LogOut size={20} />
@@ -432,6 +438,7 @@ function Root() {
             <Route path="games" element={<Games />} />
             <Route path="appeals" element={<Appeals />} />
             <Route path="search" element={<Search />} />
+            <Route path="rules" element={<Rules />} />
             <Route path="admin" element={<Admin />} />
             <Route path="*" element={<Missing />} />
           </Route>

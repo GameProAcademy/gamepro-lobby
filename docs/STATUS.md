@@ -1,7 +1,47 @@
-# Estado em 23/12/2026
+# Estado em 24/12/2026
 
-No ar em https://lobby.gamepro.gg, só para contas de teste liberadas no GamePro ID e sem indexação.
-"Pronto" = com persistência real e coberto por teste automatizado.
+No ar em https://lobby.gamepro.gg. **Ainda reservado**: só entram contas liberadas no GamePro ID, e nenhum buscador indexa. O commit publicado aparece em `/health` › `version`.
+
+O que falta para abrir está em [Antes de abrir](#antes-de-abrir).
+
+## Como cada parte foi provada
+
+**Auto**: coberta por teste automatizado, com banco e Worker reais. **Produção**: feita no site publicado. **Pessoa**: alguém conferiu com as próprias mãos.
+
+| Parte                                                    | Auto                   | Produção                                     | Pessoa                    |
+| -------------------------------------------------------- | ---------------------- | -------------------------------------------- | ------------------------- |
+| Login, saída e saída global com chat aberto              | sim                    | sim                                          | sim                       |
+| Perfis, amigos, bloqueios, presença, privacidade         | sim                    | em parte                                     | não                       |
+| Comunidades, cargos, convites, moderação, recurso        | sim                    | sim                                          | em parte                  |
+| Fórum, enquetes, respostas, reações                      | sim                    | tópico, resposta                             | tópico                    |
+| Chat e mensagens diretas ao vivo                         | sim                    | sim, duas contas                             | chat, em Android          |
+| Conversa a partir de uma mensagem                        | sim                    | não                                          | não                       |
+| Times, eventos, lembretes                                | sim                    | vaga, troca de horário                       | não                       |
+| XP, níveis, conquistas, rankings, antifarming            | sim                    | XP e conquista                               | não                       |
+| Busca geral, com respostas                               | sim                    | parte dos tipos                              | não                       |
+| Assistir juntos (YouTube, Twitch, Kick)                  | sim                    | sim                                          | não                       |
+| Imagens, metadados e permissões                          | sim                    | não                                          | não                       |
+| GIFs                                                     | sim, provedor simulado | sim                                          | sim, em Android           |
+| GamePro AI                                               | sim, modelo simulado   | sim                                          | não                       |
+| Avisos com o Lobby fechado                               | sim                    | sim                                          | sim, em Android           |
+| Verificação contra robôs                                 | sim, simulada          | sim                                          | sim                       |
+| Exclusão de conta                                        | sim                    | não (contas não podem ser apagadas em teste) | não                       |
+| Backup, restauração e Lobby em cima da cópia             | sim                    | sim, cópia real num banco isolado            | não                       |
+| Alerta aos administradores                               | sim                    | a rotina roda; nenhum alerta foi disparado   | não                       |
+| Firefox e WebKit (motor do Safari): telas, janela e chat | sim                    | não                                          | não                       |
+| Acessibilidade WCAG A/AA e teclado                       | sim                    | não                                          | não, falta leitor de tela |
+
+Dependem de serviço externo: GamePro ID (login), Neon, Cloudflare (Worker, Durable Objects, R2, Workers AI, Turnstile), KLIPY, YouTube, Twitch, Kick e os serviços de aviso do Google, Apple e Mozilla.
+
+Não houve teste de intrusão independente.
+
+## Antes de abrir
+
+1. **GamePro Core dentro da cota do Neon.** Em 24/12 o banco de login tinha usado 56,6 das 100 CU-h do mês, com previsão de esgotar em 31/12. Correção pronta em gamepro-core #103, à espera do dono.
+2. **Termos de uso.** Os do ecossistema citam o Lobby só pelo nome, sem tratar de conteúdo publicado por pessoas, chat e moderação. `/rules` cobre a convivência; os termos são decisão do dono.
+3. **Conversa entre duas contas reais** com a versão atual.
+
+Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs), leitor de tela, CodeQL obrigatório para mesclar.
 
 ## Validado em produção, com duas contas reais
 
@@ -18,8 +58,6 @@ Aviso num Android com o Chrome fechado: no primeiro teste só apareceu ao abrir 
 Saída pelo GamePro ID confirmada em produção em 24/12: o aviso assinado chega, a sessão daquele aparelho some e o chat aberto cai na hora.
 
 Encerrar todas as sessões de um membro pelo Admin do Core, confirmado em produção em 24/12 com a conta de teste: 2 sessões do GamePro ID viraram 0 e a do Lobby caiu junto.
-
-Só testado fora de produção: exclusão de conta.
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 
@@ -42,13 +80,14 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Recurso contra suspensão e banimento, com fila para a equipe e para a moderação da comunidade
 - Editar evento, com capa e aviso de mudança de horário
 - Acessibilidade: nenhuma falha WCAG A/AA na verificação automática (axe) de 20 telas, 3 formulários e do painel. Automação não substitui leitor de tela
-- Alertas de limite, erro e tarefa; vigia externo; backup diário com restauração provada; teste de carga local
+- Alertas de limite, erro e tarefa; vigia externo; backup diário com restauração provada; ensaio de recuperação; teste de carga local
+- Imagens apagadas recuperáveis por 14 dias
 - GamePro AI (opcional, desligada por padrão): resumo de tópico, perguntas sobre conteúdo público com fontes, ajuda para escrever, opinião sobre denúncia; limite por pessoa, teto diário e chave geral. No E2E as respostas do modelo são simuladas
 - Verificação contra robôs (Turnstile) na primeira publicação, válida por 90 dias
 - 5 idiomas; sem rolagem lateral de 360 a 1920 px
-
-- Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
-- GIFs no chat pelo KLIPY: permissão por aparelho antes de falar com o provedor, filtro no nível mais alto, pausa, denúncia com o GIF. Só no chat; a conversa em janela mostra, mas não envia. No E2E o provedor é simulado; busca, envio e animação confirmados em produção num Android em 23/12
+- Regras e privacidade em `/rules`
+- Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, respostas, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
+- GIFs no chat pelo KLIPY (busca só para a equipe enquanto a chave for de teste): permissão por aparelho antes de falar com o provedor, filtro no nível mais alto, pausa, denúncia com o GIF. Só no chat; a conversa em janela mostra, mas não envia. No E2E o provedor é simulado; busca, envio e animação confirmados em produção num Android em 23/12
 - Conversa a partir de uma mensagem do chat (threads), com contagem ao vivo e aviso a quem foi respondido
 - Perfil com contas externas e atividade recente; início com jogadores dos mesmos jogos
 - Painel: comunidades (destacar, remover com motivo, trazer de volta)

@@ -1,26 +1,27 @@
 # Segurança
 
-| Risco                             | Proteção                                                                                        | Prova                      |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------- |
-| Login forjado ou reaproveitado    | PKCE S256, `state`, `nonce`, assinatura, issuer e audience; sessão nova a cada login            | `api.test.ts` › identidade |
-| CSRF                              | `SameSite=Lax`, `Origin` exata e JSON obrigatório em toda escrita                               | idem                       |
-| Redirecionamento aberto           | só caminhos internos (`safeReturn`)                                                             | idem                       |
-| Acesso a comunidade alheia (IDOR) | porta única em `access.ts`; privada responde 404                                                | › comunidades e isolamento |
-| Escalada de cargo                 | hierarquia verificada no servidor; só o dono concede `administer`                               | idem                       |
-| Leitura de DMs                    | só participantes; nem a equipe lê. Moderação vê apenas a mensagem que um participante denunciou | › chat e DMs               |
-| WebSocket de outro site           | `Origin` exata + cookie; reautorização a cada 30 min; expulsão derruba a conexão                | › chat e DMs, E2E          |
-| XSS                               | React escapa tudo; HTML do servidor escapado; CSP `script-src 'self'`                           | E2E                        |
-| Flood                             | limite por pessoa no Worker, modo lento, antispam de tópico e resposta                          | › fórum                    |
-| SQL injection                     | somente consultas parametrizadas                                                                | revisão                    |
+| Risco                             | Proteção                                                                                                                           | Prova                      |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Login forjado ou reaproveitado    | PKCE S256, `state`, `nonce`, assinatura, issuer e audience; sessão nova a cada login                                               | `api.test.ts` › identidade |
+| CSRF                              | `SameSite=Lax`, `Origin` exata e JSON obrigatório em toda escrita                                                                  | idem                       |
+| Redirecionamento aberto           | só caminhos internos (`safeReturn`)                                                                                                | idem                       |
+| Acesso a comunidade alheia (IDOR) | porta única em `access.ts`; privada responde 404                                                                                   | › comunidades e isolamento |
+| Escalada de cargo                 | hierarquia verificada no servidor; só o dono concede `administer`                                                                  | idem                       |
+| Leitura de DMs                    | só participantes; nem a equipe lê. Moderação vê apenas a mensagem que um participante denunciou                                    | › chat e DMs               |
+| WebSocket de outro site           | `Origin` exata + cookie; reautorização a cada 30 min; saída, suspensão, banimento, expulsão e exclusão da conta derrubam a conexão | › chat e DMs, E2E          |
+| XSS                               | React escapa tudo; HTML do servidor escapado; CSP `script-src 'self'`                                                              | E2E                        |
+| Flood                             | limite por pessoa no Worker, modo lento, antispam de tópico e resposta                                                             | › fórum                    |
+| Visitas em massa                  | teto por endereço para quem não tem sessão válida; corpo medido mesmo sem tamanho declarado                                        | › administração            |
+| SQL injection                     | somente consultas parametrizadas                                                                                                   | revisão                    |
 
 Os limites por minuto usam o binding `ratelimits` da Cloudflare e **não são exercitados pelos testes automatizados**.
 Não houve teste de intrusão externo.
 
-Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros. GIFs: só depois de a pessoa permitir, por aparelho, o navegador dela fala com o KLIPY, que recebe o endereço IP e o termo buscado, sem identificação da conta.
+Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros (`redact_query_string`). Regras de convivência e resumo de privacidade para as pessoas: `/rules`. GIFs: só depois de a pessoa permitir, por aparelho, o navegador dela fala com o KLIPY, que recebe o endereço IP e o termo buscado, sem identificação da conta.
 
 ## Repositório
 
-CI com auditoria de dependências, Dependabot e CodeQL (`codeql.yml`) em todo PR e toda semana. Dependem do dono, em Settings › Code security: alertas do Dependabot, busca de segredos e bloqueio de push com segredo.
+CI com auditoria de dependências, Dependabot e CodeQL (`codeql.yml`) em todo PR e toda semana. Desde 24/12/2026: alertas e correções automáticas do Dependabot, busca de segredos e bloqueio de push com segredo. A `main` só aceita PR com `verify` aprovado, sem exceções. O CodeQL roda, mas ainda não é obrigatório para mesclar: a mudança pede confirmação do dono no GitHub.
 
 ## Contas externas no perfil
 
@@ -32,6 +33,7 @@ A pessoa informa só o nome; o endereço sai de `linkUrl`, com domínio fixo por
 - `apps/api/src/image.ts` identifica o formato pelo conteúdo (JPEG ou WebP estático), mede e regrava só os blocos de desenho. EXIF (GPS), XMP, comentários e dados após o fim são descartados.
 - Limites no servidor, com reserva exclusiva: 1,5 MB e 4096 px por imagem, 40 por dia e 100 MB por pessoa, 2 GB no total.
 - Cópia no navegador por até 1 h: quem perde o acesso pode rever a imagem nesse intervalo.
+- O que a limpeza apaga fica 14 dias em `gamepro-lobby-trash`, também privado. Nenhuma rota lê esse bucket.
 - Não há detecção automática de conteúdo impróprio; depende de denúncia.
 
 ## Sala de vídeo

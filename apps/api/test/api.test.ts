@@ -1471,6 +1471,24 @@ describe('administração e privacidade', () => {
     expect(await list()).toEqual([]);
     await sql.query('update users set last_seen_at = now() where id = $1', [C.id]);
   });
+  it('buscadores: nada antes da abertura; depois, só as telas públicas', async () => {
+    const tag = async (path: string) =>
+      (await app.request(ORIGIN + path, {}, env, ctx)).headers.get('x-robots-tag');
+    expect(await tag('/forum')).toBe('noindex, nofollow');
+    env.INDEXABLE = 'true';
+    for (const p of ['/', '/forum', '/c/arena', '/rules', '/events']) expect(await tag(p), p).toBeNull();
+    for (const p of [
+      '/admin',
+      '/messages',
+      '/u/alice',
+      '/settings',
+      '/c/arena/chat/1',
+      '/api/games',
+      '/watch/1',
+    ])
+      expect(await tag(p), p).toBe('noindex, nofollow');
+    delete env.INDEXABLE;
+  });
   it('corpo sem tamanho declarado também tem teto, e visita sem sessão válida tem limite por endereço', async () => {
     const send = (bytes: number) =>
       app.request(

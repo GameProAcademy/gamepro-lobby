@@ -1,0 +1,15 @@
+User-agent: *
+Disallow: /api/
+Disallow: /auth/
+Disallow: /media/
+Disallow: /admin
+Disallow: /appeals
+Disallow: /assistant
+Disallow: /friends
+Disallow: /human
+Disallow: /invite/
+Disallow: /messages
+Disallow: /notifications
+Disallow: /search
+Disallow: /settings
+Disallow: /watch/
