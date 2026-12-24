@@ -1,3 +1,9 @@
+// Declara o idioma certo antes de o app abrir: em inglês, o navegador ofereceria "traduzir" uma tela já em português.
+try {
+  document.documentElement.lang = localStorage.getItem('lobby.locale') || navigator.language || 'en';
+} catch {
+  document.documentElement.lang = navigator.language || 'en';
+}
 // Durante um deploy, o HTML novo pode pedir um arquivo a um ponto da rede que ainda tem a versão anterior.
 // Recarrega até 3 vezes, com intervalo crescente. Fica fora do pacote porque o próprio pacote pode ser o arquivo ausente.
 function retry() {

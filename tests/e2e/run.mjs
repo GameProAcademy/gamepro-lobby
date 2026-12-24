@@ -966,6 +966,56 @@ try {
     await box(bruno).fill('zzzzqx');
     await bruno.getByText('Nada encontrado.').last().waitFor();
   });
+  await it('tradutor do navegador: a interface não é tocada, a mensagem pode ser, e editar depois não quebra', async () => {
+    const page = await alice.context().newPage();
+    await page.route('**/api/me', async (r) => {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await r.continue();
+    });
+    await page.goto(ORIGIN, { waitUntil: 'commit' });
+    await page.locator('#root').waitFor({ state: 'attached' });
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'pt-BR');
+    await page.unroute('**/api/me');
+    await page.goto(`${ORIGIN}/c/${slug}`);
+    await page.getByRole('link', { name: 'general' }).click();
+    await field(page, 'Escreva uma mensagem').fill('Texto antes de traduzir');
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    const line = page.getByRole('listitem').filter({ hasText: 'Texto antes de traduzir' });
+    await line.waitFor();
+    await page
+      .getByRole('status')
+      .filter({ hasText: /Conectado|aqui agora/ })
+      .first()
+      .waitFor();
+    // Faz o que o tradutor faz: troca cada nó de texto por outro, respeitando translate="no".
+    const touched = await page.evaluate(() => {
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walk.nextNode()) nodes.push(walk.currentNode);
+      return nodes
+        .filter(
+          (n) => n.data.trim() && n.parentElement.closest('[translate]')?.getAttribute('translate') !== 'no',
+        )
+        .map((n) => {
+          const font = document.createElement('font');
+          font.textContent = `[t] ${n.data}`;
+          n.replaceWith(font);
+          return n.data;
+        });
+    });
+    assert.ok(touched.includes('Texto antes de traduzir'), 'a mensagem deveria poder ser traduzida');
+    assert.ok(
+      !touched.some((x) => ['Início', 'Conectado', 'general'].includes(x.trim())),
+      'interface traduzida',
+    );
+    await line.last().hover();
+    await line.last().getByRole('button', { name: 'Editar' }).click();
+    await field(page, 'Escreva uma mensagem').fill('Texto https://example.com editado');
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await page.getByRole('listitem').filter({ hasText: 'Texto https://example.com editado' }).waitFor();
+    assert.equal(await page.getByText('[t] Texto antes de traduzir').count(), 0);
+    await page.close();
+  });
   await it('GIF: pede permissão uma vez, busca, envia ao vivo, pausa, e some se o provedor recusar', async () => {
     // O provedor é de mentira; a CSP, o envio e o banco são reais.
     const dot = Buffer.from(

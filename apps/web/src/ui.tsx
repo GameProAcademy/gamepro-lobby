@@ -499,9 +499,10 @@ export function Report({ type, id }: { type: string; id: string | number }) {
   );
 }
 /** Texto do usuário: só parágrafos, links http(s) e @menções. Nada de HTML. */
+/** Texto de gente: pode ser traduzido pelo navegador. A `key` refaz o trecho inteiro se ele mudar depois de traduzido. */
 export function Prose({ text }: { text: string }) {
   return (
-    <div className="max-w-[72ch] leading-relaxed break-words whitespace-pre-wrap">
+    <div key={text} translate="yes" className="max-w-[72ch] leading-relaxed break-words whitespace-pre-wrap">
       {text.split(/(https?:\/\/[^\s<>"]+|(?<=^|\s)@[a-z0-9_]{3,24})/g).map((p, i) =>
         p.startsWith('@') ? (
           <Link key={i} to={`/u/${p.slice(1)}`} className="font-medium text-lime hover:underline">

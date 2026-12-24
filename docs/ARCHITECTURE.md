@@ -35,6 +35,10 @@ Um Durable Object `Clock` por evento marca um alarme para 15 min antes (ou para 
 
 O anfitrião pode passar o controle a um confirmado (`watch_parties.controller_id`); se a pessoa sai do evento, ele volta ao anfitrião. O estado (tocando, segundo, quando mudou) fica no Postgres e é distribuído pela sala do chat. Cada tela calcula o ponto atual com a idade medida no servidor, corrige diferenças acima de 3 s e não mexe no player durante anúncio ou carregamento.
 
+## Tradutor do navegador
+
+A interface leva `translate="no"` (já existe em 5 idiomas): o tradutor do Chrome troca os nós de texto e o React passa a atualizar nós que saíram da tela, como um "Reconectando…" que não some. Só o texto das pessoas (`Prose`) pode ser traduzido. `boot.js` declara o idioma antes de o app abrir.
+
 ## Busca
 
 `GET /api/search` (`routes/search.ts`) responde todos os tipos numa ida ao banco, cada consulta com a mesma regra de acesso da tela correspondente: o que a pessoa não poderia abrir não aparece, nem o título. Jogadores exigem login; perfis privados e bloqueios somem.
