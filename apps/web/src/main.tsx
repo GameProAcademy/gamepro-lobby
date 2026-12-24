@@ -296,7 +296,10 @@ function Shell() {
                 </Link>
               </>
             ) : (
-              <button className="btn-main ml-1 shrink-0 whitespace-nowrap" onClick={() => signIn(locale)}>
+              <button
+                className="btn-main ml-1 sm:shrink-0 sm:whitespace-nowrap"
+                onClick={() => signIn(locale)}
+              >
                 {t('signIn')}
               </button>
             )}
