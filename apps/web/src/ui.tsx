@@ -375,7 +375,9 @@ export function Modal({
   useEffect(() => {
     ref.current?.showModal();
     // Sem isto o foco cai no X, e a barra de espaço fecharia a janela de quem começa a digitar.
-    ref.current?.querySelector<HTMLElement>('form :is(input:not([type=checkbox]), textarea)')?.focus();
+    ref.current
+      ?.querySelector<HTMLElement>('form :is(input:not([type=file], [type=hidden]), textarea, select)')
+      ?.focus();
   }, []);
   return (
     <dialog

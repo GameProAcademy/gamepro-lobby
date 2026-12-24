@@ -550,6 +550,13 @@ export const TEXTS = {
   ],
   roomOfEvent: ['Evento', 'Evento', 'Event', 'Evento', 'Événement'],
   joinRoom: ['Entrar na sala', 'Entrar na sala', 'Join the room', 'Entrar a la sala', 'Entrer dans le salon'],
+  roomJoin: [
+    'Entre para ver o vídeo e conversar com a sala.',
+    'Entra para veres o vídeo e conversares com a sala.',
+    'Join to watch the video and chat with the room.',
+    'Entra para ver el video y conversar con la sala.',
+    'Entrez pour voir la vidéo et discuter avec le salon.',
+  ],
   leaveRoom: ['Sair da sala', 'Sair da sala', 'Leave room', 'Salir de la sala', 'Quitter le salon'],
   leaveRoomText: [
     'Você pode voltar enquanto a sala estiver aberta.',

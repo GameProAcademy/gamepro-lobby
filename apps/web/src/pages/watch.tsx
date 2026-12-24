@@ -434,7 +434,7 @@ function Screen({ p }: { p: Party }) {
   const others = participants.filter((x) => x.id !== p.host.id);
   const giveTo = (userId: string | null) => act(() => send('/controller', { userId }), 'saved');
   return (
-    <div className="grid gap-6 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_25rem]">
+    <div className={`grid gap-6 *:min-w-0 ${inside ? 'xl:grid-cols-[minmax(0,1fr)_25rem]' : ''}`}>
       <section>
         <PageHead title={p.title}>
           <div className="flex flex-wrap gap-2">
@@ -478,7 +478,7 @@ function Screen({ p }: { p: Party }) {
             <Art id="arena" className="scene -z-10" />
             <div className="absolute inset-0 -z-10 bg-ink/75" />
             <div className="grid min-h-72 place-content-center justify-items-center gap-5 p-6 text-center">
-              <p className="max-w-md text-lg">{t(over ? 'roomOver' : 'watchJoin')}</p>
+              <p className="max-w-md text-lg">{t(over ? 'roomOver' : p.leave ? 'roomJoin' : 'watchJoin')}</p>
               {over ? (
                 <Link to="/watch" className="btn-main">
                   {t('watchTogether')}
