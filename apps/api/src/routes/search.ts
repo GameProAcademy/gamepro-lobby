@@ -28,6 +28,13 @@ const QUERIES: Record<SearchType, string> = {
       from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id
      where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')} and t.search @@ find_words($3)
      order by ${HAS('t.title')} desc, ts_rank(t.search, find_words($3)) desc, t.last_activity_at desc, t.id desc`,
+  replies: `
+    select r.id, r.topic_id, t.title, t.game_id, left(r.body, 220) as excerpt, r.created_at, r.id = t.solution_id as solution,
+           c.name as community, ${USER_CARD('u')} as author
+      from replies r join topics t on t.id = r.topic_id join communities c on c.id = t.community_id join users u on u.id = r.author_id
+     where r.deleted_at is null and t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('r.author_id')}
+       and ${NOT_BLOCKED('t.author_id')} and r.search @@ find_words($3)
+     order by ts_rank(r.search, find_words($3)) desc, r.id desc`,
   players: `
     select ${USER_CARD('u')} as card, u.bio
       from users u left join user_progress p on p.user_id = u.id

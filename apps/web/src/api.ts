@@ -27,6 +27,8 @@ export interface Me extends Card {
   ai: boolean;
   /** Chave dos GIFs; nula quando o recurso está desligado. */
   gifs: string | null;
+  /** Há GIFs, mas a busca ainda não está liberada para esta conta. */
+  gifsSoon: boolean;
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
   xp: number;
   xpFloor: number;

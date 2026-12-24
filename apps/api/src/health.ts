@@ -30,7 +30,7 @@ export async function limits(db: Db) {
     `select pg_database_size(current_database()) as db, (select coalesce(sum(bytes), 0) from images)::bigint as images,
             (select coalesce(sum(n), 0) from ops_errors where day >= (now() at time zone 'utc')::date - 1)::int as errors,
             (select string_agg(job, ', ') from ops_jobs
-              where not ok or (job = 'backup' and ran_at < now() - interval '48 hours')) as failed`,
+              where not ok or (job = 'backup' and ran_at < now() - interval '30 hours')) as failed`,
   );
   return {
     db: { used: row?.db ?? 0, max: DB_BYTES },

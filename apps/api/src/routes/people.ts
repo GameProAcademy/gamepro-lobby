@@ -2,7 +2,7 @@ import { input, LOCALES, NOTICES, NOTIFICATION_CATEGORIES, xpForLevel } from '@l
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
-import { sessionHash } from '../auth';
+import { disconnect, sessionHash } from '../auth';
 import { deliver, publicKey, pushService } from '../push';
 import { publisher } from '../human';
 import {
@@ -38,11 +38,17 @@ export function peopleRoutes(app: Hono<App>) {
     if (!row) throw notFound();
     const { stale, ...data } = row;
     // Chave de uso no navegador, como o KLIPY exige; só chega a quem entrou.
-    const gifs = c.env.KLIPY_KEY || null;
+    const gifs = (c.env.GIFS === 'all' || user.staff_role) && c.env.KLIPY_KEY ? c.env.KLIPY_KEY : null;
     // A sessão dura dias: sem isto, "último acesso" seria só o último login.
     if (stale) await db.q('update users set last_seen_at = now() where id = $1', [user.id]);
     return c.json({
-      user: { ...data, gifs, xpFloor: xpForLevel(row.level), xpNext: xpForLevel(row.level + 1) },
+      user: {
+        ...data,
+        gifs,
+        gifsSoon: !gifs && Boolean(c.env.KLIPY_KEY),
+        xpFloor: xpForLevel(row.level),
+        xpNext: xpForLevel(row.level + 1),
+      },
     });
   });
 
@@ -153,6 +159,7 @@ export function peopleRoutes(app: Hono<App>) {
         [user.id, anon],
       );
     });
+    disconnect(c, user.id);
     return c.json({ ok: true });
   });
 

@@ -29,7 +29,11 @@
     { "tag": "v2", "new_sqlite_classes": ["Clock"] },
   ],
   // Bucket privado, só do Lobby: as imagens saem por /media/:id, que confere o acesso.
-  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "gamepro-lobby-images" }],
+  "r2_buckets": [
+    { "binding": "IMAGES", "bucket_name": "gamepro-lobby-images" },
+    // Também privado: o que a limpeza apaga fica aqui 14 dias.
+    { "binding": "TRASH", "bucket_name": "gamepro-lobby-trash" },
+  ],
   // GamePro AI. O teto diário fica em packages/shared (AI.dailyNeurons), abaixo da cota gratuita da conta.
   "ai": { "binding": "AI" },
   // 05:17 de Brasília: apaga imagens soltas e de conteúdo removido, e o cache antigo da IA.
@@ -38,8 +42,9 @@
     { "name": "RL_WRITE", "namespace_id": "7101", "simple": { "limit": 40, "period": 60 } },
     { "name": "RL_AUTH", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } },
     { "name": "RL_SEARCH", "namespace_id": "7103", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_VISITOR", "namespace_id": "7104", "simple": { "limit": 120, "period": 60 } },
   ],
-  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "observability": { "enabled": true, "head_sampling_rate": 1, "redact_query_string": true },
   "vars": {
     "APP_ORIGIN": "https://lobby.gamepro.gg",
     "OIDC_ISSUER": "https://id.gamepro.gg",
@@ -50,6 +55,8 @@
     "INDEXABLE": "false",
     // Turnstile, chave pública do widget "GamePro Lobby". O segredo é TURNSTILE_SECRET; sem ele, a verificação não é pedida.
     "TURNSTILE_SITEKEY": "0x4AAAAAAG86VzRlh80R-hn2",
+    // GIFs: "staff" enquanto a chave do KLIPY for de teste (100 chamadas por hora no total); "all" com a de produção.
+    "GIFS": "staff",
     "FOUNDER_UNTIL": "2027-03-31T23:59:59Z",
   },
   // Segredo: DATABASE_URL (wrangler secret put DATABASE_URL). Nunca neste arquivo.

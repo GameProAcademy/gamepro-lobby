@@ -1,4 +1,5 @@
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { authRoutes, hasSessionCookie, loadUser } from './auth';
 import { connect } from './db';
 import { IMAGES } from '@lobby/shared';
@@ -20,6 +21,13 @@ import { publicPage } from './seo';
 /** GIFs: o provedor exige que o navegador fale direto com ele (os mesmos endereços em apps/web/public/_headers). */
 const GIF_MEDIA = 'https://static.klipy.com https://static1.klipy.com https://static2.klipy.com';
 const MAX_BODY = 64 * 1024;
+
+const measured = bodyLimit({
+  maxSize: MAX_BODY,
+  onError: () => {
+    throw new ApiError(413, 'too_large');
+  },
+});
 
 export function createApp() {
   const app = new Hono<App>();
@@ -88,6 +96,8 @@ export function createApp() {
     const size = c.req.header('content-length');
     if (image && !size) throw new ApiError(411, 'length_required');
     if (Number(size ?? 0) > (image ? IMAGES.maxBytes : MAX_BODY)) throw new ApiError(413, 'too_large');
+    // Corpo sem tamanho declarado é medido enquanto chega; senão, um pedido só encheria a memória.
+    if (!size && !['GET', 'HEAD'].includes(c.req.method)) return measured(c as Context<App, string>, next);
     await next();
   });
 
@@ -97,10 +107,20 @@ export function createApp() {
     // Visitante sem sessão perguntando "quem sou eu" não acorda o banco.
     if (c.req.method === 'GET' && c.req.path === '/api/me' && !hasSessionCookie(c))
       return c.json({ user: null });
+    // Sem sessão, cada endereço tem um teto: visitas em massa manteriam o banco gratuito acordado e no limite.
+    const visitor = async () => {
+      if (!c.env.RL_VISITOR || c.req.path === '/auth/backchannel-logout') return;
+      const key = c.req.header('cf-connecting-ip') ?? 'local';
+      if (!(await c.env.RL_VISITOR.limit({ key })).success) throw new ApiError(429, 'rate_limited');
+    };
+    const claimed = hasSessionCookie(c);
+    if (!claimed) await visitor();
     const { db, close } = await connect(c.env.DATABASE_URL);
     try {
       c.set('db', db);
       c.set('user', await loadUser(c, db));
+      // Cookie inventado ou vencido conta como visita.
+      if (claimed && !c.get('user')) await visitor();
       await next();
       if (c.error && c.res.status >= 500 && !(c.error instanceof ApiError))
         await countError(db, c.req.method, c.req.path);

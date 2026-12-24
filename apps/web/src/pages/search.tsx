@@ -1,5 +1,5 @@
 import { SEARCH, SEARCH_TYPES, type SearchType } from '@lobby/shared';
-import { Search as SearchIcon } from 'lucide-react';
+import { CircleCheck, Search as SearchIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
@@ -12,15 +12,27 @@ import {
   type Lfg,
   type TopicCard,
 } from '../api';
-import { useT } from '../i18n';
-import { Empty, Load, PageHead, Person, spine, Tabs } from '../ui';
+import { useDates, useT } from '../i18n';
+import { Avatar, Empty, Load, useGame, PageHead, Person, spine, Tabs } from '../ui';
 import { CommunityTile } from './community';
 import { TopicRow } from './forum';
 import { EventRow, LfgRow } from './play';
 
+interface ReplyHit {
+  id: number;
+  topic_id: number;
+  title: string;
+  game_id: string | null;
+  excerpt: string;
+  created_at: string;
+  solution: boolean;
+  community: string;
+  author: Card;
+}
 interface Found {
   communities: CommunityCard;
   topics: TopicCard;
+  replies: ReplyHit;
   players: { card: Card; bio: string };
   lfg: Lfg;
   events: EventCard;
@@ -41,6 +53,7 @@ const SHOW: { [K in SearchType]: (items: Found[K][]) => ReactNode } = {
     </div>
   ),
   topics: (l) => rows(l.map((x) => <TopicRow key={x.id} t={x} />)),
+  replies: (l) => rows(l.map((r) => <ReplyRow key={r.id} r={r} />)),
   players: (l) =>
     rows(
       l.map((u) => (
@@ -67,6 +80,39 @@ const SHOW: { [K in SearchType]: (items: Found[K][]) => ReactNode } = {
       )),
     ),
 };
+function ReplyRow({ r }: { r: ReplyHit }) {
+  const t = useT();
+  const { ago } = useDates();
+  const g = useGame(r.game_id);
+  return (
+    <li>
+      <Link
+        to={`/t/${r.topic_id}#r${r.id}`}
+        style={spine(g?.accent)}
+        className="spine row-link flex gap-4 p-4"
+      >
+        <span className="max-sm:hidden">
+          <Avatar user={r.author} size={42} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 block">{r.excerpt}</span>
+          <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
+            <span className="font-medium text-text">{r.title}</span>
+            <span>{r.author.name}</span>
+            <span>{r.community}</span>
+            <span>{ago(r.created_at)}</span>
+            {r.solution && (
+              <span className="flex items-center gap-1 text-lime">
+                <CircleCheck size={15} />
+                {t('solution')}
+              </span>
+            )}
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
 const show = <K extends SearchType>(k: K, items: Found[K][]) => SHOW[k](items);
 
 export function Search() {

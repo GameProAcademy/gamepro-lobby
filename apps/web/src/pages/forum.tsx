@@ -15,8 +15,8 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { use, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { use, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DraftHelp, fill, TopicSummary } from '../ai';
 import {
   api,
@@ -566,6 +566,18 @@ export function Topic() {
   const [after, setAfter] = useState<number[]>([]);
   const cursor = after.at(-1) ?? 0;
   const q = useApi<TopicPage>(`/api/topics/${id}?after=${cursor}`);
+  // Link para uma resposta (aviso, busca): rola até ela ou, se estiver em outra página, abre a página que começa nela.
+  const { hash } = useLocation();
+  const sought = useRef('');
+  const loaded = q.data !== undefined;
+  useEffect(() => {
+    const target = Number(/^#r(\d+)$/.exec(hash)?.[1] ?? 0);
+    if (!target || !loaded) return;
+    const el = document.getElementById(`r${target}`);
+    if (el) el.scrollIntoView();
+    else if (sought.current !== hash) setAfter([target - 1]);
+    sought.current = hash;
+  }, [hash, loaded, cursor]);
   const [parent, setParent] = useState<{ id: number; name: string } | null>(null);
   const [editing, setEditing] = useState<{
     type: 'topics' | 'replies';

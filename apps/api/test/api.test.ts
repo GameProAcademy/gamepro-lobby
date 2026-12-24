@@ -1050,7 +1050,15 @@ describe('imagens', () => {
     await sql.query(`update images set created_at = now() - interval '2 days' where id <> $1`, [fresh]);
     await sql.query(`update messages set deleted_at = now() - interval '31 days' where id = $1`, [g]);
     await sql.query(`update messages set deleted_at = now() - interval '2 days' where id = $1`, [r]);
+    // Sem conseguir guardar a cópia de 14 dias, nada é apagado; na rodada seguinte sai e fica recuperável.
+    env.TRASH = { put: () => Promise.reject(new Error('fora')) } as unknown as NonNullable<Env['TRASH']>;
+    await expect(purgeImages(env)).rejects.toThrow('fora');
+    expect([loose, gone].map((id) => files.has(id ?? ''))).toEqual([true, true]);
+    const trash = new Set<string>();
+    env.TRASH = { put: async (k: string) => void trash.add(k) } as unknown as NonNullable<Env['TRASH']>;
     expect(await purgeImages(env)).toBe(2);
+    delete env.TRASH;
+    expect([...trash].sort()).toEqual([loose, gone].sort());
     expect([loose, fresh, kept, gone, recent].map((id) => files.has(id ?? ''))).toEqual([
       false,
       true,
@@ -1463,6 +1471,37 @@ describe('administração e privacidade', () => {
     expect(await list()).toEqual([]);
     await sql.query('update users set last_seen_at = now() where id = $1', [C.id]);
   });
+  it('corpo sem tamanho declarado também tem teto, e visita sem sessão válida tem limite por endereço', async () => {
+    const send = (bytes: number) =>
+      app.request(
+        `${ORIGIN}/api/me`,
+        {
+          method: 'PATCH',
+          headers: { cookie: alice, origin: ORIGIN, 'content-type': 'application/json' },
+          body: new Blob([JSON.stringify({ bio: 'x'.repeat(bytes) })]).stream(),
+          duplex: 'half',
+        } as RequestInit,
+        env,
+        ctx,
+      );
+    expect((await send(70_000)).status).toBe(413);
+    expect((await send(10)).status).toBe(200);
+    const asked: string[] = [];
+    env.RL_VISITOR = {
+      limit: async ({ key }) => {
+        asked.push(key);
+        return { success: false };
+      },
+    } as NonNullable<Env['RL_VISITOR']>;
+    const ip = { 'cf-connecting-ip': '203.0.113.9' };
+    expect((await call('', 'GET', '/api/topics', undefined, ip)).status).toBe(429);
+    expect((await call('__Host-lobby_session=inventada', 'GET', '/api/topics', undefined, ip)).status).toBe(
+      429,
+    );
+    expect((await call(alice, 'GET', '/api/topics', undefined, ip)).status).toBe(200);
+    delete env.RL_VISITOR;
+    expect(asked).toEqual(['203.0.113.9', '203.0.113.9']);
+  });
   it('busca geral: ignora acento e caixa, aceita começo de palavra e agrupa por tipo', async () => {
     const find = async (c: string, q: string, extra = '') =>
       call(c, 'GET', `/api/search?q=${encodeURIComponent(q)}${extra}`);
@@ -1501,6 +1540,18 @@ describe('administração e privacidade', () => {
     for (const q of ["o'", "' | '", '%%', '__', '\\\\', ':*&!', '½½', '((', "ŉ' :*", '🎮🎮'])
       expect((await find('', q)).status, q).toBe(200);
     expect((await find('', '%%')).body.results.communities.items).toEqual([]);
+    // Respostas: a mesma regra de acesso dos tópicos; a apagada some.
+    const said = await sql.query(
+      `insert into replies (topic_id, author_id, body) select t.id, $1, 'Granada de fumaça no corredor' from topics t
+        where t.community_id = any($2) order by t.id returning id, topic_id`,
+      [A.id, [open, closed, hidden]],
+    );
+    const replies = async (c: string) => (await find(c, 'fumaca corr')).body.results.replies.items as Json[];
+    expect((await replies(bruno)).map((r) => [r.id, r.title])).toEqual([
+      [said.rows[0].id, 'Rotação rápida no Pistão'],
+    ]);
+    await sql.query('update replies set deleted_at = now() where id = $1', [said.rows[0].id]);
+    expect(await replies(bruno)).toEqual([]);
     // Jogadores: só com login; perfil privado e bloqueio somem.
     expect(await names('', 'bruno')).toEqual([]);
     expect(await names(alice, 'BRÚNO')).toEqual(['bruno']);
@@ -1559,7 +1610,18 @@ describe('administração e privacidade', () => {
       height: 280,
     };
     env.KLIPY_KEY = 'chave-de-teste';
-    expect((await call(alice, 'GET', '/api/me')).body.user.gifs).toBe('chave-de-teste');
+    // Chave de teste: só a equipe busca; os demais veem que ainda não está disponível.
+    const seen = async (c: string) => {
+      const { gifs, gifsSoon } = (await call(c, 'GET', '/api/me')).body.user;
+      return [gifs, gifsSoon];
+    };
+    expect([await seen(alice), await seen(carla)]).toEqual([
+      [null, true],
+      ['chave-de-teste', false],
+    ]);
+    env.GIFS = 'all';
+    expect(await seen(alice)).toEqual(['chave-de-teste', false]);
+    delete env.GIFS;
     expect(JSON.stringify((await call('', 'GET', '/api/me')).body)).not.toContain('chave-de-teste');
     delete env.KLIPY_KEY;
     expect((await call(alice, 'GET', '/api/me')).body.user.gifs).toBeNull();
@@ -1852,6 +1914,8 @@ describe('administração e privacidade', () => {
     );
     expect((await call(bruno, 'DELETE', '/api/me', { confirm: 'errado' })).status).toBe(422);
     expect((await call(bruno, 'DELETE', '/api/me', { confirm: 'bruno' })).status).toBe(200);
+    // Telas abertas caem junto com a conta.
+    expect(reauths.at(-1)).toBe(B.id);
     expect((await call(bruno, 'GET', '/api/me')).body.user).toBeNull();
     const u = await sql.query(
       'select iss, sub, gamepro_id, avatar_url, display_name from users where id = $1',
