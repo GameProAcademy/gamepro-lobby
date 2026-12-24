@@ -1,0 +1,59 @@
+name: Ensaio de recuperação
+# Pega a cópia mais recente que está guardada no R2 (não a que acabou de ser feita), restaura num Postgres vazio e
+# sobe o Lobby em cima dela. Nunca toca no banco de produção.
+on:
+  schedule:
+    - cron: '37 10 1,15 * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: restore
+jobs:
+  restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TARGET: postgres://postgres:ci@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Baixar a cópia do R2
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
+        run: |
+          set -euo pipefail
+          for back in 0 1 2; do
+            day=$(date -u -d "-$back day" +%F)
+            if pnpm exec wrangler r2 object get "gamepro-lobby-backups/lobby-$day.dump" --file "$RUNNER_TEMP/lobby.dump" --remote > /dev/null 2>&1; then
+              echo "cópia de $day, $(stat -c %s "$RUNNER_TEMP/lobby.dump") bytes"; exit 0
+            fi
+          done
+          echo "nenhuma cópia nos últimos 3 dias"; exit 1
+      - name: Restaurar num banco vazio
+        run: |
+          docker run --rm --network host -e TARGET -v "$RUNNER_TEMP:/d" postgres:17 \
+            pg_restore --dbname "$TARGET" --no-owner --no-acl --exit-on-error /d/lobby.dump
+      - name: Conferir migrations, integridade e uso
+        run: node scripts/check-restore.mjs
+      - name: Apagar a cópia
+        if: always()
+        run: rm -f "$RUNNER_TEMP/lobby.dump"
