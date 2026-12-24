@@ -48,7 +48,7 @@ Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo no
 
 GamePro AI com o modelo real: resumo, pergunta com fonte, rascunho e opinião sobre denúncia; ignorou instrução plantada numa resposta.
 
-Em 24/12, com a versão `86f09c3`, `thiago` e `testeci` em navegadores diferentes: mensagem direta nos dois sentidos em menos de 1 s, "digitando", presença, conversa a partir de uma mensagem, edição, reação, imagem, grupo, não lidas e lista de conversas ao vivo; queda de conexão com a mensagem recuperada e sem repetição; reenvio sem duplicar; bloqueio nos dois lados; mensagem direta fora da busca geral; imagem negada a quem não está na conversa; edição de mensagem alheia negada.
+Em 24/12, com a versão `86f09c3`, `thiago` e `testeci` em navegadores diferentes: mensagem direta nos dois sentidos em menos de 1 s, "digitando", presença, conversa a partir de uma mensagem, edição, reação, imagem, grupo, não lidas e lista de conversas ao vivo; queda de conexão com a mensagem recuperada e sem repetição; reenvio sem duplicar; bloqueio (quem foi bloqueado não envia nem abre o perfil); mensagem direta fora da busca geral; imagem negada a quem não está na conversa; edição de mensagem alheia negada.
 
 Também: vaga de time do anúncio à partida concluída; denúncia, remoção, fechar tópico, silêncio, banimento com o chat aberto e expulsão; Kick e Twitch ao vivo no player oficial.
 
