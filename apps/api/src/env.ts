@@ -26,7 +26,12 @@ export interface Env {
   TURNSTILE_URL?: string;
   /** Chave do KLIPY (GIFs). Sem ela, o botão de GIF não aparece. */
   KLIPY_KEY?: string;
+  /** "all" libera a busca de GIFs para todos; qualquer outro valor, só para a equipe (chave de teste: 100 chamadas por hora). */
+  GIFS?: string;
+  /** Imagens apagadas ficam aqui por 14 dias (regra do bucket), o mesmo prazo das cópias do banco. */
+  TRASH?: R2Bucket;
   RL_WRITE?: RateLimit;
   RL_AUTH?: RateLimit;
   RL_SEARCH?: RateLimit;
+  RL_VISITOR?: RateLimit;
 }

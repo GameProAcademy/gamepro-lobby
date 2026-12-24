@@ -100,6 +100,13 @@ const M = {
     'Mostrar GIFs de KLIPY en este dispositivo',
     'Afficher les GIF de KLIPY sur cet appareil',
   ],
+  gifSoon: [
+    'Escolher GIFs ainda não está disponível. Os que já estão no chat continuam aparecendo.',
+    'Escolher GIFs ainda não está disponível. Os que já estão no chat continuam a aparecer.',
+    'Choosing GIFs isn’t available yet. The ones already in the chat still show.',
+    'Elegir GIFs aún no está disponible. Los que ya están en el chat siguen apareciendo.',
+    'Le choix de GIF n’est pas encore disponible. Ceux déjà dans le chat restent visibles.',
+  ],
   gifError: [
     'Os GIFs não responderam agora. O chat continua funcionando.',
     'Os GIFs não responderam agora. O chat continua a funcionar.',
@@ -122,11 +129,11 @@ const M = {
     'Rechercher dans le Lobby',
   ],
   searchHint: [
-    'Comunidades, tópicos, jogadores, times, eventos e jogos',
-    'Comunidades, tópicos, jogadores, equipas, eventos e jogos',
-    'Communities, topics, players, teams, events and games',
-    'Comunidades, temas, jugadores, equipos, eventos y juegos',
-    'Communautés, sujets, joueurs, équipes, événements et jeux',
+    'Comunidades, tópicos, respostas, jogadores, times, eventos e jogos',
+    'Comunidades, tópicos, respostas, jogadores, equipas, eventos e jogos',
+    'Communities, topics, replies, players, teams, events and games',
+    'Comunidades, temas, respuestas, jugadores, equipos, eventos y juegos',
+    'Communautés, sujets, réponses, joueurs, équipes, événements et jeux',
   ],
   searchShort: [
     'Digite pelo menos 2 letras. Acentos e maiúsculas não fazem diferença.',
@@ -152,6 +159,7 @@ const M = {
   sr_all: ['Tudo', 'Tudo', 'Everything', 'Todo', 'Tout'],
   sr_communities: ['Comunidades', 'Comunidades', 'Communities', 'Comunidades', 'Communautés'],
   sr_topics: ['Tópicos', 'Tópicos', 'Topics', 'Temas', 'Sujets'],
+  sr_replies: ['Respostas', 'Respostas', 'Replies', 'Respuestas', 'Réponses'],
   sr_players: ['Jogadores', 'Jogadores', 'Players', 'Jugadores', 'Joueurs'],
   sr_lfg: ['Times', 'Equipas', 'Teams', 'Equipos', 'Équipes'],
   sr_events: ['Eventos', 'Eventos', 'Events', 'Eventos', 'Événements'],

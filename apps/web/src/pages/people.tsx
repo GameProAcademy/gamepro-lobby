@@ -771,7 +771,7 @@ function SettingsForm({ me }: { me: Me }) {
       </Form>
       <section className="mt-12 border-t border-line pt-6">
         <h2 className="mb-4 text-xl">{t('privacy')}</h2>
-        {me.gifs && (
+        {(me.gifs ?? me.gifsSoon) && (
           <div className="panel mb-4">
             <GifToggle />
           </div>

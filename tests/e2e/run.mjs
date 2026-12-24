@@ -7,6 +7,7 @@ import pg from 'pg';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { startOidc } from '../mock-oidc.mjs';
+import { engines } from './engines.mjs';
 
 const DB = process.env.E2E_DATABASE_URL;
 if (!DB || !/localhost|127\.0\.0\.1/.test(DB)) throw new Error('E2E_DATABASE_URL local é obrigatória');
@@ -37,6 +38,7 @@ const vars = {
   TURNSTILE_URL: `${oidc.issuer}/siteverify`,
   TURNSTILE_SITEKEY: '0x4AAAAAAAteste',
   KLIPY_KEY: 'chavedeteste',
+  GIFS: 'all',
   VAPID_KEY: execFileSync('node', ['scripts/vapid.mjs'], { encoding: 'utf8' }),
 };
 const worker = spawn(
@@ -127,6 +129,7 @@ try {
   const bruno = await person('bruno', { width: 390, height: 844 });
   const slug = 'arena-tatica';
   let topic = '';
+  let roomPath = '';
 
   await it('perfil completo mostra o popup de conquista uma única vez', async () => {
     await alice.goto(`${ORIGIN}/settings`);
@@ -956,6 +959,11 @@ try {
     assert.equal(await box(alice).inputValue(), 'utilitarias');
     await alice.goBack();
     await alice.locator('[role=tab][aria-selected=true]', { hasText: 'Tudo' }).waitFor();
+    // Resposta: a busca leva direto a ela, dentro do tópico.
+    await box(alice).fill('automatico');
+    await alice.locator('main a[href*="#r"]').filter({ hasText: 'Dez minutos por mapa' }).click();
+    await alice.waitForURL('**/t/*#r*');
+    await alice.locator(`li[id="${new URL(alice.url()).hash.slice(1)}"]`).waitFor();
     await bruno.setViewportSize({ width: 390, height: 844 });
     await bruno.goto(ORIGIN);
     await bruno.locator('header').getByRole('link', { name: 'Buscar no Lobby' }).click();
@@ -966,15 +974,29 @@ try {
     await box(bruno).fill('zzzzqx');
     await bruno.getByText('Nada encontrado.').last().waitFor();
   });
+  await it('resposta cortada no meio vira aviso de conexão, não tela quebrada', async () => {
+    const page = await alice.context().newPage();
+    const broken = [];
+    page.on('pageerror', (e) => broken.push(e.message));
+    await page.route('**/api/events*', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: '{"events":[' }),
+    );
+    await page.goto(`${ORIGIN}/events`);
+    await page.getByRole('button', { name: 'Tentar de novo' }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(broken, []);
+    await page.close();
+  });
   await it('tradutor do navegador: a interface não é tocada, a mensagem pode ser, e editar depois não quebra', async () => {
     const page = await alice.context().newPage();
     await page.route('**/api/me', async (r) => {
       await new Promise((ok) => setTimeout(ok, 1500));
       await r.continue();
     });
+    const answered = page.waitForResponse('**/api/me');
     await page.goto(ORIGIN, { waitUntil: 'commit' });
     await page.locator('#root').waitFor({ state: 'attached' });
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'pt-BR');
+    await answered;
     await page.unroute('**/api/me');
     await page.goto(`${ORIGIN}/c/${slug}`);
     await page.getByRole('link', { name: 'general' }).click();
@@ -1097,6 +1119,8 @@ try {
     deny = true;
     await alice.getByRole('button', { name: 'Escolher GIF' }).click();
     await dlg.getByRole('searchbox').fill('outro');
+    await dlg.getByText('Escolher GIFs ainda não está disponível').waitFor();
+    await dlg.getByRole('button', { name: 'Fechar' }).click();
     await alice.getByRole('button', { name: 'Escolher GIF' }).waitFor({ state: 'detached' });
     await field(alice, 'Escreva uma mensagem').fill('Sem GIF, o chat segue.');
     await alice.getByRole('button', { name: 'Enviar', exact: true }).click();
@@ -1170,28 +1194,28 @@ try {
     }
     assert.deepEqual([...new Set(found)], []);
   });
+  const routes = [
+    '/',
+    '/forum',
+    '/search?q=a%20t%C3%A1tica',
+    '/search?q=arena',
+    '/communities',
+    `/c/${slug}`,
+    topic,
+    '/lfg',
+    '/events',
+    '/games',
+    '/achievements',
+    '/friends',
+    '/ranking',
+    '/assistant',
+    '/settings',
+    '/notifications',
+    '/messages',
+    '/u/alice',
+  ];
   await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
-    const routes = [
-      '/',
-      '/forum',
-      '/search?q=a%20t%C3%A1tica',
-      '/search?q=arena',
-      '/communities',
-      `/c/${slug}`,
-      topic,
-      '/lfg',
-      '/events',
-      '/games',
-      '/achievements',
-      '/friends',
-      '/ranking',
-      '/assistant',
-      '/settings',
-      '/notifications',
-      '/messages',
-      '/u/alice',
-    ];
     for (const width of [360, 390, 768, 1024, 1440, 1920]) {
       await alice.setViewportSize({ width, height: 900 });
       for (const r of routes) {
@@ -1227,6 +1251,7 @@ try {
       await field(p, 'Escreva uma mensagem').waitFor();
     }
     await bruno.getByText('2 aqui agora').waitFor();
+    roomPath = new URL(bruno.url()).pathname;
     // Escuta numa página sem o app: prova que a conexão em si foi encerrada, não só a tela.
     const raw = await bruno.context().newPage();
     await raw.goto(`${ORIGIN}/health`);
@@ -1274,6 +1299,18 @@ try {
     await alice.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
   });
   assert.deepEqual(problems, [], 'erros no navegador');
+  const main = await sql.query(
+    `select v.id from conversations v join communities c on c.id = v.community_id where c.slug = $1 order by v.created_at limit 1`,
+    [slug],
+  );
+  await engines((process.env.E2E_ENGINES ?? '').split(',').filter(Boolean), {
+    sql,
+    origin: ORIGIN,
+    routes,
+    room: roomPath.replace(/[^/]+$/, main.rows[0].id),
+    shots: SHOTS,
+    it,
+  });
   console.log('E2E aprovado');
 } catch (err) {
   console.error(`FALHOU em: ${step}\n`, err.message ?? err);

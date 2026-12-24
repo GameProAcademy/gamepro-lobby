@@ -168,10 +168,21 @@ export async function purgeImages(env: Env) {
            -- Capa: enquanto alguma data da série estiver por vir ou for recente, fica.
            or (i.event_id is not null and not exists (select 1 from events e left join communities ec on ec.id = e.community_id
                  where e.cover = i.id and least(e.canceled_at, e.ends_at, ec.deleted_at) > now() - interval '30 days'))
-        limit 1000`,
+        limit 300`,
     );
     if (!old.length) return 0;
     const ids = old.map((o) => o.id);
+    // Primeiro a cópia de 14 dias, em levas (o plano gratuito limita chamadas por execução). Sem cópia, não apaga.
+    if (env.TRASH) {
+      const { IMAGES: from, TRASH: to } = env;
+      for (let i = 0; i < ids.length; i += 10)
+        await Promise.all(
+          ids.slice(i, i + 10).map(async (id) => {
+            const file = await from.get(id);
+            if (file) await to.put(id, file.body, { httpMetadata: file.httpMetadata });
+          }),
+        );
+    }
     // Arquivo antes da linha: se falhar no meio, a linha continua contando no teto e a próxima rodada repete.
     await env.IMAGES.delete(ids);
     await db.q('delete from images where id = any($1::uuid[])', [ids]);

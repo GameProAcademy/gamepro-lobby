@@ -1,9 +1,12 @@
 name: Backup diário
 on:
-  # O GitHub atrasa ou pula agendamentos (pulou o de 23/12). São várias tentativas; feita a cópia do dia, as outras saem
-  # sem tocar no banco.
+  # O GitHub atrasa ou pula a maioria dos agendamentos (em 24/12, os dois primeiros do dia). Por isso, uma tentativa por
+  # hora e outra sempre que a Vigia roda; feita a cópia do dia, as outras saem sem tocar no banco.
   schedule:
-    - cron: '23 8,11,14,18,22 * * *'
+    - cron: '23 * * * *'
+  workflow_run:
+    workflows: [Vigia]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,7 +41,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && pnpm exec wrangler r2 object get "gamepro-lobby-backups/lobby-$(date -u +%F).dump" --pipe --remote > /dev/null 2>&1; then
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && pnpm exec wrangler r2 object get "gamepro-lobby-backups/lobby-$(date -u +%F).dump" --pipe --remote > /dev/null 2>&1; then
             echo 'done=1' >> "$GITHUB_OUTPUT"
           fi
       # O repositório é público: nada do conteúdo vai para o log nem para artefatos.
@@ -72,7 +75,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: f518521c9e62f6e4b7d71efe02f6760d
         run: pnpm exec wrangler r2 object put "gamepro-lobby-backups/lobby-$(date -u +%F).dump" --file "$RUNNER_TEMP/lobby.dump" --remote
-      # Aparece em Administração › Saúde; mais de 48 h sem cópia vira alerta.
+      # Aparece em Administração › Saúde; mais de 30 h sem cópia vira alerta.
       - name: Registrar no painel
         if: ${{ !steps.today.outputs.done }}
         env:

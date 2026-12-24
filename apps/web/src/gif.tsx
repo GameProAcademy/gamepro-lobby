@@ -11,7 +11,7 @@ import { Empty, Loading, Modal, Toggle } from './ui';
 const KEY = 'lobby.gifs';
 const listeners = new Set<() => void>();
 let allowed = false;
-/** O provedor recusou a chave: some da tela até recarregar, sem atrapalhar o chat. */
+/** O provedor recusou a chave: a busca fica indisponível até recarregar, sem atrapalhar o chat. */
 let refused = false;
 try {
   allowed = localStorage.getItem(KEY) === 'on';
@@ -105,14 +105,16 @@ export function GifToggle() {
 }
 
 export function GifPicker({ onPick, onClose }: { onPick: (g: Gif) => void; onClose: () => void }) {
+  const t = useT();
   const on = useAllowed();
+  const key = useGifKey();
   return (
     <Modal title="GIF" onClose={onClose}>
-      {on ? <Results onPick={onPick} onRefused={onClose} /> : <Consent />}
+      {!key ? <Empty text={t('gifSoon')} /> : on ? <Results onPick={onPick} /> : <Consent />}
     </Modal>
   );
 }
-function Results({ onPick, onRefused }: { onPick: (g: Gif) => void; onRefused: () => void }) {
+function Results({ onPick }: { onPick: (g: Gif) => void }) {
   const t = useT();
   const key = useGifKey() ?? '';
   const { locale } = use(LocaleContext);
@@ -134,10 +136,8 @@ function Results({ onPick, onRefused }: { onPick: (g: Gif) => void; onRefused: (
   });
   const gone = found.error instanceof Refused;
   useEffect(() => {
-    if (!gone) return;
-    change();
-    onRefused();
-  }, [gone, onRefused]);
+    if (gone) change();
+  }, [gone]);
   const items = found.data?.pages.flatMap((p) => p.data.data) ?? [];
   const choose = (item: Item, g: Gif) => {
     onPick(g);

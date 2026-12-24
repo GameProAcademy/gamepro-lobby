@@ -92,7 +92,7 @@ export function Room({
   const [editing, setEditing] = useState<Message | null>(null);
   const [removing, setRemoving] = useState<Message | null>(null);
   const [picker, setPicker] = useState<number | null>(null);
-  const gifs = useGifKey();
+  const gifs = Boolean(useGifKey() ?? me?.gifsSoon);
   const [gifOpen, setGifOpen] = useState(false);
   const [group, setGroup] = useState(false);
   const [thread, setThread] = useState<number | null>(null);

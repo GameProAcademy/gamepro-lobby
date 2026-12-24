@@ -27,6 +27,8 @@ export interface Me extends Card {
   ai: boolean;
   /** Chave dos GIFs; nula quando o recurso está desligado. */
   gifs: string | null;
+  /** Há GIFs, mas a busca ainda não está liberada para esta conta. */
+  gifsSoon: boolean;
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
   xp: number;
   xpFloor: number;
@@ -279,7 +281,11 @@ async function request<T>(path: string, method: string, data?: unknown): Promise
   } catch {
     throw new ApiFailure(0, 'offline');
   }
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const json = (await res.json().catch(() => {
+    // Resposta cortada no meio (rede caiu, página saindo) é falha de conexão, não uma resposta vazia.
+    if (res.ok) throw new ApiFailure(0, 'offline');
+    return {};
+  })) as T & { error?: string };
   if (!res.ok) throw new ApiFailure(res.status, json.error ?? 'generic');
   return json;
 }
