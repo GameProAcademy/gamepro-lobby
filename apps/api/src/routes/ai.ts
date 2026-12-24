@@ -1,8 +1,9 @@
-import { AI, AI_VERDICTS, input } from '@lobby/shared';
+import { AI, AI_VERDICTS, input, LOCALES, xpForLevel } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { aiUser, generate, languageOf, NO_NAMES, sha256, wrap } from '../ai';
 import { audit, communityAccess, mustCan, mustRead, mustStaff } from '../access';
+import { achievements, metrics, rules } from '../xp';
 import { body, forbidden, int, me, notFound, writer, type App } from '../http';
 
 /** Texto do modelo: aparado, nunca confiado. */
@@ -28,6 +29,18 @@ const answer = z.object({
   answer: line(1500).nullable(),
   topics: z.array(z.number()).catch([]),
   communities: z.array(z.number()).catch([]),
+});
+const maybe = z.string().max(60).nullable().catch(null);
+const wanted = z.object({
+  game: maybe,
+  rank: maybe,
+  role: maybe,
+  region: maybe,
+  mode: maybe,
+  language: maybe,
+  style: z.enum(['casual', 'competitive']).nullable().catch(null),
+  now: z.boolean().catch(false),
+  mic: z.boolean().catch(false),
 });
 const triage = z.object({ verdict: z.enum(AI_VERDICTS), why: line(600), check: lines(3, 240) });
 
@@ -150,8 +163,15 @@ export function aiRoutes(app: Hono<App>) {
   // Perguntas: só conteúdo de comunidades públicas, e a resposta sempre aponta de onde veio.
   app.post('/api/ai/ask', async (c) => {
     const user = await aiUser(c);
-    const { question } = await body(c, input.aiAsk);
+    const { question, community } = await body(c, input.aiAsk);
     const db = c.get('db');
+    // Dentro de uma comunidade, só o conteúdo dela, com a mesma regra de quem pode ler.
+    let only: string | null = null;
+    if (community) {
+      const a = await communityAccess(db, { slug: community }, user);
+      mustRead(a, user);
+      only = a.community.id;
+    }
     const words = [
       ...new Set((question.toLowerCase().match(/[\p{L}\p{Nd}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))),
     ].slice(0, 12);
@@ -170,14 +190,16 @@ export function aiRoutes(app: Hono<App>) {
                    and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = r.author_id)
                  order by (r.id = t.solution_id) desc nulls last, r.reaction_count desc, r.id limit 3) x) as replies
          from topics t join communities c on c.id = t.community_id, to_tsquery('simple', fold($2)) q
-        where t.deleted_at is null and c.deleted_at is null and c.visibility = 'public' and t.search @@ q
+        where t.deleted_at is null and c.deleted_at is null and case when $3::uuid is null then c.visibility = 'public' else c.id = $3 end and t.search @@ q
           and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = t.author_id)
           and not exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned')
         order by ts_rank(t.search, q) desc, t.id desc limit 6`,
-      [user.id, words.map((w) => `${w}:*`).join(' | ')],
+      [user.id, words.map((w) => `${w}:*`).join(' | '), only],
     );
-    const communities = await db.q<{ slug: string; name: string; description: string; game: string | null }>(
-      `select slug, name, description, game from (
+    const communities = only
+      ? []
+      : await db.q<{ slug: string; name: string; description: string; game: string | null }>(
+          `select slug, name, description, game from (
          select c.slug, c.name, left(c.description, 200) as description, g.name as game, c.member_count,
                 (select count(*) from unnest($2::text[]) w
                   where strpos(lower(concat_ws(' ', c.name, c.description, g.name, g.id)), w) > 0) as hits
@@ -185,8 +207,8 @@ export function aiRoutes(app: Hono<App>) {
           where c.deleted_at is null and c.visibility = 'public'
             and not exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned')) x
         where hits > 0 order by hits desc, member_count desc limit 6`,
-      [user.id, words],
-    );
+          [user.id, words],
+        );
     // Nada parecido no Lobby: responde na hora, sem gastar a cota.
     if (!topics.length && !communities.length) return c.json(none);
     const r = await generate(
@@ -223,6 +245,85 @@ export function aiRoutes(app: Hono<App>) {
       topics: pick(topics, r.topics, (t) => ({ id: t.id, title: t.title, community: t.community })),
       communities: pick(communities, r.communities, (x) => ({ slug: x.slug, name: x.name })),
     });
+  });
+
+  // "Procuro um suporte de Valorant à noite" vira filtros da busca de jogadores. A IA não vê nenhum jogador.
+  app.post('/api/ai/players', async (c) => {
+    const user = await aiUser(c);
+    const { want } = await body(c, input.aiPlayers);
+    const games = await c
+      .get('db')
+      .q<{ id: string; name: string; ranks: string[]; roles: string[]; regions: string[]; modes: string[] }>(
+        'select id, name, ranks, roles, regions, modes from games where active order by sort_order limit 30',
+      );
+    const r = await generate(
+      c,
+      user,
+      'players',
+      '{"game": string | null, "rank": string | null, "role": string | null, "region": string | null, "mode": string | null, "language": string | null, "style": "casual" | "competitive" | null, "now": boolean, "mic": boolean}',
+      wanted,
+      {
+        task: `turn the player's wish in <content> into search filters. Use only exact values from this catalog: ${JSON.stringify(games)}. "game" is the catalog id. "language" is one of ${LOCALES.join(', ')}, only if a language is asked for. "now" is true only if they want to play right now. "mic" is true only if they ask for microphone or voice. Anything not asked for must be null or false.`,
+        content: wrap(want),
+        maxTokens: 200,
+      },
+    );
+    // Só passa o que existe de verdade no cadastro.
+    const g = games.find((x) => x.id === r.game);
+    const known = (v: string | null, list?: string[]) => (v && list?.includes(v) ? v : null);
+    return c.json({
+      game: g?.id ?? null,
+      rank: known(r.rank, g?.ranks),
+      role: known(r.role, g?.roles),
+      region: known(r.region, g?.regions),
+      mode: known(r.mode, g?.modes),
+      language: known(r.language, [...LOCALES]),
+      style: r.style,
+      now: r.now,
+      mic: r.mic,
+    });
+  });
+
+  // Explica o progresso só com os números da própria pessoa e as regras do servidor.
+  app.post('/api/ai/progress', async (c) => {
+    const user = await aiUser(c);
+    const db = c.get('db');
+    const [m, all, how] = [await metrics(db, c.env, user.id), await achievements(db), await rules(db)];
+    const p = await db.one<{ xp: number; level: number }>(
+      'select xp, level from user_progress where user_id = $1',
+      [user.id],
+    );
+    const level = p?.level ?? 1;
+    const near = all
+      .filter((a) => a.active && (m[a.metric] ?? 0) < a.goal)
+      .map((a) => ({ about: a.metric.replace('_', ' '), have: m[a.metric] ?? 0, need: a.goal, xp: a.xp }))
+      .sort((a, b) => b.have / b.need - a.have / a.need)
+      .slice(0, 5);
+    const r = await generate(
+      c,
+      user,
+      'progress',
+      '{"summary": string, "tips": string[]}',
+      z.object({ summary: line(500), tips: lines(3, 240) }),
+      {
+        task: `explain the player's progress in ${languageOf(user)}, speaking to them. "summary": at most 2 sentences on where they are. "tips": 3 concrete next steps, each naming one achievement goal or one way to earn XP from the data, with its real numbers. Never invent features.`,
+        content: wrap(
+          JSON.stringify({
+            level,
+            xp: p?.xp ?? 0,
+            xpMissingForNextLevel: xpForLevel(level + 1) - (p?.xp ?? 0),
+            goals: near,
+            waysToEarnXp: Object.fromEntries(
+              Object.entries(how)
+                .filter(([, x]) => x.xp && x.daily)
+                .map(([k, x]) => [k.replaceAll('_', ' '), { xp: x.xp, maxPerDay: x.daily }]),
+            ),
+          }),
+        ),
+        maxTokens: 400,
+      },
+    );
+    return c.json(r);
   });
 
   // Apoio à moderação: não muda a denúncia, não pune e não lê conversa privada.

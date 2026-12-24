@@ -1,6 +1,6 @@
 # GamePro Lobby
 
-Rede social gamer multi-game do ecossistema GamePro: comunidades, fórum, chat ao vivo, mensagens privadas, times (LFG), eventos e gamificação, com login pelo GamePro ID e 5 idiomas.
+Rede social gamer multi-game do ecossistema GamePro: encontrar jogadores e montar equipe, chat ao vivo, comunidades com discussões, salas para assistir junto, eventos e progresso, com login pelo GamePro ID e 5 idiomas.
 
 **Estado:** no ar em https://lobby.gamepro.gg. O que foi validado, como, e o que falta: [docs/STATUS.md](docs/STATUS.md).
 
@@ -18,10 +18,10 @@ pnpm e2e      # Worker real + navegador, com login OIDC de teste
 
 ## Onde fica cada coisa
 
-| Pasta                 | Conteúdo                                                                                                                     |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`            | Worker (Hono), Durable Objects e rotas                                                                                       |
-| `apps/web`            | Interface React                                                                                                              |
-| `packages/shared`     | Regras de XP, conquistas, permissões e validação usadas pelos dois lados                                                     |
-| `database/migrations` | SQL versionado; arquivo aplicado não muda                                                                                    |
-| `docs`                | [Arquitetura](docs/ARCHITECTURE.md), [Operação](docs/OPERATIONS.md), [Segurança](docs/SECURITY.md), [Estado](docs/STATUS.md) |
+| Pasta                 | Conteúdo                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/api`            | Worker (Hono), Durable Objects e rotas                                                                                                           |
+| `apps/web`            | Interface React                                                                                                                                  |
+| `packages/shared`     | Regras de XP, conquistas, permissões e validação usadas pelos dois lados                                                                         |
+| `database/migrations` | SQL versionado; arquivo aplicado não muda                                                                                                        |
+| `docs`                | [Arquitetura](docs/ARCHITECTURE.md), [API](docs/API.md), [Operação](docs/OPERATIONS.md), [Segurança](docs/SECURITY.md), [Estado](docs/STATUS.md) |

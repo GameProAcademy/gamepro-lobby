@@ -1,4 +1,15 @@
-import type { Gif, LinkKind, AchievementId, NotificationCategory, Permission, Rarity } from '@lobby/shared';
+import type {
+  AchievementId,
+  Gif,
+  LinkKind,
+  Media,
+  NotificationCategory,
+  Permission,
+  PLAY_PARTIES,
+  PLAY_STYLES,
+  PlayMatch,
+  Rarity,
+} from '@lobby/shared';
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export interface Card {
@@ -29,6 +40,8 @@ export interface Me extends Card {
   gifs: string | null;
   /** Há GIFs, mas a busca ainda não está liberada para esta conta. */
   gifsSoon: boolean;
+  /** Conversas diretas e grupos com algo por ler. */
+  chats: number;
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
   xp: number;
   xpFloor: number;
@@ -152,6 +165,8 @@ export interface ChatPage {
     kind: string;
     name: string | null;
     community: string | null;
+    communityName: string | null;
+    team: string | null;
     canSend: boolean;
     canModerate: boolean;
     others: Card[];
@@ -159,8 +174,48 @@ export interface ChatPage {
   messages: Message[];
   more: boolean;
 }
+export interface PlayGame {
+  gameId: string;
+  rank: string | null;
+  role: string | null;
+  mode: string | null;
+  region: string | null;
+}
+export interface Ready {
+  style: (typeof PLAY_STYLES)[number];
+  party: (typeof PLAY_PARTIES)[number];
+  languages: string[];
+  mic: boolean;
+  note: string;
+  starts_at: string;
+  until: string;
+  games: PlayGame[];
+}
+export interface MyReady extends Ready {
+  visibility: 'everyone' | 'friends';
+}
+export interface PlayerCard extends Ready {
+  card: Card;
+  can_message: boolean;
+  now: boolean;
+  match: PlayMatch[];
+}
+export interface RoomCard {
+  id: string;
+  kind: 'room' | 'event';
+  title: string;
+  visibility: 'public' | 'private';
+  game_id: string | null;
+  provider: Media['provider'];
+  synced: boolean;
+  people: number;
+  live: number;
+  joined: boolean;
+  host: Card;
+}
 export interface Lfg {
   id: string;
+  team_id?: string | null;
   host: Card;
   game_id: string;
   mode: string | null;
@@ -319,9 +374,9 @@ export function useSend<V = void, R = unknown>(fn: (v: V) => Promise<R>, refresh
 }
 export const useMe = () => useApi<{ user: Me | null }>('/api/me').data?.user ?? null;
 export const useFriends = () =>
-  useApi<{ friends: { card: Card; status: string }[] }>('/api/friends').data?.friends.filter(
-    (f) => f.status === 'accepted',
-  ) ?? [];
+  useApi<{ friends: { card: Card; status: string; presence: string }[] }>(
+    '/api/friends',
+  ).data?.friends.filter((f) => f.status === 'accepted') ?? [];
 export const useGames = () => useApi<{ games: Game[] }>('/api/games').data?.games ?? [];
 export const signIn = (locale: string) => {
   location.href = `/auth/login?lang=${locale}&to=${encodeURIComponent(location.pathname + location.search)}`;

@@ -2,6 +2,8 @@ import { REACTIONS, type Gif } from '@lobby/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Hash,
+  Info,
   MessagesSquare,
   Pencil,
   Pin,
@@ -10,12 +12,13 @@ import {
   Search,
   Send,
   SmilePlus,
+  Swords,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   api,
   openSocket,
@@ -24,21 +27,24 @@ import {
   useMe,
   type Card,
   type ChatPage,
+  type CommunityPage,
   type Message,
   type Picture,
+  ApiFailure,
 } from '../api';
 import { GifPicker, GifView, useGifKey } from '../gif';
-import { useDates, useT } from '../i18n';
+import { useDates, useT, type Key } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
 import {
+  PageHead,
   Avatar,
   Confirm,
+  Dot,
   Empty,
   Field,
   Form,
   Load,
   Modal,
-  PageHead,
   Person,
   Prose,
   Report,
@@ -55,9 +61,301 @@ interface Pending {
   failed: boolean;
 }
 
-export function Chat() {
-  const { id = '' } = useParams();
-  return <Room key={id} id={id} />;
+interface Talk {
+  id: string;
+  kind: 'dm' | 'group';
+  name: string | null;
+  team: string | null;
+  others: Card[];
+  preview: string | null;
+  unread: number;
+  last_message_at: string | null;
+}
+interface Channel {
+  id: string;
+  name: string;
+  slug: string;
+  community: string;
+  game_id: string | null;
+  unread: number;
+}
+const AREAS = ['chatDirect', 'chatGroups', 'chatChannels'] as const;
+type Area = (typeof AREAS)[number];
+
+/** Central de Chat: diretas, grupos e canais num lugar só. No celular, a lista e a conversa se revezam. */
+export function ChatHub() {
+  const { id } = useParams();
+  const t = useT();
+  const { ago } = useDates();
+  const [params, setParams] = useSearchParams();
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState<'dm' | 'group' | null>(null);
+  const q = useApi<{ conversations: Talk[]; channels: Channel[] }>('/api/conversations');
+  const friends = useFriends();
+  const d = q.data;
+  const talk = d?.conversations.find((c) => c.id === id);
+  const kind: Area | undefined = talk
+    ? talk.kind === 'dm'
+      ? 'chatDirect'
+      : 'chatGroups'
+    : d?.channels.some((c) => c.id === id)
+      ? 'chatChannels'
+      : undefined;
+  const asked = AREAS.find((a) => a === params.get('area'));
+  const area = asked ?? kind ?? 'chatDirect';
+  useEffect(() => {
+    if (!id) document.title = `${t('chat')} · GamePro Lobby`;
+  }, [id]);
+  const has = (...v: (string | null)[]) => v.join(' ').toLowerCase().includes(text.trim().toLowerCase());
+  const talks = (d?.conversations ?? []).filter(
+    (c) =>
+      (area === 'chatDirect' ? c.kind === 'dm' : c.kind === 'group') &&
+      has(c.name, ...c.others.map((o) => `${o.name} ${o.handle}`)),
+  );
+  const channels = (d?.channels ?? []).filter((c) => has(c.name, c.community));
+  const sum = (l: { unread: number }[]) => l.filter((x) => x.unread > 0).length;
+  const counts: Record<Area, number> = {
+    chatDirect: sum((d?.conversations ?? []).filter((c) => c.kind === 'dm')),
+    chatGroups: sum((d?.conversations ?? []).filter((c) => c.kind === 'group')),
+    chatChannels: sum(d?.channels ?? []),
+  };
+  const on = 'bg-raise text-text';
+  // Sem conta não há lista: um só pedido de entrada na tela.
+  const out = !d && q.error instanceof ApiFailure && q.error.status === 401;
+  if (out && !id)
+    return (
+      <>
+        <PageHead title={t('chat')} />
+        <Load q={q}>{() => null}</Load>
+      </>
+    );
+  return (
+    <div
+      className={`lg:-mb-4 lg:grid lg:h-[calc(100dvh-7rem)] lg:gap-4 ${out ? '' : 'lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]'}`}
+    >
+      {!out && (
+        <section
+          aria-label={t('conversations')}
+          className={`panel min-h-0 flex-col overflow-hidden flex ${id ? 'max-lg:hidden' : ''}`}
+        >
+          <div className="flex items-center justify-between gap-2 p-4 pb-2">
+            {id ? <h2 className="text-2xl">{t('chat')}</h2> : <h1 className="text-2xl">{t('chat')}</h1>}
+            <button className="btn-main px-3" onClick={() => setOpen(area === 'chatGroups' ? 'group' : 'dm')}>
+              <Plus size={18} />
+              {t(area === 'chatGroups' ? 'newGroup' : 'newTalk')}
+            </button>
+          </div>
+          <div className="px-4">
+            <input
+              type="search"
+              className="field"
+              aria-label={t('searchTalks')}
+              placeholder={t('searchTalks')}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </div>
+          <div role="group" aria-label={t('chat')} className="grid grid-cols-3 gap-1 p-4 pb-2">
+            {AREAS.map((a) => (
+              <button
+                key={a}
+                aria-pressed={area === a}
+                onClick={() => setParams({ area: a }, { replace: true })}
+                className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium transition-colors duration-300 ${area === a ? 'bg-raise text-lime' : 'text-dim hover:text-text'}`}
+              >
+                {t(a)}
+                {counts[a] > 0 && <span className="count">{counts[a]}</span>}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 max-lg:min-h-[50dvh]">
+            <Load q={q}>
+              {() =>
+                area === 'chatChannels' ? (
+                  channels.length ? (
+                    <ul className="grid gap-4 pt-1">
+                      {[...new Set(channels.map((c) => c.slug))].map((slug) => {
+                        const list = channels.filter((c) => c.slug === slug);
+                        return (
+                          <li key={slug}>
+                            <Link
+                              to={`/c/${slug}`}
+                              className="mb-1 flex min-h-9 items-center gap-2 px-2 font-display font-medium hover:text-lime"
+                            >
+                              <span className="min-w-0 truncate">{list[0]?.community}</span>
+                            </Link>
+                            <ul>
+                              {list.map((c) => (
+                                <li key={c.id}>
+                                  <Link
+                                    to={`/chat/${c.id}`}
+                                    aria-current={c.id === id ? 'page' : undefined}
+                                    className={`flex min-h-11 items-center gap-2 rounded-lg px-3 transition-colors duration-300 hover:bg-raise/70 ${c.id === id ? on : 'text-dim'}`}
+                                  >
+                                    <Hash size={17} className="shrink-0" />
+                                    <span
+                                      className={`min-w-0 flex-1 truncate ${c.unread ? 'font-medium text-text' : ''}`}
+                                    >
+                                      {c.name}
+                                    </span>
+                                    {c.unread > 0 && c.id !== id && (
+                                      <span className="count">{c.unread > 98 ? '99+' : c.unread}</span>
+                                    )}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Empty text={t(text ? 'searchNone' : 'noChannels')}>
+                      {!text && (
+                        <Link to="/communities" className="btn-soft">
+                          {t('communities')}
+                        </Link>
+                      )}
+                    </Empty>
+                  )
+                ) : talks.length ? (
+                  <ul>
+                    {talks.map((c) => {
+                      const other = c.others[0];
+                      const presence =
+                        c.kind === 'dm' ? friends.find((f) => f.card.id === other?.id)?.presence : undefined;
+                      return (
+                        <li key={c.id}>
+                          <Link
+                            to={`/chat/${c.id}`}
+                            aria-current={c.id === id ? 'page' : undefined}
+                            className={`flex items-center gap-3 rounded-lg p-2.5 transition-colors duration-300 hover:bg-raise/70 ${c.id === id ? on : ''}`}
+                          >
+                            <span className="relative shrink-0">
+                              {c.kind === 'group' ? (
+                                <span className="hex grid h-[45px] w-[42px] place-items-center bg-raise text-lime">
+                                  {c.team ? <Swords size={19} /> : <Users size={19} />}
+                                </span>
+                              ) : (
+                                other && <Avatar user={other} size={42} />
+                              )}
+                              {presence && presence !== 'offline' && (
+                                <Dot
+                                  presence={presence}
+                                  className="absolute right-0 bottom-0 ring-3 ring-panel"
+                                />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={`block truncate ${c.unread ? 'font-semibold' : 'font-medium'}`}
+                              >
+                                {c.name ?? c.others.map((o) => o.name).join(', ')}
+                                {presence && presence !== 'offline' && (
+                                  <span className="sr-only">, {t(`p_${presence}` as Key)}</span>
+                                )}
+                              </span>
+                              <span className="block truncate text-sm text-dim">
+                                {c.preview === '' ? t('image') : (c.preview ?? t('chatEmpty'))}
+                              </span>
+                            </span>
+                            <span className="grid shrink-0 justify-items-end gap-1 text-xs text-dim">
+                              {c.last_message_at && ago(c.last_message_at)}
+                              {c.unread > 0 && c.id !== id && (
+                                <span className="count">{c.unread > 98 ? '99+' : c.unread}</span>
+                              )}
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <Empty text={t(text ? 'searchNone' : area === 'chatDirect' ? 'noMessages' : 'noGroups')}>
+                    {!text && (
+                      <button
+                        className="btn-soft"
+                        onClick={() => setOpen(area === 'chatDirect' ? 'dm' : 'group')}
+                      >
+                        {t(area === 'chatDirect' ? 'newTalk' : 'newGroup')}
+                      </button>
+                    )}
+                  </Empty>
+                )
+              }
+            </Load>
+          </div>
+        </section>
+      )}
+      {id ? (
+        <Room key={id} id={id} />
+      ) : (
+        <div className="panel hidden min-h-0 place-items-center p-8 lg:grid">
+          <div className="grid max-w-sm justify-items-center gap-4 text-center">
+            <MessagesSquare size={42} strokeWidth={1.4} className="text-lime" />
+            <p className="font-display text-xl">{t('chatPick')}</p>
+            <p className="text-dim">{t('chatPickText')}</p>
+          </div>
+        </div>
+      )}
+      {open === 'group' && <NewGroup onClose={() => setOpen(null)} />}
+      {open === 'dm' && <NewTalk onClose={() => setOpen(null)} onGroup={() => setOpen('group')} />}
+    </div>
+  );
+}
+function NewTalk({ onClose, onGroup }: { onClose: () => void; onGroup: () => void }) {
+  const t = useT();
+  const act = useAct();
+  const go = useNavigate();
+  const friends = useFriends();
+  const [text, setText] = useState('');
+  const found = useApi<{ users: { card: Card; bio: string }[] }>(
+    text.trim().length > 1 ? `/api/users?q=${encodeURIComponent(text.trim())}` : null,
+  );
+  const list =
+    text.trim().length > 1 ? (found.data?.users ?? []).map((u) => u.card) : friends.map((f) => f.card);
+  return (
+    <Modal title={t('newTalk')} onClose={onClose}>
+      <input
+        type="search"
+        className="field mb-4"
+        aria-label={t('findPlayers')}
+        placeholder={t('findPlayers')}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {list.length ? (
+        <ul className="grid max-h-[50dvh] gap-1 overflow-y-auto">
+          {list.map((c) => (
+            <li key={c.id}>
+              <button
+                className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-raise"
+                onClick={() =>
+                  void act(async () => {
+                    const r = await api<{ id: string }>('/api/conversations', 'POST', { userIds: [c.id] });
+                    onClose();
+                    void go(`/chat/${r.id}`);
+                  })
+                }
+              >
+                <Avatar user={c} size={40} />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{c.name}</span>
+                  <span className="block truncate text-sm text-dim">@{c.handle}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty text={t(text.trim().length > 1 ? 'searchNone' : 'noFriends')} />
+      )}
+      <button className="btn-soft mt-5" onClick={onGroup}>
+        <Users size={18} />
+        {t('newGroup')}
+      </button>
+    </Modal>
+  );
 }
 
 export function Room({
@@ -128,6 +426,11 @@ export function Room({
     last.current = list.at(-1)?.id ?? 0;
   }, [list]);
   const loaded = Boolean(first.data);
+  const conv = first.data?.conversation;
+  useEffect(() => {
+    if (conv && !embedded)
+      document.title = `${conv.name ?? conv.others.map((o) => o.name).join(', ')} · GamePro Lobby`;
+  }, [conv, embedded]);
   useEffect(() => {
     if (!loaded) return;
     // Ao (re)conectar, busca o que foi gravado durante a queda: nada se perde.
@@ -199,7 +502,10 @@ export function Room({
     const timer = setTimeout(
       () =>
         void api(`/api/conversations/${id}/read`, 'PUT', { lastId: newest })
-          .then(() => qc.invalidateQueries({ queryKey: ['/api/conversations'], exact: true }))
+          .then(() => {
+            void qc.invalidateQueries({ queryKey: ['/api/conversations'], exact: true });
+            void qc.invalidateQueries({ queryKey: ['/api/me'], exact: true });
+          })
           .catch(() => {}),
       1200,
     );
@@ -294,15 +600,15 @@ export function Room({
         const shown = find !== null && found.data ? found.data.messages : list;
         return (
           <section
-            className={`panel flex flex-col overflow-hidden ${embedded ? 'h-[70dvh] xl:h-[calc(100dvh-7rem)]' : '-mx-2 -mb-20 h-[calc(100dvh-10.5rem)] lg:mx-0 lg:-mb-4 lg:h-[calc(100dvh-7rem)]'}`}
+            className={`panel flex flex-col overflow-hidden ${embedded ? 'h-[70dvh] xl:h-[calc(100dvh-7rem)]' : '-mx-2 -mb-20 h-[calc(100dvh-10.5rem)] lg:mx-0 lg:mb-0 lg:h-full'}`}
             aria-label={title}
           >
             <header className="flex min-h-15 items-center gap-2 border-b border-line px-2 sm:px-4">
               {!embedded && (
                 <Link
-                  to={c.community ? `/c/${c.community}` : '/messages'}
-                  className="icon-btn"
-                  aria-label={t(c.community ? 'community' : 'messages')}
+                  to={`/chat?area=${c.community ? 'chatChannels' : c.kind === 'group' ? 'chatGroups' : 'chatDirect'}`}
+                  className="icon-btn lg:hidden"
+                  aria-label={t('conversations')}
                 >
                   <ArrowLeft size={20} />
                 </Link>
@@ -311,16 +617,31 @@ export function Room({
                 {embedded ? (
                   <h2 className="truncate text-lg">{t('chat')}</h2>
                 ) : (
-                  <h1 className="truncate text-lg">{title}</h1>
+                  <h1 className="flex items-baseline gap-2 text-lg">
+                    <span className="truncate">{title}</span>
+                    {c.community && (
+                      <Link
+                        to={`/c/${c.community}`}
+                        className="min-w-0 truncate font-sans text-sm font-normal text-dim hover:text-lime"
+                      >
+                        {c.communityName}
+                      </Link>
+                    )}
+                  </h1>
                 )}
                 <p className="flex items-center gap-2 text-sm text-dim" role="status">
                   <span className={`size-2 shrink-0 rounded-full ${online ? 'bg-lime' : 'bg-gold'}`} />
                   {online ? (present > 1 ? `${present} ${t('hereNow')}` : t('connected')) : t('reconnecting')}
                 </p>
               </div>
-              {c.kind === 'group' && (
-                <button className="icon-btn" aria-label={t('groupPeople')} onClick={() => setGroup(true)}>
-                  <Users size={19} />
+              {!embedded && (
+                <button
+                  className="icon-btn"
+                  aria-label={t(c.kind === 'group' ? 'groupPeople' : 'talkInfo')}
+                  title={t(c.kind === 'group' ? 'groupPeople' : 'talkInfo')}
+                  onClick={() => setGroup(true)}
+                >
+                  {c.kind === 'group' ? <Users size={19} /> : <Info size={19} />}
                 </button>
               )}
               <button
@@ -656,7 +977,12 @@ export function Room({
                 }}
               />
             )}
-            {group && <GroupPeople id={id} others={c.others} onClose={() => setGroup(false)} />}
+            {group &&
+              (c.kind === 'group' ? (
+                <GroupPeople id={id} others={c.others} team={c.team} onClose={() => setGroup(false)} />
+              ) : (
+                <TalkInfo c={c} title={title} onClose={() => setGroup(false)} />
+              ))}
             {removing && (
               <Confirm
                 title={t('remove')}
@@ -774,7 +1100,53 @@ function Thread({
   );
 }
 
-function GroupPeople({ id, others, onClose }: { id: string; others: Card[]; onClose: () => void }) {
+/** De quem ou de onde é a conversa, com o caminho para o perfil ou a comunidade. */
+function TalkInfo({
+  c,
+  title,
+  onClose,
+}: {
+  c: ChatPage['conversation'];
+  title: string;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const page = useApi<CommunityPage>(c.community ? `/api/communities/${c.community}` : null);
+  const people = c.community
+    ? (page.data?.members ?? []).filter((m) => m.status === 'active').map((m) => m.card)
+    : c.others;
+  return (
+    <Modal title={title} onClose={onClose}>
+      {c.community && (
+        <Link to={`/c/${c.community}`} className="btn-soft mb-5">
+          <Hash size={17} />
+          {c.communityName}
+        </Link>
+      )}
+      <h3 className="mb-3 text-lg">{t(c.community ? 'members' : 'participants')}</h3>
+      <ul className="grid max-h-[50dvh] gap-3 overflow-y-auto">
+        {people.map((o) => (
+          <li key={o.id}>
+            <Person user={o} size={40} sub={`@${o.handle}`} />
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
+function GroupPeople({
+  id,
+  others,
+  team,
+  onClose,
+}: {
+  id: string;
+  others: Card[];
+  /** Numa equipe, entrar é por convite, na página dela. */
+  team: string | null;
+  onClose: () => void;
+}) {
   const t = useT();
   const act = useAct();
   const go = useNavigate();
@@ -792,7 +1164,7 @@ function GroupPeople({ id, others, onClose }: { id: string; others: Card[]; onCl
         onClose={() => setLeaving(false)}
         onOk={async () => {
           if (await act(() => api(`/api/conversations/${id}/members/me`, 'DELETE'))) {
-            void go('/messages');
+            void go('/chat?area=chatGroups');
             void refresh();
           }
         }}
@@ -807,7 +1179,13 @@ function GroupPeople({ id, others, onClose }: { id: string; others: Card[]; onCl
           </li>
         ))}
       </ul>
-      {more.length > 0 && others.length < 9 && (
+      {team && (
+        <Link to={`/play/team/${team}`} className="btn-main mt-6">
+          <Swords size={18} />
+          {t('teamPage')}
+        </Link>
+      )}
+      {!team && more.length > 0 && others.length < 9 && (
         <>
           <h3 className="mt-6 mb-3 font-display text-lg font-semibold">{t('addFriend')}</h3>
           <ul className="grid gap-3">
@@ -853,7 +1231,7 @@ function NewGroup({ onClose }: { onClose: () => void }) {
                 name: str(f, 'name'),
                 userIds: f.getAll('who'),
               });
-              void go(`/messages/${r.id}`);
+              void go(`/chat/${r.id}`);
             })
           }
         >
@@ -882,67 +1260,5 @@ function NewGroup({ onClose }: { onClose: () => void }) {
         </Empty>
       )}
     </Modal>
-  );
-}
-
-export function Inbox() {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const { ago } = useDates();
-  const q = useApi<{
-    conversations: {
-      id: string;
-      name: string | null;
-      others: Card[];
-      preview: string | null;
-      unread: number;
-      last_message_at: string | null;
-    }[];
-  }>('/api/conversations');
-  return (
-    <div className="max-w-4xl">
-      <PageHead title={t('messages')}>
-        <button className="btn-main" onClick={() => setOpen(true)}>
-          <Plus size={18} />
-          {t('newGroup')}
-        </button>
-      </PageHead>
-      {open && <NewGroup onClose={() => setOpen(false)} />}
-      <Load q={q}>
-        {(d) =>
-          d.conversations.length ? (
-            <ul className="panel divide-y divide-line/70 overflow-hidden">
-              {d.conversations.map((c) => (
-                <li key={c.id}>
-                  <Link to={`/messages/${c.id}`} className="row-link flex items-center gap-3 p-4">
-                    {c.others[0] && <Avatar user={c.others[0]} size={44} />}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">
-                        {c.name ?? c.others.map((o) => o.name).join(', ')}
-                      </span>
-                      <span className="block truncate text-dim">
-                        {c.preview === '' ? t('image') : c.preview}
-                      </span>
-                    </span>
-                    <span className="grid justify-items-end gap-1 text-sm text-dim">
-                      {c.last_message_at && ago(c.last_message_at)}
-                      {c.unread > 0 && (
-                        <span className="rounded-full bg-lime px-2 font-semibold text-ink">{c.unread}</span>
-                      )}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty text={t('noMessages')}>
-              <Link className="btn-soft" to="/friends">
-                {t('findPlayers')}
-              </Link>
-            </Empty>
-          )
-        }
-      </Load>
-    </div>
   );
 }

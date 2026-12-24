@@ -214,6 +214,41 @@ export const NOTICES = {
     'canceló un evento',
     'a annulé un événement',
   ],
+  n_team_invite: [
+    'convidou você para uma equipe',
+    'convidou-te para uma equipa',
+    'invited you to a team',
+    'te invitó a un equipo',
+    'vous a invité dans une équipe',
+  ],
+  n_team_join: [
+    'entrou na sua equipe',
+    'entrou na tua equipa',
+    'joined your team',
+    'entró en tu equipo',
+    'a rejoint votre équipe',
+  ],
+  n_team_no: [
+    'não vai entrar na equipe desta vez',
+    'não vai entrar na equipa desta vez',
+    'can’t join your team this time',
+    'no entrará en el equipo esta vez',
+    'ne rejoindra pas votre équipe cette fois',
+  ],
+  n_watch: [
+    'chamou você para assistir junto',
+    'chamou-te para verem juntos',
+    'invited you to watch together',
+    'te invitó a ver algo juntos',
+    'vous invite à regarder ensemble',
+  ],
+  n_achievement: [
+    'Você desbloqueou uma conquista',
+    'Desbloqueaste uma conquista',
+    'You unlocked an achievement',
+    'Desbloqueaste un logro',
+    'Vous avez débloqué un succès',
+  ],
 } satisfies Record<string, readonly [string, string, string, string, string]>;
 export type NoticeKey = keyof typeof NOTICES;
 
@@ -234,6 +269,8 @@ export function noticeKey(n: { category: NotificationCategory; data: Record<stri
   if (category === 'message' && data.group) return 'n_group';
   if (category === 'friend' && data.accepted) return 'n_friend_ok';
   if (category === 'reply' && data.solution) return 'n_solution';
+  if (category === 'lfg' && data.team)
+    return data.team === 'invite' ? 'n_team_invite' : data.team === 'join' ? 'n_team_join' : 'n_team_no';
   if (category === 'lfg' && 'accepted' in data) return data.accepted ? 'n_lfg_yes' : 'n_lfg_no';
   return `n_${category}`;
 }

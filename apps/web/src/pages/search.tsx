@@ -69,7 +69,7 @@ const SHOW: { [K in SearchType]: (items: Found[K][]) => ReactNode } = {
       l.map((g) => (
         <li key={g.id}>
           <Link
-            to={`/forum?game=${g.id}`}
+            to={`/games/${g.id}`}
             style={spine(g.accent)}
             className="spine row-link flex items-baseline gap-3 p-4"
           >

@@ -1,18 +1,21 @@
 # Segurança
 
-| Risco                             | Proteção                                                                                                                           | Prova                      |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Login forjado ou reaproveitado    | PKCE S256, `state`, `nonce`, assinatura, issuer e audience; sessão nova a cada login                                               | `api.test.ts` › identidade |
-| CSRF                              | `SameSite=Lax`, `Origin` exata e JSON obrigatório em toda escrita                                                                  | idem                       |
-| Redirecionamento aberto           | só caminhos internos (`safeReturn`)                                                                                                | idem                       |
-| Acesso a comunidade alheia (IDOR) | porta única em `access.ts`; privada responde 404                                                                                   | › comunidades e isolamento |
-| Escalada de cargo                 | hierarquia verificada no servidor; só o dono concede `administer`                                                                  | idem                       |
-| Leitura de DMs                    | só participantes; nem a equipe lê. Moderação vê apenas a mensagem que um participante denunciou                                    | › chat e DMs               |
-| WebSocket de outro site           | `Origin` exata + cookie; reautorização a cada 30 min; saída, suspensão, banimento, expulsão e exclusão da conta derrubam a conexão | › chat e DMs, E2E          |
-| XSS                               | React escapa tudo; HTML do servidor escapado; CSP `script-src 'self'`                                                              | E2E                        |
-| Flood                             | limite por pessoa no Worker, modo lento, antispam de tópico e resposta                                                             | › fórum                    |
-| Visitas em massa                  | teto por endereço para quem não tem sessão válida; corpo medido mesmo sem tamanho declarado                                        | › administração            |
-| SQL injection                     | somente consultas parametrizadas                                                                                                   | revisão                    |
+| Risco                               | Proteção                                                                                                                           | Prova                        |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Login forjado ou reaproveitado      | PKCE S256, `state`, `nonce`, assinatura, issuer e audience; sessão nova a cada login                                               | `api.test.ts` › identidade   |
+| CSRF                                | `SameSite=Lax`, `Origin` exata e JSON obrigatório em toda escrita                                                                  | idem                         |
+| Redirecionamento aberto             | só caminhos internos (`safeReturn`)                                                                                                | idem                         |
+| Acesso a comunidade alheia (IDOR)   | porta única em `access.ts`; privada responde 404                                                                                   | › comunidades e isolamento   |
+| Escalada de cargo                   | hierarquia verificada no servidor; só o dono concede `administer`                                                                  | idem                         |
+| Leitura de DMs                      | só participantes; nem a equipe lê. Moderação vê apenas a mensagem que um participante denunciou                                    | › chat e DMs                 |
+| WebSocket de outro site             | `Origin` exata + cookie; reautorização a cada 30 min; saída, suspensão, banimento, expulsão e exclusão da conta derrubam a conexão | › chat e DMs, E2E            |
+| XSS                                 | React escapa tudo; HTML do servidor escapado; CSP `script-src 'self'`                                                              | E2E                          |
+| Flood                               | limite por pessoa no Worker, modo lento, antispam de tópico e resposta                                                             | › fórum                      |
+| Visitas em massa                    | teto por endereço para quem não tem sessão válida; corpo medido mesmo sem tamanho declarado                                        | › administração              |
+| Sala privada descoberta ou invadida | 404 para quem não está nela nem tem o código; o código só aparece para quem entrou                                                 | › Assistir Juntos sem evento |
+| Assédio por convite de equipe       | só amigos ou quem se pôs disponível; bloqueio, teto de pendentes e um dia de espera após recusa                                    | › Jogar Junto                |
+| Disponibilidade exposta             | perfil privado e "só amigos" valem na lista, no Início e na busca pela IA; some ao vencer                                          | idem                         |
+| SQL injection                       | somente consultas parametrizadas                                                                                                   | revisão                      |
 
 Os limites por minuto usam o binding `ratelimits` da Cloudflare e **não são exercitados pelos testes automatizados**.
 Não houve teste de intrusão externo.
@@ -41,7 +44,9 @@ A pessoa informa só o nome; o endereço sai de `linkUrl`, com domínio fixo por
 - Só players oficiais incorporados (YouTube, Twitch, Kick). Nada é retransmitido e nenhum anúncio, bloqueio ou restrição regional é contornado. O player só carrega quando a pessoa aperta o botão.
 - O link é lido por `packages/shared/src/media.ts`, que guarda provedor e identificador; endereço livre nunca chega ao player.
 - Os scripts do YouTube e da Twitch só são permitidos pela CSP no documento de `/watch/*`; no resto do site continuam barrados (há teste). Quem sai da sala navegando pelo app mantém a CSP dela até recarregar.
-- Só o anfitrião muda a reprodução. O chat exige presença confirmada, e a moderação da comunidade vale nele.
+- Só quem tem o controle muda a reprodução; só o anfitrião troca o vídeo.
+- Sala pode ser denunciada por quem a vê; a equipe encerra ao aceitar a denúncia.
+- O chat exige presença confirmada, e a moderação da comunidade vale nele.
 
 ## GamePro AI
 
@@ -50,6 +55,8 @@ A pessoa informa só o nome; o endereço sai de `linkUrl`, com domínio fixo por
 - Texto de usuário vai num bloco que ele não consegue fechar, marcado como dado. O modelo não tem ferramentas: só devolve JSON validado, mostrado como texto puro. Links saem do banco, nunca do modelo.
 - Não publica, não avisa ninguém, não muda denúncia nem pune.
 - Não guarda perguntas nem textos enviados. Resumos somem em 7 dias; a contagem por pessoa, em 30. Logs têm só tipo, modelo, tempo e gasto.
+
+- Busca de jogadores: a IA só traduz a frase em filtros, conferidos contra o cadastro dos jogos; a consulta é a mesma da tela. Progresso: recebe só os números da própria pessoa. Pergunta numa comunidade: só tópicos que a pessoa pode ler.
 
 ## Avisos no aparelho
 

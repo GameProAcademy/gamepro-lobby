@@ -21,7 +21,7 @@ App OAuth `gamepro-lobby-web` (público, produto `lobby`), redirect `https://lob
 
 1. Mesclar o PR de abertura: `INDEXABLE` em `"true"` e `X-Robots-Tag` fora de `apps/web/public/_headers`. Publicar.
 2. Admin do GamePro ID › Produtos › GamePro Lobby: **Ligado**, com acesso padrão.
-3. Conferir login de uma conta comum, do super admin e `https://lobby.gamepro.gg/forum` sem `X-Robots-Tag`.
+3. Conferir login de uma conta comum, do super admin e `https://lobby.gamepro.gg/discussions` sem `X-Robots-Tag`.
 
 Para fechar de novo na hora: voltar o produto para **Reservado**. Quem já está dentro continua até a sessão vencer (7 dias) ou ser encerrada.
 
@@ -36,6 +36,8 @@ A faixa gratuita do R2 (10 GB) é da conta Cloudflare inteira; em 22/12/2026 os 
 A limpeza roda todo dia às 05:17 de Brasília: imagens soltas há 1 dia e de conteúdo removido há 30 dias, até 300 por dia. Antes de apagar, copia para o bucket privado `gamepro-lobby-trash`, que esvazia sozinho em 14 dias; se a cópia falhar, não apaga. Para recuperar: copiar o arquivo (o nome é o id) de volta para `gamepro-lobby-images` e recriar a linha em `images` a partir da cópia do banco. Isso protege contra remoção errada, não contra a perda do bucket inteiro. Registro no log: `purge_images`.
 
 ## Voltar atrás
+
+`0012_play_rooms.sql` (Lobby 2.0) só cria tabelas, colunas e valores aceitos; o código da versão 1 funciona sobre ela. Voltar não exige desfazer a migration, e as equipes e salas criadas ficam guardadas para quando a versão 2 voltar.
 
 `wrangler rollback` volta o código. As migrations são aditivas, então a versão anterior continua funcionando. Para dados:
 

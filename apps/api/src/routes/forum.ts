@@ -56,39 +56,70 @@ async function topicAccess(db: Db, id: number, user: User | null) {
   return { topic, access };
 }
 
+/** O mesmo registro serve à visão geral e à comunidade: muda só o filtro. */
+export function listTopics(
+  db: Db,
+  user: User | null,
+  f: {
+    q?: string;
+    sort?: string | null;
+    game?: string | null;
+    community?: string | null;
+    category?: string | null;
+    tag?: string | null;
+    favorites?: boolean;
+  },
+  limit: number,
+  offset = 0,
+) {
+  const order =
+    f.sort === 'new'
+      ? 't.id desc'
+      : f.sort === 'top'
+        ? 't.reaction_count + t.reply_count desc, t.id desc'
+        : 't.last_activity_at desc, t.id desc';
+  return db.q(
+    `select t.id, t.title, left(t.body, 220) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked, t.solution_id is not null as solved,
+            t.reply_count, t.reaction_count, t.created_at, t.last_activity_at,
+            (select i.id from images i where i.topic_id = t.id order by i.position limit 1) as image, c.slug, c.name as community, ${USER_CARD('u')} as author
+       from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id
+      where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')}
+        and ($2 = '' or t.search @@ find_words($2)) and ($3::text is null or t.game_id = $3)
+        and ($4::text is null or c.slug = $4) and ($5::text is null or t.category = $5) and ($6::text is null or $6 = any(t.tags))
+        and (not $7 or exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $1))
+      order by ${f.community ? 't.pinned desc,' : ''} ${order} limit $8 offset $9`,
+    [
+      user?.id ?? null,
+      f.q ?? '',
+      f.game ?? null,
+      f.community ?? null,
+      TOPIC_CATEGORIES.find((k) => k === f.category) ?? null,
+      f.tag ?? null,
+      Boolean(f.favorites),
+      limit,
+      offset,
+    ],
+  );
+}
+
 export function forumRoutes(app: Hono<App>) {
   app.get('/api/topics', async (c) => {
-    const user = c.get('user');
-    const q = (c.req.query('q') ?? '').trim().slice(0, 100);
-    const sort = c.req.query('sort');
-    const order =
-      sort === 'new'
-        ? 't.id desc'
-        : sort === 'top'
-          ? 't.reaction_count + t.reply_count desc, t.id desc'
-          : 't.last_activity_at desc, t.id desc';
     const page = Math.min(Math.max(Number(c.req.query('page')) || 1, 1), 50);
-    const category = TOPIC_CATEGORIES.find((k) => k === c.req.query('category')) ?? null;
-    const rows = await c.get('db').q(
-      `select t.id, t.title, left(t.body, 220) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked, t.solution_id is not null as solved,
-              t.reply_count, t.reaction_count, t.created_at, t.last_activity_at,
-              (select i.id from images i where i.topic_id = t.id order by i.position limit 1) as image, c.slug, c.name as community, ${USER_CARD('u')} as author
-         from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id
-        where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')}
-          and ($2 = '' or t.search @@ find_words($2)) and ($3::text is null or t.game_id = $3)
-          and ($4::text is null or c.slug = $4) and ($5::text is null or t.category = $5) and ($6::text is null or $6 = any(t.tags))
-          and (not $7 or exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $1))
-        order by ${c.req.query('community') ? 't.pinned desc,' : ''} ${order} limit 21 offset $8`,
-      [
-        user?.id ?? null,
-        q,
-        c.req.query('game') || null,
-        c.req.query('community') || null,
-        category,
-        c.req.query('tag') || null,
-        c.req.query('favorites') === '1',
-        (page - 1) * 20,
-      ],
+    const f = (k: string) => c.req.query(k) || null;
+    const rows = await listTopics(
+      c.get('db'),
+      c.get('user'),
+      {
+        q: (c.req.query('q') ?? '').trim().slice(0, 100),
+        sort: f('sort'),
+        game: f('game'),
+        community: f('community'),
+        category: f('category'),
+        tag: f('tag'),
+        favorites: c.req.query('favorites') === '1',
+      },
+      21,
+      (page - 1) * 20,
     );
     return c.json({ topics: rows.slice(0, 20), more: rows.length > 20 });
   });

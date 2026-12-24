@@ -1,4 +1,4 @@
-import { PERMISSIONS, type NotificationCategory, type Permission } from '@lobby/shared';
+import { PERMISSIONS, ROOM, type NotificationCategory, type Permission } from '@lobby/shared';
 import type { Db } from './db';
 import { deliver, letters } from './push';
 import { after, ApiError, forbidden, notFound, type Ctx, type User } from './http';
@@ -67,18 +67,22 @@ export function mustCan(a: Access, p: Permission): void {
   if (!a.can(p)) throw a.status === 'active' ? forbidden() : forbidden('join_first');
   if (a.muted) throw forbidden('timeout');
 }
+/** Sala sem evento que já acabou: fechada pelo anfitrião ou esquecida aberta. */
+export const ROOM_OVER = (w: string) =>
+  `(${w}.closed_at is not null or ${w}.active_at < now() - interval '${ROOM.idleHours} hours')`;
 export const ALL_PERMISSIONS: readonly string[] = PERMISSIONS;
 
 export async function conversationAccess(db: Db, id: string, user: User) {
   const conv = await db.one<{
     id: string;
-    kind: 'channel' | 'dm' | 'group' | 'event';
+    kind: 'channel' | 'dm' | 'group' | 'event' | 'room';
     community_id: string | null;
     event_id: string | null;
+    room_id: string | null;
     name: string | null;
     slow_mode_seconds: number;
   }>(
-    `select id, kind, community_id, event_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`,
+    `select id, kind, community_id, event_id, room_id, name, slow_mode_seconds from conversations where id = $1 and deleted_at is null`,
     [id],
   );
   if (!conv) throw notFound();
@@ -108,6 +112,18 @@ export async function conversationAccess(db: Db, id: string, user: User) {
     const host = e.host_id === user.id;
     if (!e.joined && !host) throw forbidden('join_event');
     return { conv, access: null, moderator: host || (a?.can('moderate') ?? false), closed: e.closed };
+  }
+  if (conv.room_id) {
+    // Sala independente: quem entrou nela. Fechada ou parada há horas, fica só para leitura.
+    const r = await db.one<{ host_id: string; visibility: string; joined: boolean; closed: boolean }>(
+      `select w.host_id, w.visibility, ${ROOM_OVER('w')} as closed,
+              exists (select 1 from conversation_members m where m.conversation_id = $2 and m.user_id = $3) as joined
+         from watch_parties w where w.id = $1`,
+      [conv.room_id, conv.id, user.id],
+    );
+    if (!r) throw notFound();
+    if (!r.joined) throw r.visibility === 'public' ? forbidden('join_event') : notFound();
+    return { conv, access: null, moderator: r.host_id === user.id, closed: r.closed };
   }
   // DMs e grupos: só participantes. Nem a equipe lê.
   if (

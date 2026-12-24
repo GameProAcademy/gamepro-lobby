@@ -22,13 +22,9 @@ import {
   api,
   signIn,
   useApi,
-  useGames,
   useMe,
   useSend,
-  type Card,
   type CommunityCard,
-  type EventCard,
-  type Lfg,
   type TopicCard,
   type TopicPage,
 } from '../api';
@@ -55,8 +51,7 @@ import {
   useAct,
   useGame,
 } from '../ui';
-import { CommunityTile } from './community';
-import { EventRow, LfgRow } from './play';
+import { Explore } from './games';
 
 export function TopicRow({ t: x }: { t: TopicCard }) {
   const t = useT();
@@ -110,7 +105,8 @@ export function TopicRow({ t: x }: { t: TopicCard }) {
     </li>
   );
 }
-export function TopicList({ query, page = 1 }: { query: string; page?: number }) {
+/** `max`: prévia, sem páginas. */
+export function TopicList({ query, page = 1, max }: { query: string; page?: number; max?: number }) {
   const t = useT();
   const [n, setN] = useState(page);
   useEffect(() => setN(1), [query]);
@@ -121,11 +117,11 @@ export function TopicList({ query, page = 1 }: { query: string; page?: number })
         d.topics.length || n > 1 ? (
           <>
             <ul className="panel divide-y divide-line/70 overflow-hidden">
-              {d.topics.map((x) => (
+              {d.topics.slice(0, max).map((x) => (
                 <TopicRow key={x.id} t={x} />
               ))}
             </ul>
-            {(d.more || n > 1) && (
+            {!max && (d.more || n > 1) && (
               <nav className="mt-4 flex justify-center gap-2">
                 <button className="btn-soft" disabled={n === 1} onClick={() => setN(n - 1)}>
                   {n - 1 || '–'}
@@ -147,153 +143,12 @@ export function TopicList({ query, page = 1 }: { query: string; page?: number })
   );
 }
 
-export function Home() {
-  const t = useT();
-  const me = useMe();
-  const { locale } = use(LocaleContext);
-  const [params] = useSearchParams();
-  const err = params.get('auth_error');
-  const topics = useApi<{ topics: TopicCard[] }>('/api/topics?sort=active&page=1');
-  const lfg = useApi<{ sessions: Lfg[] }>('/api/lfg');
-  const events = useApi<{ events: EventCard[] }>('/api/events');
-  const com = useApi<{ communities: CommunityCard[] }>('/api/communities');
-  const people = useApi<{ players: { card: Card; games: string[] }[] }>(me ? '/api/players' : null);
-  const games = useGames();
-  useEffect(() => {
-    document.title = 'GamePro Lobby';
-  }, []);
-  const Head = ({ k, to }: { k: Key; to: string }) => (
-    <h2 className="mb-3 text-xl">
-      <Link to={to} className="hover:text-lime">
-        {t(k)}
-      </Link>
-    </h2>
-  );
-  return (
-    <>
-      {err && (
-        <p role="alert" className="panel mb-6 border-danger/50 px-4 py-3 text-danger">
-          {t(
-            err === 'expired'
-              ? 'auth_expired'
-              : err === 'access_denied'
-                ? 'auth_access_denied'
-                : 'auth_failed',
-          )}
-        </p>
-      )}
-      {!me && (
-        <section className="rise mb-10 max-w-4xl py-6 lg:py-12">
-          <h1 className="text-4xl leading-[1.08] font-bold sm:text-6xl xl:text-7xl">{t('tagline')}</h1>
-          <p className="mt-5 max-w-[56ch] text-lg text-dim">{t('pitch')}</p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <button className="btn-main px-6 text-lg" onClick={() => signIn(locale)}>
-              {t('signIn')}
-            </button>
-            <Link to="/communities" className="btn-soft px-6 text-lg">
-              {t('communities')}
-            </Link>
-          </div>
-        </section>
-      )}
-      {me && <h1 className="sr-only">{t('home')}</h1>}
-      <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_30rem]">
-        <section className="min-w-0">
-          <Head k="hot" to="/forum" />
-          <Load q={topics}>
-            {(d) =>
-              d.topics.length ? (
-                <ul className="panel divide-y divide-line/70 overflow-hidden">
-                  {d.topics.slice(0, 8).map((x) => (
-                    <TopicRow key={x.id} t={x} />
-                  ))}
-                </ul>
-              ) : (
-                <Empty text={t('noTopics')} />
-              )
-            }
-          </Load>
-        </section>
-        <div className="grid content-start gap-8 md:grid-cols-2 xl:grid-cols-1">
-          <section className="min-w-0">
-            <Head k="openTeams" to="/lfg" />
-            <Load q={lfg} rows={2}>
-              {(d) =>
-                d.sessions.length ? (
-                  <ul className="panel divide-y divide-line/70 overflow-hidden">
-                    {d.sessions.slice(0, 4).map((s) => (
-                      <LfgRow key={s.id} s={s} />
-                    ))}
-                  </ul>
-                ) : (
-                  <Empty text={t('noLfg')} />
-                )
-              }
-            </Load>
-          </section>
-          <section className="min-w-0">
-            <Head k="upcoming" to="/events" />
-            <Load q={events} rows={2}>
-              {(d) =>
-                d.events.length ? (
-                  <ul className="panel divide-y divide-line/70 overflow-hidden">
-                    {d.events.slice(0, 4).map((e) => (
-                      <EventRow key={e.id} e={e} />
-                    ))}
-                  </ul>
-                ) : (
-                  <Empty text={t('noEvents')} />
-                )
-              }
-            </Load>
-          </section>
-        </div>
-      </div>
-      {!!people.data?.players.length && (
-        <section className="mt-10">
-          <Head k="playersForYou" to="/friends" />
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {people.data.players.map((p) => (
-              <li key={p.card.id} className="panel p-4">
-                <Person
-                  user={p.card}
-                  size={44}
-                  sub={p.games.map((g) => games.find((x) => x.id === g)?.name ?? g).join(', ')}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <section className="mt-10">
-        <Head k="forYou" to="/communities" />
-        <Load q={com} rows={2}>
-          {(d) =>
-            d.communities.length ? (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {/* Recomendar é mostrar o que falta conhecer: as em que já participa vão para o fim. */}
-                {d.communities
-                  .toSorted((a, b) => Number(a.status === 'active') - Number(b.status === 'active'))
-                  .slice(0, 8)
-                  .map((c) => (
-                    <CommunityTile key={c.id} c={c} />
-                  ))}
-              </div>
-            ) : (
-              <Empty text={t('noCommunities')} />
-            )
-          }
-        </Load>
-      </section>
-    </>
-  );
-}
-
 export function Forum() {
   const t = useT();
   const me = useMe();
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(false);
+  const mine = useApi<{ communities: CommunityCard[] }>(me ? '/api/communities?mine=1' : null);
   const get = (k: string) => params.get(k) ?? '';
   const set = (k: string, v: string) =>
     setParams(
@@ -311,7 +166,8 @@ export function Forum() {
   });
   return (
     <>
-      <PageHead title={t('forum')}>
+      <Explore />
+      <PageHead title={t('discussions')}>
         {me && (
           <button className="btn-main" onClick={() => setOpen(true)}>
             <Plus size={18} />
@@ -319,7 +175,8 @@ export function Forum() {
           </button>
         )}
       </PageHead>
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+      <p className="-mt-3 mb-5 max-w-[70ch] text-dim">{t('discussionsText')}</p>
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
         <input
           type="search"
           className="field"
@@ -329,6 +186,21 @@ export function Forum() {
           onChange={(e) => setQ(e.target.value)}
         />
         <GameSelect value={get('game')} onChange={(v) => set('game', v)} />
+        {me && (
+          <select
+            className="field"
+            aria-label={t('community')}
+            value={get('community')}
+            onChange={(e) => set('community', e.target.value)}
+          >
+            <option value="">{t('community')}</option>
+            {mine.data?.communities.map((c) => (
+              <option key={c.id} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           className="field"
           aria-label={t('category')}

@@ -32,11 +32,10 @@ import {
   type Ctx,
   type User,
 } from '../http';
+import { watchState } from './rooms';
+import { enterTeam } from './teams';
 import { scheduleReminder } from '../reminders';
 import { award } from '../xp';
-
-/** Quem dirige o vídeo agora. Saiu do evento, o controle volta sozinho ao anfitrião. */
-const DRIVER = `coalesce((select p.user_id from event_participants p where p.event_id = w.event_id and p.user_id = w.controller_id), e.host_id)`;
 
 async function setCover(db: Db, user: User, ids: string[], cover: string) {
   await attach(db, user, [cover], 'event', ids[0] ?? '');
@@ -66,30 +65,64 @@ async function tell(c: Ctx, db: Db, actor: User, id: string, data: Record<string
   if (mail.length) after(c, () => deliver(c.env, mail));
 }
 
+export const listLfg = (
+  db: Db,
+  user: User | null,
+  f: {
+    game?: string | null;
+    region?: string | null;
+    language?: string | null;
+    mode?: string | null;
+    mine?: boolean;
+  } = {},
+  limit = 60,
+) =>
+  db.q(
+    `select s.*, ${USER_CARD('u')} as host, (select count(*) from lfg_applications a where a.session_id = s.id and a.status = 'accepted') as filled,
+            (select status from lfg_applications a where a.session_id = s.id and a.user_id = $1) as mine
+       from lfg_sessions s join users u on u.id = s.host_id
+      where (case when $6 then (s.host_id = $1 or exists (select 1 from lfg_applications a where a.session_id = s.id and a.user_id = $1))
+             else s.status = 'open' and s.starts_at > now() - interval '1 hour' end)
+        and ($2::text is null or s.game_id = $2) and ($3::text is null or s.region = $3) and ($4::text is null or s.language = $4)
+        and ($5::text is null or s.mode = $5)
+        and not exists (select 1 from blocks b where (b.blocker_id = $1 and b.blocked_id = s.host_id) or (b.blocker_id = s.host_id and b.blocked_id = $1))
+      order by s.starts_at limit ${limit}`,
+    [
+      user?.id ?? null,
+      f.game ?? null,
+      f.region ?? null,
+      f.language ?? null,
+      f.mode ?? null,
+      Boolean(f.mine && user),
+    ],
+  );
+export const listEvents = (
+  db: Db,
+  user: User | null,
+  f: { game?: string | null; community?: string | null } = {},
+  limit = 200,
+) =>
+  db.q(
+    `select e.*, c.slug as community_slug, c.name as community, ${USER_CARD('u')} as host,
+            exists (select 1 from event_participants p where p.event_id = e.id and p.user_id = $1) as joined
+       from events e join users u on u.id = e.host_id left join communities c on c.id = e.community_id
+      where e.canceled_at is null and e.ends_at > now() and ($2::text is null or e.game_id = $2) and ($3::text is null or c.slug = $3)
+        and (c.id is null or (c.deleted_at is null and (c.visibility = 'public' or exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active'))))
+      order by e.starts_at limit ${limit}`,
+    [user?.id ?? null, f.game ?? null, f.community ?? null],
+  );
+
 export function playRoutes(app: Hono<App>) {
   app.get('/api/lfg', async (c) => {
-    const user = c.get('user');
     const f = (k: string) => c.req.query(k) || null;
     return c.json({
-      sessions: await c.get('db').q(
-        `select s.*, ${USER_CARD('u')} as host, (select count(*) from lfg_applications a where a.session_id = s.id and a.status = 'accepted') as filled,
-                (select status from lfg_applications a where a.session_id = s.id and a.user_id = $1) as mine
-           from lfg_sessions s join users u on u.id = s.host_id
-          where (case when $6 then (s.host_id = $1 or exists (select 1 from lfg_applications a where a.session_id = s.id and a.user_id = $1))
-                 else s.status = 'open' and s.starts_at > now() - interval '1 hour' end)
-            and ($2::text is null or s.game_id = $2) and ($3::text is null or s.region = $3) and ($4::text is null or s.language = $4)
-            and ($5::text is null or s.mode = $5)
-            and not exists (select 1 from blocks b where (b.blocker_id = $1 and b.blocked_id = s.host_id) or (b.blocker_id = s.host_id and b.blocked_id = $1))
-          order by s.starts_at limit 60`,
-        [
-          user?.id ?? null,
-          f('game'),
-          f('region'),
-          f('language'),
-          f('mode'),
-          c.req.query('mine') === '1' && Boolean(user),
-        ],
-      ),
+      sessions: await listLfg(c.get('db'), c.get('user'), {
+        game: f('game'),
+        region: f('region'),
+        language: f('language'),
+        mode: f('mode'),
+        mine: c.req.query('mine') === '1',
+      }),
     });
   });
   app.post('/api/lfg', async (c) => {
@@ -123,9 +156,19 @@ export function playRoutes(app: Hono<App>) {
         [user.id],
       );
       if ((n?.n ?? 0) >= 3) throw new ApiError(429, 'limit_reached');
+      if (p.teamId) {
+        // Vaga de equipe: só quem comanda abre, para o jogo dela e até o espaço que resta.
+        const team = await db.one<{ free: number }>(
+          `select t.size - (select count(*) from conversation_members m where m.conversation_id = t.conversation_id)::int as free
+             from teams t where t.id = $1 and t.owner_id = $2 and t.game_id = $3 and t.closed_at is null`,
+          [p.teamId, user.id, p.gameId],
+        );
+        if (!team) throw forbidden();
+        if (p.slots > team.free) throw new ApiError(409, 'full');
+      }
       const row = await db.one<{ id: string }>(
-        `insert into lfg_sessions (host_id, game_id, mode, rank_min, rank_max, region, language, roles_wanted, slots, starts_at, duration_minutes, mic_required, title, description)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`,
+        `insert into lfg_sessions (host_id, game_id, mode, rank_min, rank_max, region, language, roles_wanted, slots, starts_at, duration_minutes, mic_required, title, description, team_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
         [
           user.id,
           p.gameId,
@@ -141,6 +184,7 @@ export function playRoutes(app: Hono<App>) {
           p.micRequired,
           p.title,
           p.description,
+          p.teamId ?? null,
         ],
       );
       return row?.id;
@@ -204,10 +248,15 @@ export function playRoutes(app: Hono<App>) {
     const target = uuid(c.req.param('user'));
     await c.get('db').tx(async (db) => {
       // Trava a sessão: duas aceitações simultâneas não estouram as vagas.
-      const s = await db.one<{ host_id: string; status: string; slots: number; title: string }>(
-        'select host_id, status, slots, title from lfg_sessions where id = $1 for update',
-        [uuid(c.req.param('id'))],
-      );
+      const s = await db.one<{
+        host_id: string;
+        status: string;
+        slots: number;
+        title: string;
+        team_id: string | null;
+      }>('select host_id, status, slots, title, team_id from lfg_sessions where id = $1 for update', [
+        uuid(c.req.param('id')),
+      ]);
       if (!s) throw notFound();
       if (s.host_id !== user.id) throw forbidden();
       if (s.status === 'closed' || s.status === 'completed') throw new ApiError(409, 'session_closed');
@@ -223,6 +272,7 @@ export function playRoutes(app: Hono<App>) {
         [c.req.param('id'), target, accept ? 'accepted' : 'declined'],
       );
       if (!row) throw notFound();
+      if (accept && s.team_id) await enterTeam(db, s.team_id, target);
       await db.q(
         `update lfg_sessions set status = case when (select count(*) from lfg_applications where session_id = $1 and status = 'accepted') >= slots then 'full' else 'open' end where id = $1`,
         [c.req.param('id')],
@@ -272,20 +322,14 @@ export function playRoutes(app: Hono<App>) {
   });
 
   // ───────────── Eventos
-  app.get('/api/events', async (c) => {
-    const user = c.get('user');
-    return c.json({
-      events: await c.get('db').q(
-        `select e.*, c.slug as community_slug, c.name as community, ${USER_CARD('u')} as host,
-                exists (select 1 from event_participants p where p.event_id = e.id and p.user_id = $1) as joined
-           from events e join users u on u.id = e.host_id left join communities c on c.id = e.community_id
-          where e.canceled_at is null and e.ends_at > now() and ($2::text is null or e.game_id = $2) and ($3::text is null or c.slug = $3)
-            and (c.id is null or (c.deleted_at is null and (c.visibility = 'public' or exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active'))))
-          order by e.starts_at limit 200`,
-        [user?.id ?? null, c.req.query('game') || null, c.req.query('community') || null],
-      ),
-    });
-  });
+  app.get('/api/events', async (c) =>
+    c.json({
+      events: await listEvents(c.get('db'), c.get('user'), {
+        game: c.req.query('game') || null,
+        community: c.req.query('community') || null,
+      }),
+    }),
+  );
   app.post('/api/events', async (c) => {
     const user = await publisher(c);
     const p = await body(c, input.event);
@@ -412,81 +456,6 @@ export function playRoutes(app: Hono<App>) {
     return c.json({ ok: true });
   });
 
-  /** Quem controla a sala: o anfitrião ou quem ele escolheu, enquanto estiver confirmado. Devolve também a conversa, por onde o estado é distribuído. */
-  const control = async (db: Db, id: string, user: User, by: 'driver' | 'host' | 'both' = 'driver') => {
-    const e = await db.one<{
-      host_id: string;
-      driver: string;
-      over: boolean;
-      synced: boolean;
-      room: string;
-    }>(
-      `select e.host_id, ${DRIVER} as driver, (e.canceled_at is not null or e.ends_at < now()) as over, w.synced, v.id as room
-         from events e join watch_parties w on w.event_id = e.id join conversations v on v.event_id = e.id
-        where e.id = $1 for update of w`,
-      [uuid(id)],
-    );
-    if (!e) throw notFound();
-    const may = { driver: [e.driver], host: [e.host_id], both: [e.driver, e.host_id] }[by];
-    if (!may.includes(user.id)) throw forbidden();
-    if (e.over) throw new ApiError(409, 'event_over');
-    return e;
-  };
-  app.put('/api/events/:id/playback', async (c) => {
-    const user = await writer(c);
-    const p = await body(c, z.object({ playing: z.boolean(), position: z.number().min(0).max(172_800) }));
-    const id = c.req.param('id');
-    const room = await c.get('db').tx(async (db) => {
-      const e = await control(db, id, user);
-      if (!e.synced) throw new ApiError(409, 'not_synced');
-      await db.q(
-        'update watch_parties set playing = $2, position_seconds = $3, changed_at = now() where event_id = $1',
-        [id, p.playing, p.position],
-      );
-      return e.room;
-    });
-    after(c, () => broadcast(c, room, { t: 'playback', playing: p.playing, position: p.position }));
-    return c.json({ ok: true });
-  });
-  // Passar o controle: o anfitrião escolhe um confirmado ou retoma; quem recebeu só pode devolver.
-  app.put('/api/events/:id/controller', async (c) => {
-    const user = await writer(c);
-    const { userId } = await body(c, z.object({ userId: z.uuid().nullable() }));
-    const id = c.req.param('id');
-    const room = await c.get('db').tx(async (db) => {
-      const e = await control(db, id, user, 'both');
-      if (e.host_id !== user.id && userId) throw forbidden();
-      const next = userId === e.host_id ? null : userId;
-      if (
-        next &&
-        !(await db.one('select 1 as ok from event_participants where event_id = $1 and user_id = $2', [
-          id,
-          next,
-        ]))
-      )
-        throw notFound();
-      await db.q('update watch_parties set controller_id = $2 where event_id = $1', [id, next]);
-      return e.room;
-    });
-    after(c, () => broadcast(c, room, { t: 'media' }));
-    return c.json({ ok: true });
-  });
-  app.put('/api/events/:id/media', async (c) => {
-    const user = await writer(c);
-    const media = parseMedia((await body(c, z.object({ url: z.string().max(300) }))).url);
-    if (!media) throw new ApiError(422, 'media_invalid');
-    const id = c.req.param('id');
-    const room = await c.get('db').tx(async (db) => {
-      const e = await control(db, id, user, 'host');
-      await db.q(
-        `update watch_parties set provider = $2, media_id = $3, synced = $4, playing = false, position_seconds = 0, changed_at = now() where event_id = $1`,
-        [id, media.provider, media.id, media.synced],
-      );
-      return e.room;
-    });
-    after(c, () => broadcast(c, room, { t: 'media' }));
-    return c.json({ ok: true });
-  });
   // Convite: só para amigos, uma vez por evento, e só se a pessoa puder ver o evento.
   app.post('/api/events/:id/invite', async (c) => {
     const user = await publisher(c);
@@ -549,13 +518,7 @@ export function playRoutes(app: Hono<App>) {
     if (!e) throw notFound();
     const a = e.community_id ? await communityAccess(db, { id: e.community_id }, user) : null;
     if (a) mustRead(a, user);
-    // `age` evita depender do relógio de cada aparelho para saber em que ponto o vídeo está.
-    const watch = await db.one(
-      `select w.provider, w.media_id as id, w.synced, w.playing, w.position_seconds as position,
-              extract(epoch from now() - w.changed_at)::real as age, v.id as room, ${DRIVER} as driver
-         from watch_parties w join conversations v on v.event_id = w.event_id join events e on e.id = w.event_id where w.event_id = $1`,
-      [c.req.param('id')],
-    );
+    const watch = await watchState(db, 'events', c.req.param('id'));
     return c.json({
       event: { ...e, community: a?.community.name, community_slug: a?.community.slug },
       canManage: e.host_id === user?.id || (a?.can('manage_events') ?? false),

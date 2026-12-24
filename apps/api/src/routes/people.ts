@@ -19,6 +19,7 @@ import {
   type App,
 } from '../http';
 import { achievements, award, metrics, rules } from '../xp';
+import { handOver } from './teams';
 
 export function peopleRoutes(app: Hono<App>) {
   app.get('/api/me', async (c) => {
@@ -30,6 +31,10 @@ export function peopleRoutes(app: Hono<App>) {
               u.is_private, u.dm_policy, u.ai_enabled, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
               coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
+              (select count(*) from conversation_members cm join conversations v on v.id = cm.conversation_id and v.kind in ('dm','group') and v.deleted_at is null
+                 left join read_states rs on rs.conversation_id = v.id and rs.user_id = u.id
+                where cm.user_id = u.id and exists (select 1 from messages x where x.conversation_id = v.id and x.id > coalesce(rs.last_read_id, 0)
+                  and x.author_id <> u.id and x.deleted_at is null)) as chats,
               (select coalesce(json_agg(json_build_object('gameId', g.game_id, 'rank', g.rank, 'role', g.role)), '[]')
                  from user_games g where g.user_id = u.id) as games
          from users u left join user_progress p on p.user_id = u.id where u.id = $1`,
@@ -110,6 +115,16 @@ export function peopleRoutes(app: Hono<App>) {
         await db.one('select 1 as ok from communities where owner_id = $1 and deleted_at is null', [user.id])
       )
         throw new ApiError(409, 'owns_community');
+      // Equipes que comandava passam a outra pessoa; salas que abriu fecham.
+      for (const t of await db.q<{ conversation_id: string }>(
+        'select conversation_id from teams where owner_id = $1 and closed_at is null',
+        [user.id],
+      ))
+        await handOver(db, t.conversation_id, user.id);
+      await db.q(
+        `update watch_parties set closed_at = coalesce(closed_at, now()), name = 'Deleted room' where host_id = $1`,
+        [user.id],
+      );
       const anon = `deleted_${crypto.randomUUID().replaceAll('-', '').slice(0, 14)}`;
       await db.q(
         `update communities c set member_count = member_count - 1 from memberships m
@@ -135,6 +150,8 @@ export function peopleRoutes(app: Hono<App>) {
         'lfg_applications',
         'ai_usage',
         'appeals',
+        'availability',
+        'team_invites',
       ])
         await db.q(`delete from ${t} where user_id = $1`, [user.id]);
       // Todas as imagens saem do ar já e são apagadas na próxima limpeza.
@@ -172,6 +189,18 @@ export function peopleRoutes(app: Hono<App>) {
         'select handle, display_name, bio, links, country, locale, gamepro_id, created_at from users where id = $1',
       ),
       games: await list('select game_id, rank, role from user_games where user_id = $1'),
+      availability: await list(
+        `select style, party, languages, mic, note, visibility, starts_at, until,
+                (select json_agg(json_build_object('game', game_id, 'mode', mode, 'region', region)) from availability_games g where g.user_id = a.user_id) as games
+           from availability a where user_id = $1`,
+      ),
+      teams: await list(
+        `select v.name, t.game_id, t.owner_id = $1 as owner, m.joined_at from teams t join conversations v on v.id = t.conversation_id
+           join conversation_members m on m.conversation_id = v.id where m.user_id = $1`,
+      ),
+      watch_rooms: await list(
+        'select name, visibility, created_at, closed_at from watch_parties where host_id = $1',
+      ),
       topics: await list('select id, title, body, created_at from topics where author_id = $1'),
       replies: await list('select id, topic_id, body, created_at from replies where author_id = $1'),
       messages: await list(
@@ -441,9 +470,17 @@ export function peopleRoutes(app: Hono<App>) {
   });
   app.post('/api/notifications/read', async (c) => {
     const user = me(c);
+    // Sem `ids`, todas.
+    const { ids } = await body(
+      c,
+      z.object({ ids: z.array(z.number().int().positive()).max(100).optional() }),
+    );
     await c
       .get('db')
-      .q('update notifications set read_at = now() where user_id = $1 and read_at is null', [user.id]);
+      .q(
+        'update notifications set read_at = now() where user_id = $1 and read_at is null and ($2::bigint[] is null or id = any($2))',
+        [user.id, ids ?? null],
+      );
     return c.json({ ok: true });
   });
   // Avisos no aparelho: ligados um a um, com a permissão do próprio navegador.
@@ -524,7 +561,22 @@ export function peopleRoutes(app: Hono<App>) {
       'select achievement_id as id, unlocked_at from achievement_unlocks where user_id = $1',
       [user.id],
     );
+    const place = await db.one<{ rank: number; people: number }>(
+      `select (select count(*) + 1 from user_progress o join users x on x.id = o.user_id and x.iss <> 'deleted' where o.xp > coalesce(p.xp, 0)) as rank,
+              (select count(*) from user_progress o join users x on x.id = o.user_id and x.iss <> 'deleted' where o.xp > 0) as people
+         from users u left join user_progress p on p.user_id = u.id where u.id = $1`,
+      [user.id],
+    );
     return c.json({
+      stats: {
+        ...place,
+        communities: m.communities,
+        topics: m.topics,
+        replies: m.replies,
+        solutions: m.solutions,
+        matches: m.lfg_completed,
+        events: m.events,
+      },
       rules: Object.fromEntries(Object.entries(await rules(db)).filter(([, r]) => r.xp && r.daily)),
       achievements: (await achievements(db))
         .map(({ active, ...a }) => ({
@@ -562,6 +614,20 @@ export function peopleRoutes(app: Hono<App>) {
     return c.json({ ok: true });
   });
 
+  // Comunidades públicas pelo XP que seus membros ganharam nelas, com os mesmos limites e estornos do extrato.
+  app.get('/api/leaderboard/communities', async (c) => {
+    me(c);
+    const period = { week: 7, month: 30 }[c.req.query('period') ?? ''] ?? null;
+    return c.json({
+      rows: await c.get('db').q(
+        `select c.slug, c.name, c.game_id, c.member_count, sum(x.amount) as xp from xp_transactions x join communities c on c.id = x.community_id
+          where c.deleted_at is null and c.visibility = 'public' and ($1::int is null or x.created_at > now() - $1 * interval '1 day')
+            and ($2::text is null or c.game_id = $2)
+          group by c.id having sum(x.amount) > 0 order by 5 desc, c.member_count desc, c.slug limit 50`,
+        [period, c.req.query('game') || null],
+      ),
+    });
+  });
   app.get('/api/leaderboard', async (c) => {
     const user = me(c);
     const period = { week: 7, month: 30 }[c.req.query('period') ?? ''] ?? null;
