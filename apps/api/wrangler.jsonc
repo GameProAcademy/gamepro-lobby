@@ -52,8 +52,8 @@
     "OIDC_CLIENT_ID": "gamepro-lobby-web",
     // `sub` do GamePro ID hyMYI9 (super admin do ecossistema). Identificador, não segredo.
     "SUPER_ADMIN_SUBS": "5b959b15-8e9a-4d7e-b224-47b083a6f092",
-    // "true" só no lançamento público: até lá, nenhum buscador indexa (trocar também em apps/web/public/_headers).
-    "INDEXABLE": "false",
+    // "false" tira o Lobby inteiro dos buscadores. Com "true", só as telas públicas (PUBLIC_PAGE em src/app.ts).
+    "INDEXABLE": "true",
     // Turnstile, chave pública do widget "GamePro Lobby". O segredo é TURNSTILE_SECRET; sem ele, a verificação não é pedida.
     "TURNSTILE_SITEKEY": "0x4AAAAAAG86VzRlh80R-hn2",
     // GIFs: "staff" enquanto a chave do KLIPY for de teste (100 chamadas por hora no total); "all" com a de produção.
