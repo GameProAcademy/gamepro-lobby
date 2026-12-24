@@ -23,6 +23,7 @@ let oidc: Awaited<ReturnType<typeof startOidc>>;
 let env: Env;
 const events: { room: string; event: { t: string } }[] = [];
 const kicks: string[] = [];
+const reauths: string[] = [];
 const alarms = new Map<string, number>();
 const files = new Map<string, Uint8Array>();
 
@@ -96,6 +97,8 @@ beforeAll(async () => {
     send: async (event: { t: string }) => void events.push({ room, event }),
     kick: async (u: string) => void kicks.push(u),
     online: async () => true,
+    entered: async () => {},
+    reauth: async (u: string) => void reauths.push(u),
   });
   env = {
     DATABASE_URL,
@@ -189,7 +192,10 @@ describe('identidade', () => {
     const token = await oidc.sign({ sid: 'sid-bruno', jti: 'b', events: ev });
     expect((await post(token)).status).toBe(200);
     expect((await call(cookie, 'GET', '/api/me')).body.user).toBeNull();
+    // As telas abertas caem junto, e um aviso repetido não derruba ninguém.
+    expect(reauths.splice(0)).toEqual([B.id]);
     expect((await post(token)).status).toBe(400);
+    expect(reauths).toEqual([]);
     bruno = (await login('bruno')).cookie;
   });
   it('CSRF: escrita de outra origem ou sem JSON é recusada', async () => {

@@ -1,4 +1,5 @@
 import { ACHIEVEMENTS, input, XP_RULES } from '@lobby/shared';
+import { disconnect } from '../auth';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -207,6 +208,7 @@ export function moderationRoutes(app: Hono<App>) {
           `update users set suspended_until = case when $2::int is null then null else now() + $2 * interval '1 day' end where id = $1`,
           [target, p.action === 'suspend' ? p.days : null],
         );
+      if (p.action === 'suspend') disconnect(c, target);
       await audit(db, user, `user.${p.action}`, target, {
         reason: p.reason,
         ...(amount === undefined ? {} : { metadata: { amount } }),

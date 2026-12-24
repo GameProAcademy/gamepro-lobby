@@ -322,6 +322,11 @@ export const signIn = (locale: string) => {
 };
 
 /** WebSocket com reconexão progressiva. 4003 = perdeu o acesso: não insiste. */
+/** A conta saiu em outro lugar: recarrega para tirar da tela o que era dela. */
+async function leaveIfSignedOut() {
+  const { user } = await api<{ user: Me | null }>('/api/me');
+  if (!user) location.reload();
+}
 export function openSocket(
   path: string,
   on: {
@@ -348,6 +353,8 @@ export function openSocket(
       clearInterval(beat);
       if (dead) return;
       const lost = e.code === 4003;
+      // 4001: o servidor pediu para conferir a sessão. 3ª falha seguida: pode ter acabado com o aparelho fora do ar.
+      if (e.code === 4001 || tries === 3) void leaveIfSignedOut().catch(() => {});
       on.state?.(false, lost);
       if (!lost)
         timer = window.setTimeout(

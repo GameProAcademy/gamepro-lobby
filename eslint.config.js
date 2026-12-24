@@ -40,9 +40,17 @@ export default ts.config(
     files: ['tests/e2e/*.mjs'],
     languageOptions: {
       globals: Object.fromEntries(
-        ['btoa', 'localStorage', 'NodeFilter', 'PushManager', 'PushEvent', 'ExtendableEvent', 'self'].map(
-          (k) => [k, 'readonly'],
-        ),
+        [
+          'btoa',
+          'localStorage',
+          'NodeFilter',
+          'location',
+          'crypto',
+          'PushManager',
+          'PushEvent',
+          'ExtendableEvent',
+          'self',
+        ].map((k) => [k, 'readonly']),
       ),
     },
   },
