@@ -19,6 +19,7 @@ import {
   Modal,
   orNull,
   PageHead,
+  Report,
   Person,
   spine,
   str,
@@ -464,6 +465,7 @@ function Screen({ p }: { p: Party }) {
             )}
             {inside && !over && <InviteFriends base={base} />}
             {!over && <ShareLink path={p.share} />}
+            {me && !host && p.leave && <Report type="room" id={base.split('/').at(-1) ?? ''} />}
             {inside && !over && p.leave && (
               <button className={host ? 'btn-bad' : 'btn-ghost'} onClick={() => setLeaving(true)}>
                 {t(host ? 'closeRoom' : 'leaveRoom')}

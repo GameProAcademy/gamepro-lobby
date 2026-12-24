@@ -65,9 +65,10 @@ async function control(
   return s;
 }
 
+/** 32 letras: cada byte sorteado cai em todas com a mesma chance. */
 const code = () =>
   [...crypto.getRandomValues(new Uint8Array(12))]
-    .map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31])
+    .map((b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31])
     .join('');
 
 interface RoomRow {
@@ -82,7 +83,12 @@ interface RoomRow {
   people: number;
 }
 /** Privada: só quem está nela ou tem o código do convite. Para os demais, não existe. */
-async function roomFor(db: Db, id: string, user: User | null, invite: string | null): Promise<RoomRow> {
+export async function roomFor(
+  db: Db,
+  id: string,
+  user: User | null,
+  invite: string | null,
+): Promise<RoomRow> {
   const r = await db.one<RoomRow>(
     `select w.id, w.name as title, w.visibility, w.invite_code, w.host_id, w.game_id, w.created_at, ${ROOM_OVER('w')} as over, v.id as room, ${USER_CARD('u')} as host,
             exists (select 1 from conversation_members m where m.conversation_id = v.id and m.user_id = $2) as joined,

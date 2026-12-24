@@ -478,7 +478,7 @@ export const input = {
     }),
   }),
   report: z.object({
-    targetType: z.enum(['user', 'topic', 'reply', 'message', 'community', 'lfg', 'event']),
+    targetType: z.enum(['user', 'topic', 'reply', 'message', 'community', 'lfg', 'event', 'room']),
     targetId: z.string().min(1).max(64),
     reason: z.enum(REPORT_REASONS),
     details: z.string().trim().max(1000).default(''),

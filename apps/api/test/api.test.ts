@@ -1047,6 +1047,29 @@ describe('Assistir Juntos sem evento', () => {
       false,
     );
   });
+  it('sala pode ser denunciada por quem a vê, e a equipe encerra ao aceitar', async () => {
+    const mk = (visibility: string) =>
+      call(alice, 'POST', '/api/rooms', {
+        name: 'Sala ruim',
+        media: 'https://youtu.be/dQw4w9WgXcQ',
+        visibility,
+      });
+    const id = (await mk('public')).body.id;
+    const hidden = (await mk('private')).body.id;
+    const report = (targetId: string) =>
+      call(bruno, 'POST', '/api/reports', { targetType: 'room', targetId, reason: 'spam', details: '' });
+    expect((await report(hidden)).status).toBe(404);
+    expect((await report(id)).status).toBe(201);
+    const row = (await call(carla, 'GET', '/api/reports')).body.reports.find(
+      (r: { target_id: string }) => r.target_id === id,
+    );
+    expect(row.content).toBe('Sala ruim');
+    const act = { status: 'actioned', reason: 'fora das regras' };
+    expect((await call(bruno, 'POST', `/api/reports/${row.id}`, act)).status).toBe(404);
+    expect((await call(carla, 'POST', `/api/reports/${row.id}`, act)).status).toBe(200);
+    expect((await call(bruno, 'POST', `/api/rooms/${id}/join`, {})).body.error).toBe('event_over');
+    await call(alice, 'POST', `/api/rooms/${hidden}/leave`, {});
+  });
   it('sala de evento segue presa ao evento e aparece quando ele começa', async () => {
     const id = (
       await call(alice, 'POST', '/api/events', {

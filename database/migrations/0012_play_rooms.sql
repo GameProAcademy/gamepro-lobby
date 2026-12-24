@@ -75,6 +75,10 @@ alter table conversations drop constraint conversations_kind_check;
 alter table conversations add constraint conversations_kind_check check (kind in ('channel','dm','group','event','room'));
 alter table conversations add constraint conversations_room_check check ((kind = 'room') = (room_id is not null));
 
+-- Sala é escrita por qualquer pessoa e aparece para todos: precisa poder ser denunciada.
+alter table reports drop constraint reports_target_type_check;
+alter table reports add constraint reports_target_type_check
+  check (target_type in ('user','topic','reply','message','community','lfg','event','room'));
 alter table notifications drop constraint notifications_category_check;
 alter table notifications add constraint notifications_category_check
   check (category in ('mention','reply','reaction','friend','invite','event','lfg','message','moderation','watch','achievement'));

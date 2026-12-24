@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   alertModerators,
   audit,
+  broadcast,
   communityAccess,
   conversationAccess,
   mustCan,
@@ -12,9 +13,10 @@ import {
   notify,
 } from '../access';
 import { IMAGES_OF } from './images';
+import { roomFor } from './rooms';
 import { limits } from '../health';
 import { achievements, adjust, rules } from '../xp';
-import { ApiError, body, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
+import { after, ApiError, body, int, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
 
 export function moderationRoutes(app: Hono<App>) {
   app.post('/api/reports', async (c) => {
@@ -37,7 +39,8 @@ export function moderationRoutes(app: Hono<App>) {
       if (!m) throw notFound();
       // Só quem participa da conversa pode denunciar a mensagem.
       community = (await conversationAccess(db, m.conversation_id, user)).conv.community_id;
-    } else uuid(p.targetId);
+    } else if (p.targetType === 'room') await roomFor(db, p.targetId, user, null);
+    else uuid(p.targetId);
     const fresh = await db.one(
       `insert into reports (reporter_id, target_type, target_id, community_id, reason, details) values ($1,$2,$3,$4,$5,$6) on conflict do nothing returning 1 as ok`,
       [user.id, p.targetType, p.targetId, community, p.reason, p.details],
@@ -64,6 +67,7 @@ export function moderationRoutes(app: Hono<App>) {
            case r.target_type when 'topic' then (select title || ' — ' || left(body, 300) from topics where id::text = r.target_id)
              when 'reply' then (select left(body, 400) from replies where id::text = r.target_id)
              when 'message' then (select left(body, 400) from messages where id::text = r.target_id)
+             when 'room' then (select name from watch_parties where id::text = r.target_id)
              when 'user' then (select handle from users where id::text = r.target_id) end as content,
            case r.target_type when 'topic' then ${IMAGES_OF('topic', '(select id from topics where id::text = r.target_id)')}
              when 'reply' then ${IMAGES_OF('reply', '(select id from replies where id::text = r.target_id)')}
@@ -81,9 +85,15 @@ export function moderationRoutes(app: Hono<App>) {
       c,
       z.object({ status: z.enum(['actioned', 'dismissed']), reason: z.string().trim().min(3).max(300) }),
     );
-    await c.get('db').tx(async (db) => {
-      const r = await db.one<{ id: number; community_id: string | null; reporter_id: string }>(
-        `select id, community_id, reporter_id from reports where id = $1 and status = 'open' for update`,
+    const closed = await c.get('db').tx(async (db) => {
+      const r = await db.one<{
+        id: number;
+        community_id: string | null;
+        reporter_id: string;
+        target_type: string;
+        target_id: string;
+      }>(
+        `select id, community_id, reporter_id, target_type, target_id from reports where id = $1 and status = 'open' for update`,
         [int(c.req.param('id'))],
       );
       if (!r) throw notFound();
@@ -108,7 +118,15 @@ export function moderationRoutes(app: Hono<App>) {
         { action: 'report_reviewed' },
         `report:${r.id}`,
       );
+      // Denúncia de sala aceita encerra a sala: ela não tem dono de comunidade para fazer isso.
+      if (r.target_type !== 'room' || p.status !== 'actioned') return null;
+      return db.one<{ room: string }>(
+        `update watch_parties w set closed_at = coalesce(closed_at, now()), playing = false from conversations v
+          where w.id = $1 and v.room_id = w.id returning v.id as room`,
+        [r.target_id],
+      );
     });
+    if (closed) after(c, () => broadcast(c, closed.room, { t: 'media' }));
     return c.json({ ok: true });
   });
 

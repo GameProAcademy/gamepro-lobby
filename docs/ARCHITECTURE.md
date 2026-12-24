@@ -17,6 +17,31 @@ Login: Worker <── OIDC, code + PKCE ──> id.gamepro.gg
 6. **XP em ledger imutável**, concedido na mesma transação da ação. `unique (user_id, action, ref)` impede duplicação; limite diário e intervalo mínimo impedem farming; estorno grava linha negativa.
 7. **Uma tabela de mensagens** para canais, DMs e grupos: as mesmas garantias em todos.
 
+## Navegação
+
+| Área        | Telas                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Lobby       | Início `/`, Jogar Junto `/play`, Chat `/chat`, Comunidades `/communities`, Assistir Juntos `/watch`, Eventos `/events` |
+| Minha área  | Meu perfil, Amigos, Meu progresso `/progress`, Notificações, Configurações                                             |
+| Ferramentas | GamePro AI, também dentro de Jogar Junto, comunidades e progresso                                                      |
+
+Discussões `/discussions` e Jogos `/games` ficam junto de Comunidades: um tópico é um registro só, mostrado na comunidade e na lista geral. Conquistas e ranking ficam em Meu progresso. O servidor responde 301 aos endereços antigos (`MOVED` em `apps/api/src/app.ts`), e `main.tsx` faz o mesmo para links internos já gravados em avisos.
+
+## Jogar Junto
+
+- **Disponibilidade** (`availability`): uma por pessoa, com fim obrigatório (até 12 h). Vencida, some das consultas sem tarefa agendada, que manteria o Neon acordado. Rank e função continuam em `user_games`, num lugar só.
+- **O que há em comum** é calculado e mostrado pelo motivo (jogo, rank próximo, região, idioma, modo, estilo, funções diferentes), sem nota inventada.
+- **Equipe** (`teams`) é uma conversa de grupo com jogo, tamanho e líder: o chat é o mesmo motor. Entra quem aceita convite ou é aceito numa vaga publicada por ela (`lfg_sessions.team_id`). O líder saiu: assume quem está há mais tempo.
+- Convite só para amigos ou para quem está disponível, nunca atravessando bloqueio; até 20 pendentes, e quem recusou só pode ser chamado no dia seguinte.
+
+## Salas sem evento
+
+`watch_parties` tem `id` próprio: ou pertence a um evento, ou a um anfitrião. Os dois usam as mesmas rotas de reprodução e o mesmo chat. A privada só existe para quem tem o código (12 letras de um sorteio criptográfico). Encerra quando o anfitrião fecha, quando a equipe aceita uma denúncia ou após 12 h parada. "Aqui agora" vem das conexões abertas no Durable Object, não do banco.
+
+## Imagens dos jogos
+
+As cenas de `apps/web/src/art.tsx` são desenhos vetoriais próprios. Nenhum material de editora é usado; jogo novo recebe uma cena gerada a partir do nome e da cor cadastrados.
+
 ## Limites conhecidos do desenho
 
 - Uma conexão Postgres por requisição. O Worker usa a URL com pooler (`scripts/runtime-role.mjs` troca o host para `-pooler`) e o papel `lobby_app`; só migrations e backup usam a URL direta do dono (`LOBBY_DATABASE_URL`, no GitHub). Se a latência incomodar, avaliar Hyperdrive.

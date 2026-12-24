@@ -765,7 +765,7 @@ export function Moderation({ slug }: { slug?: string }) {
                   {r.details && <p className="mt-2">{r.details}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button className="btn-soft" onClick={() => setOpen({ id: r.id, status: 'actioned' })}>
-                      {t('actioned')}
+                      {t(r.target_type === 'room' ? 'closeRoom' : 'actioned')}
                     </button>
                     <button className="btn-ghost" onClick={() => setOpen({ id: r.id, status: 'dismissed' })}>
                       {t('dismissed')}
