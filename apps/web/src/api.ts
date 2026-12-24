@@ -193,6 +193,8 @@ export interface Ready {
 }
 export interface MyReady extends Ready {
   visibility: 'everyone' | 'friends';
+  /** Já começou, pelo relógio do servidor: o do aparelho pode estar atrasado. */
+  now: boolean;
 }
 export interface PlayerCard extends Ready {
   card: Card;

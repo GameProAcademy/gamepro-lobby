@@ -126,7 +126,7 @@ export function ReadyForm({ mine, onClose }: { mine: MyReady | null; onClose: ()
   const [games, setGames] = useState<PlayGame[]>(
     () => mine?.games ?? (me?.games ?? []).map((g) => ({ ...g, mode: null, region: null })),
   );
-  const [later, setLater] = useState(Boolean(mine && Date.parse(mine.starts_at) > Date.now()));
+  const [later, setLater] = useState(Boolean(mine && !mine.now));
   const save = useSend((v: object) => api('/api/play/availability', 'PUT', v), FRESH);
   const patch = (id: string, v: Partial<PlayGame>) =>
     setGames((l) => l.map((g) => (g.gameId === id ? { ...g, ...v } : g)));
@@ -242,9 +242,7 @@ export function ReadyForm({ mine, onClose }: { mine: MyReady | null; onClose: ()
               required
               min={local(Date.now())}
               max={local(Date.now() + AVAILABILITY.aheadDays * 864e5)}
-              defaultValue={local(
-                mine && Date.parse(mine.starts_at) > Date.now() ? mine.starts_at : Date.now() + 3_600_000,
-              )}
+              defaultValue={local(mine && !mine.now ? mine.starts_at : Date.now() + 3_600_000)}
             />
           </Field>
         )}
@@ -313,7 +311,7 @@ export function ReadyState({ mine }: { mine: MyReady | null }) {
   const { clock, when } = useDates();
   const [open, setOpen] = useState(false);
   const off = useSend((path: string) => api(path, 'DELETE'), FRESH);
-  const now = mine && Date.parse(mine.starts_at) <= Date.now();
+  const now = mine?.now;
   return (
     <>
       {mine ? (

@@ -2,34 +2,41 @@
 
 No ar em https://lobby.gamepro.gg. **Ainda reservado**: só entram contas liberadas no GamePro ID, e nenhum buscador indexa. O commit publicado aparece em `/health` › `version`.
 
+A versão 2 (navegação em três áreas, Jogar Junto, central de Chat, Assistir Juntos sem evento, Jogos e Meu progresso) foi publicada em 24/12.
+
 O que falta para abrir está em [Antes de abrir](#antes-de-abrir).
 
 ## Como cada parte foi provada
 
 **Auto**: coberta por teste automatizado, com banco e Worker reais. **Produção**: feita no site publicado. **Pessoa**: alguém conferiu com as próprias mãos.
 
-| Parte                                                    | Auto                   | Produção                                     | Pessoa                    |
-| -------------------------------------------------------- | ---------------------- | -------------------------------------------- | ------------------------- |
-| Login, saída e saída global com chat aberto              | sim                    | sim                                          | sim                       |
-| Perfis, amigos, bloqueios, presença, privacidade         | sim                    | amizade, presença, bloqueio                  | não                       |
-| Comunidades, cargos, convites, moderação, recurso        | sim                    | sim                                          | em parte                  |
-| Fórum, enquetes, respostas, reações                      | sim                    | tópico, resposta                             | tópico                    |
-| Chat e mensagens diretas ao vivo                         | sim                    | sim, duas contas                             | chat, em Android          |
-| Conversa a partir de uma mensagem                        | sim                    | sim, duas contas                             | não                       |
-| Times, eventos, lembretes                                | sim                    | vaga, troca de horário                       | não                       |
-| XP, níveis, conquistas, rankings, antifarming            | sim                    | XP e conquista                               | não                       |
-| Busca geral, com respostas                               | sim                    | parte dos tipos                              | não                       |
-| Assistir juntos (YouTube, Twitch, Kick)                  | sim                    | sim                                          | não                       |
-| Imagens, metadados e permissões                          | sim                    | imagem em mensagem direta e quem pode vê-la  | não                       |
-| GIFs                                                     | sim, provedor simulado | sim                                          | sim, em Android           |
-| GamePro AI                                               | sim, modelo simulado   | sim                                          | não                       |
-| Avisos com o Lobby fechado                               | sim                    | sim                                          | sim, em Android           |
-| Verificação contra robôs                                 | sim, simulada          | sim                                          | sim                       |
-| Exclusão de conta                                        | sim                    | não (contas não podem ser apagadas em teste) | não                       |
-| Backup, restauração e Lobby em cima da cópia             | sim                    | sim, cópia real num banco isolado            | não                       |
-| Alerta aos administradores                               | sim                    | a rotina roda; nenhum alerta foi disparado   | não                       |
-| Firefox e WebKit (motor do Safari): telas, janela e chat | sim                    | não                                          | não                       |
-| Acessibilidade WCAG A/AA e teclado                       | sim                    | não                                          | não, falta leitor de tela |
+| Parte                                                     | Auto                   | Produção                                     | Pessoa                    |
+| --------------------------------------------------------- | ---------------------- | -------------------------------------------- | ------------------------- |
+| Login, saída e saída global com chat aberto               | sim                    | sim                                          | sim                       |
+| Perfis, amigos, bloqueios, presença, privacidade          | sim                    | amizade, presença, bloqueio                  | não                       |
+| Comunidades, cargos, convites, moderação, recurso         | sim                    | sim                                          | em parte                  |
+| Disponibilidade, equipe do zero, convite e chat da equipe | sim                    | sim, duas contas                             | não                       |
+| Vaga publicada por equipe                                 | sim                    | não                                          | não                       |
+| Sala sem evento: privada, vídeo em sincronia, encerrar    | sim                    | sim, duas contas, YouTube                    | não                       |
+| Denúncia de sala                                          | sim                    | não                                          | não                       |
+| Central de Chat, Jogos, Meu progresso, avisos um a um     | sim                    | telas                                        | não                       |
+| Discussões, enquetes, respostas, reações                  | sim                    | tópico, resposta                             | tópico                    |
+| Chat e mensagens diretas ao vivo                          | sim                    | sim, duas contas                             | chat, em Android          |
+| Conversa a partir de uma mensagem                         | sim                    | sim, duas contas                             | não                       |
+| Times, eventos, lembretes                                 | sim                    | vaga, troca de horário                       | não                       |
+| XP, níveis, conquistas, rankings, antifarming             | sim                    | XP e conquista                               | não                       |
+| Busca geral, com respostas                                | sim                    | parte dos tipos                              | não                       |
+| Assistir juntos (YouTube, Twitch, Kick)                   | sim                    | sim                                          | não                       |
+| Imagens, metadados e permissões                           | sim                    | imagem em mensagem direta e quem pode vê-la  | não                       |
+| GIFs                                                      | sim, provedor simulado | sim                                          | sim, em Android           |
+| GamePro AI                                                | sim, modelo simulado   | sim                                          | não                       |
+| Avisos com o Lobby fechado                                | sim                    | sim                                          | sim, em Android           |
+| Verificação contra robôs                                  | sim, simulada          | sim                                          | sim                       |
+| Exclusão de conta                                         | sim                    | não (contas não podem ser apagadas em teste) | não                       |
+| Backup, restauração e Lobby em cima da cópia              | sim                    | sim, cópia real num banco isolado            | não                       |
+| Alerta aos administradores                                | sim                    | a rotina roda; nenhum alerta foi disparado   | não                       |
+| Firefox e WebKit (motor do Safari): telas, janela e chat  | sim                    | não                                          | não                       |
+| Acessibilidade WCAG A/AA e teclado                        | sim                    | não                                          | não, falta leitor de tela |
 
 Dependem de serviço externo: GamePro ID (login), Neon, Cloudflare (Worker, Durable Objects, R2, Workers AI, Turnstile), KLIPY, YouTube, Twitch, Kick e os serviços de aviso do Google, Apple e Mozilla.
 
@@ -43,6 +50,10 @@ Não houve teste de intrusão independente.
 Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs), leitor de tela, CodeQL obrigatório para mesclar.
 
 ## Validado em produção, com duas contas reais
+
+Versão 2, em 24/12, com `thiago` e `testeci` em navegadores diferentes: `testeci` ficou disponível e apareceu para `thiago`, que montou uma equipe sem ter nenhuma e o chamou; o convite e o aceite apareceram nas telas abertas, sem recarregar; os dois conversaram no chat da equipe. A frase "alguém de CS2, competitivo, com microfone, para jogar agora" virou os filtros certos com o modelo real. Sala privada: 404 e fora da lista para quem não tem o código, 403 para quem tentou trocar o vídeo; com o código, os dois viram o mesmo quadro do vídeo do YouTube; encerrar fechou para ambos. Endereço antigo `/messages/…` levou à conversa certa. 24 telas sem rolagem lateral a 390 e 1024 px.
+
+Essa passagem achou, e a correção seguinte resolveu: relógio do aparelho atrasado mostrava "Disponível a partir de" em vez de "Disponível até"; o Início contava a própria pessoa entre os disponíveis; ler a conversa não apagava o aviso dela.
 
 Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo nos dois sentidos, tópico, resposta com aviso ao vivo, mensagem direta, XP, conquista, subida de nível e entrada do super admin (`hyMYI9`) na Administração, com o produto ainda `reserved` (gamepro-core #101).
 
@@ -68,7 +79,10 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Perfis, jogos favoritos, privacidade, exportação e exclusão de conta
 - Amigos, bloqueios e presença
 - Comunidades: públicas, com aprovação e por convite; cargos, permissões, convites, canais, auditoria
-- Fórum: tópicos, respostas, tags, categorias, reações, menções, enquetes, favoritos, solução, fixar/fechar, edição com histórico, busca, rascunho, HTML para buscadores
+- Jogar Junto: disponibilidade com validade e privacidade, busca por filtros com o que há em comum, equipes com convite, líder, chat e vagas publicadas
+- Salas para assistir junto sem evento, públicas ou por convite
+- Central de Chat (diretas, grupos, canais); páginas de jogo; Meu progresso com conquistas, ranking de pessoas e de comunidades e extrato
+- Discussões: tópicos, respostas, tags, categorias, reações, menções, enquetes, favoritos, solução, fixar/fechar, edição com histórico, busca, rascunho, HTML para buscadores
 - Chat e DMs ao vivo, com recuperação após queda
 - LFG e eventos multi-game: repetição semanal, lembrete 15 min antes, calendário mensal, arquivo .ics, convite a amigos
 - Assistir juntos: YouTube e vídeos gravados da Twitch sincronizados pelo anfitrião; o controle pode ser passado a outra pessoa; Twitch ao vivo e Kick sem sincronia; chat e reações na sala
@@ -85,7 +99,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Imagens apagadas recuperáveis por 14 dias
 - GamePro AI (opcional, desligada por padrão): resumo de tópico, perguntas sobre conteúdo público com fontes, ajuda para escrever, opinião sobre denúncia; limite por pessoa, teto diário e chave geral. No E2E as respostas do modelo são simuladas
 - Verificação contra robôs (Turnstile) na primeira publicação, válida por 90 dias
-- 5 idiomas; sem rolagem lateral de 360 a 1920 px
+- 5 idiomas; sem rolagem lateral em 9 larguras, de 360 a 1920 px
 - Regras e privacidade em `/rules`
 - Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, respostas, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
 - GIFs no chat pelo KLIPY (busca só para a equipe enquanto a chave for de teste): permissão por aparelho antes de falar com o provedor, filtro no nível mais alto, pausa, denúncia com o GIF. Só no chat; a conversa em janela mostra, mas não envia. No E2E o provedor é simulado; busca, envio e animação confirmados em produção num Android em 23/12
@@ -95,7 +109,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 
 ## Parcial
 
-- Fórum: há resposta a comentário, não uma visão de conversa separada como no chat
+- Discussões: há resposta a comentário, não uma visão de conversa separada como no chat
 - Conquistas: o painel ajusta XP, meta e disponibilidade das 11 existentes; criar uma nova ainda exige código
 
 ## Não iniciado

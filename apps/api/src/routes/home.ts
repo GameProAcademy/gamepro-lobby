@@ -21,7 +21,9 @@ export function homeRoutes(app: Hono<App>) {
           await db.one<{ n: number }>(
             `select count(*) as n from availability a join users u on u.id = a.user_id
               where a.until > now() and a.starts_at <= now() and a.visibility = 'everyone' and not u.is_private
-                and (u.suspended_until is null or u.suspended_until < now())`,
+                and (u.suspended_until is null or u.suspended_until < now())
+                and u.id is distinct from $1`,
+            [user?.id ?? null],
           )
         )?.n ?? 0,
       rooms: await listRooms(c, db, user, 4),
