@@ -974,6 +974,18 @@ try {
     await box(bruno).fill('zzzzqx');
     await bruno.getByText('Nada encontrado.').last().waitFor();
   });
+  await it('resposta cortada no meio vira aviso de conexão, não tela quebrada', async () => {
+    const page = await alice.context().newPage();
+    const broken = [];
+    page.on('pageerror', (e) => broken.push(e.message));
+    await page.route('**/api/events*', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: '{"events":[' }),
+    );
+    await page.goto(`${ORIGIN}/events`);
+    await page.getByRole('button', { name: 'Tentar de novo' }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(broken, []);
+    await page.close();
+  });
   await it('tradutor do navegador: a interface não é tocada, a mensagem pode ser, e editar depois não quebra', async () => {
     const page = await alice.context().newPage();
     await page.route('**/api/me', async (r) => {

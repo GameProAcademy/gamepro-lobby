@@ -42,7 +42,8 @@
     { "name": "RL_WRITE", "namespace_id": "7101", "simple": { "limit": 40, "period": 60 } },
     { "name": "RL_AUTH", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } },
     { "name": "RL_SEARCH", "namespace_id": "7103", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_VISITOR", "namespace_id": "7104", "simple": { "limit": 120, "period": 60 } },
+    // Por endereço, sem sessão. Folgado porque a internet do celular põe muita gente atrás do mesmo endereço.
+    { "name": "RL_VISITOR", "namespace_id": "7104", "simple": { "limit": 300, "period": 60 } },
   ],
   "observability": { "enabled": true, "head_sampling_rate": 1, "redact_query_string": true },
   "vars": {

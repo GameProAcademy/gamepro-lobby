@@ -281,7 +281,11 @@ async function request<T>(path: string, method: string, data?: unknown): Promise
   } catch {
     throw new ApiFailure(0, 'offline');
   }
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const json = (await res.json().catch(() => {
+    // Resposta cortada no meio (rede caiu, página saindo) é falha de conexão, não uma resposta vazia.
+    if (res.ok) throw new ApiFailure(0, 'offline');
+    return {};
+  })) as T & { error?: string };
   if (!res.ok) throw new ApiFailure(res.status, json.error ?? 'generic');
   return json;
 }

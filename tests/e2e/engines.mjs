@@ -71,74 +71,85 @@ function secure(origin, dir) {
 export async function engines(names, { sql, origin, routes, room, shots, it }) {
   if (!names.length) return;
   const server = await secure(origin, shots);
-  const cookie = async (handle) => {
-    const value = randomBytes(32).toString('base64url');
-    await sql.query(
-      `insert into sessions (token_hash, user_id, expires_at) select $1, id, now() + interval '1 hour' from users where handle = $2`,
-      [createHash('sha256').update(value).digest('base64url'), handle],
-    );
-    return { name: '__Host-lobby_session', value, url: HOST, secure: true, httpOnly: true, sameSite: 'Lax' };
-  };
-  for (const name of names) {
-    const browser = await playwright[name].launch(
-      name === 'chromium' ? { executablePath: process.env.E2E_CHROME } : {},
-    );
-    const problems = [];
-    const open = async (handle, viewport) => {
-      const ctx = await browser.newContext({ viewport, locale: 'pt-BR', ignoreHTTPSErrors: true });
-      await ctx.addCookies([await cookie(handle)]);
-      const page = await ctx.newPage();
-      page.setDefaultTimeout(20_000);
-      page.on('pageerror', (e) => problems.push(`${handle}: ${e.message}`));
-      return page;
-    };
-    const alice = await open('alice', { width: 1440, height: 900 });
-    const bruno = await open('bruno', { width: 390, height: 844 });
-    await it(`${name}: todas as telas abrem, sem rolagem lateral, no computador e no celular`, async () => {
-      for (const page of [alice, bruno])
-        for (const r of routes) {
-          await page.goto(HOST + r);
-          await page.locator('main h1').first().waitFor({ state: 'attached' });
-          const extra = await page.evaluate(
-            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          );
-          assert.ok(extra <= 0, `rolagem lateral em ${r}: ${extra}px`);
-        }
-      await alice.goto(HOST);
-      await alice.locator('main ul li').first().waitFor();
-      await alice.waitForTimeout(700);
-      await alice.screenshot({ path: `${shots}/${name}-1440.png` });
-    });
-    await it(`${name}: janela prende o foco e fecha com Esc`, async () => {
-      await alice.goto(`${HOST}/communities`);
-      await alice.getByRole('button', { name: 'Criar comunidade' }).click();
-      const dialog = alice.getByRole('dialog');
-      await dialog.waitFor();
-      for (let i = 0; i < 12; i++) await alice.keyboard.press('Tab');
-      assert.ok(
-        await alice.evaluate(
-          () =>
-            Boolean(document.activeElement?.closest('dialog,[role=dialog]')) ||
-            document.activeElement === document.body,
-        ),
+  try {
+    const cookie = async (handle) => {
+      const value = randomBytes(32).toString('base64url');
+      await sql.query(
+        `insert into sessions (token_hash, user_id, expires_at) select $1, id, now() + interval '1 hour' from users where handle = $2`,
+        [createHash('sha256').update(value).digest('base64url'), handle],
       );
-      await alice.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'detached' });
-    });
-    await it(`${name}: chat ao vivo entre computador e celular`, async () => {
-      for (const p of [alice, bruno]) {
-        await p.goto(HOST + room);
-        await p.getByText('Conectado').or(p.getByText('2 aqui agora')).first().waitFor();
-      }
-      const text = `Mensagem pelo ${name}`;
-      await bruno.locator('#msg').fill(text);
-      await bruno.getByRole('button', { name: 'Enviar' }).click();
-      await alice.getByText(text).first().waitFor();
-      await bruno.screenshot({ path: `${shots}/${name}-390.png` });
-    });
-    assert.deepEqual(problems, [], `erros no ${name}`);
-    await browser.close();
+      return {
+        name: '__Host-lobby_session',
+        value,
+        url: HOST,
+        secure: true,
+        httpOnly: true,
+        sameSite: 'Lax',
+      };
+    };
+    for (const name of names) {
+      const browser = await playwright[name].launch(
+        name === 'chromium' ? { executablePath: process.env.E2E_CHROME } : {},
+      );
+      const problems = [];
+      const open = async (handle, viewport) => {
+        const ctx = await browser.newContext({ viewport, locale: 'pt-BR', ignoreHTTPSErrors: true });
+        await ctx.addCookies([await cookie(handle)]);
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(20_000);
+        page.on('pageerror', (e) => problems.push(`${handle}: ${e.message}`));
+        return page;
+      };
+      const alice = await open('alice', { width: 1440, height: 900 });
+      const bruno = await open('bruno', { width: 390, height: 844 });
+      await it(`${name}: todas as telas abrem, sem rolagem lateral, no computador e no celular`, async () => {
+        for (const page of [alice, bruno])
+          for (const r of routes) {
+            await page.goto(HOST + r);
+            await page.locator('main h1').first().waitFor({ state: 'attached' });
+            const extra = await page.evaluate(
+              () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            );
+            assert.ok(extra <= 0, `rolagem lateral em ${r}: ${extra}px`);
+          }
+        await alice.goto(HOST);
+        await alice.locator('main ul li').first().waitFor();
+        await alice.waitForTimeout(700);
+        await alice.screenshot({ path: `${shots}/${name}-1440.png` });
+      });
+      await it(`${name}: janela prende o foco e fecha com Esc`, async () => {
+        await alice.goto(`${HOST}/communities`);
+        await alice.getByRole('button', { name: 'Criar comunidade' }).click();
+        const dialog = alice.getByRole('dialog');
+        await dialog.waitFor();
+        for (let i = 0; i < 12; i++) await alice.keyboard.press('Tab');
+        assert.ok(
+          await alice.evaluate(
+            () =>
+              Boolean(document.activeElement?.closest('dialog,[role=dialog]')) ||
+              document.activeElement === document.body,
+          ),
+        );
+        await alice.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      });
+      await it(`${name}: chat ao vivo entre computador e celular`, async () => {
+        for (const p of [alice, bruno]) {
+          await p.goto(HOST + room);
+          await p.getByText('Conectado').or(p.getByText('2 aqui agora')).first().waitFor();
+        }
+        const text = `Mensagem pelo ${name}`;
+        await bruno.locator('#msg').fill(text);
+        await bruno.getByRole('button', { name: 'Enviar' }).click();
+        await alice.getByText(text).first().waitFor();
+        await bruno.screenshot({ path: `${shots}/${name}-390.png` });
+      });
+      assert.deepEqual(problems, [], `erros no ${name}`);
+      await browser.close();
+    }
+  } finally {
+    // Porta aberta segura o processo: sem isto, uma falha virava CI travado em vez de CI vermelho.
+    server.close();
+    server.closeAllConnections();
   }
-  server.close();
-  server.closeAllConnections();
 }
