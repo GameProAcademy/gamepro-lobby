@@ -16,7 +16,7 @@ O que falta para abrir está em [Antes de abrir](#antes-de-abrir).
 | Perfis, amigos, bloqueios, presença, privacidade          | sim                    | amizade, presença, bloqueio                  | não                       |
 | Comunidades, cargos, convites, moderação, recurso         | sim                    | sim                                          | em parte                  |
 | Disponibilidade, equipe do zero, convite e chat da equipe | sim                    | sim, duas contas                             | não                       |
-| Vaga publicada por equipe                                 | sim                    | não                                          | não                       |
+| Vaga publicada por equipe                                 | sim                    | sim                                          | não                       |
 | Sala sem evento: privada, vídeo em sincronia, encerrar    | sim                    | sim, duas contas, YouTube                    | não                       |
 | Denúncia de sala                                          | sim                    | não                                          | não                       |
 | Central de Chat, Jogos, Meu progresso, avisos um a um     | sim                    | telas                                        | não                       |
@@ -44,7 +44,7 @@ Não houve teste de intrusão independente.
 
 ## Antes de abrir
 
-1. **GamePro Core dentro da cota do Neon.** Em 24/12 o banco de login tinha usado 57,4 das 100 CU-h do mês, com previsão de esgotar em 31/12. Correção validada em gamepro-core #103, à espera do dono. Ela resolve o uso atual: com cerca de 100 visitas isoladas a mais por dia, a cota volta a acabar. Abrir ao público pede plano pago no Neon.
+1. **GamePro Core dentro da cota do Neon.** O banco do login, que serve a todos os produtos, usou 58,3 das 100 CU-h de dezembro até 24/12, 21:47 UTC. Sem dormir, gasta 0,25 CU-h por hora: em dezembro acaba, no pior caso, nas últimas horas do dia 31; num mês inteiro seriam 186 CU-h, ou seja, **acabaria por volta de 17/01**. A correção está validada em gamepro-core #103, à espera do dono. Ela resolve o uso atual (cerca de 60 CU-h por mês, em simulação), mas umas 100 visitas isoladas a mais por dia já passam da cota: abrir ao público pede também plano pago no Neon. Abrir sem isso derrubaria o login dos outros produtos.
 2. **Termos de uso.** Os do ecossistema citam o Lobby só pelo nome, sem tratar de conteúdo publicado por pessoas, chat e moderação. `/rules` cobre a convivência; os termos são decisão do dono.
 
 Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs), leitor de tela, CodeQL obrigatório para mesclar.
