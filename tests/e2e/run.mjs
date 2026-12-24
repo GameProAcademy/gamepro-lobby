@@ -571,7 +571,7 @@ try {
     await bruno.goto(ORIGIN + priv);
     await bruno.getByText('Isto não existe').waitFor();
     await alice.getByRole('button', { name: 'Copiar link' }).click();
-    const link = await alice.evaluate(() => navigator.clipboard.readText());
+    const link = await alice.evaluate(() => window.navigator.clipboard.readText());
     assert.match(link, /\?code=/);
     await bruno.goto(link);
     await bruno.getByRole('button', { name: 'Entrar na sala' }).click();

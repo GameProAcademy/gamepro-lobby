@@ -133,157 +133,160 @@ export function ChatHub() {
     <div
       className={`lg:-mb-4 lg:grid lg:h-[calc(100dvh-7rem)] lg:gap-4 ${out ? '' : 'lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]'}`}
     >
-      <section
-        hidden={out}
-        aria-label={t('conversations')}
-        className={`panel min-h-0 flex-col overflow-hidden ${out ? 'hidden' : 'flex'} ${id ? 'max-lg:hidden' : ''}`}
-      >
-        <div className="flex items-center justify-between gap-2 p-4 pb-2">
-          {id ? <h2 className="text-2xl">{t('chat')}</h2> : <h1 className="text-2xl">{t('chat')}</h1>}
-          <button className="btn-main px-3" onClick={() => setOpen(area === 'chatGroups' ? 'group' : 'dm')}>
-            <Plus size={18} />
-            {t(area === 'chatGroups' ? 'newGroup' : 'newTalk')}
-          </button>
-        </div>
-        <div className="px-4">
-          <input
-            type="search"
-            className="field"
-            aria-label={t('searchTalks')}
-            placeholder={t('searchTalks')}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </div>
-        <div role="group" aria-label={t('chat')} className="grid grid-cols-3 gap-1 p-4 pb-2">
-          {AREAS.map((a) => (
-            <button
-              key={a}
-              aria-pressed={area === a}
-              onClick={() => setParams({ area: a }, { replace: true })}
-              className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium transition-colors duration-300 ${area === a ? 'bg-raise text-lime' : 'text-dim hover:text-text'}`}
-            >
-              {t(a)}
-              {counts[a] > 0 && <span className="count">{counts[a]}</span>}
+      {!out && (
+        <section
+          aria-label={t('conversations')}
+          className={`panel min-h-0 flex-col overflow-hidden flex ${id ? 'max-lg:hidden' : ''}`}
+        >
+          <div className="flex items-center justify-between gap-2 p-4 pb-2">
+            {id ? <h2 className="text-2xl">{t('chat')}</h2> : <h1 className="text-2xl">{t('chat')}</h1>}
+            <button className="btn-main px-3" onClick={() => setOpen(area === 'chatGroups' ? 'group' : 'dm')}>
+              <Plus size={18} />
+              {t(area === 'chatGroups' ? 'newGroup' : 'newTalk')}
             </button>
-          ))}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 max-lg:min-h-[50dvh]">
-          <Load q={q}>
-            {() =>
-              area === 'chatChannels' ? (
-                channels.length ? (
-                  <ul className="grid gap-4 pt-1">
-                    {[...new Set(channels.map((c) => c.slug))].map((slug) => {
-                      const list = channels.filter((c) => c.slug === slug);
-                      return (
-                        <li key={slug}>
-                          <Link
-                            to={`/c/${slug}`}
-                            className="mb-1 flex min-h-9 items-center gap-2 px-2 font-display font-medium hover:text-lime"
-                          >
-                            <span className="min-w-0 truncate">{list[0]?.community}</span>
-                          </Link>
-                          <ul>
-                            {list.map((c) => (
-                              <li key={c.id}>
-                                <Link
-                                  to={`/chat/${c.id}`}
-                                  aria-current={c.id === id ? 'page' : undefined}
-                                  className={`flex min-h-11 items-center gap-2 rounded-lg px-3 transition-colors duration-300 hover:bg-raise/70 ${c.id === id ? on : 'text-dim'}`}
-                                >
-                                  <Hash size={17} className="shrink-0" />
-                                  <span
-                                    className={`min-w-0 flex-1 truncate ${c.unread ? 'font-medium text-text' : ''}`}
+          </div>
+          <div className="px-4">
+            <input
+              type="search"
+              className="field"
+              aria-label={t('searchTalks')}
+              placeholder={t('searchTalks')}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </div>
+          <div role="group" aria-label={t('chat')} className="grid grid-cols-3 gap-1 p-4 pb-2">
+            {AREAS.map((a) => (
+              <button
+                key={a}
+                aria-pressed={area === a}
+                onClick={() => setParams({ area: a }, { replace: true })}
+                className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium transition-colors duration-300 ${area === a ? 'bg-raise text-lime' : 'text-dim hover:text-text'}`}
+              >
+                {t(a)}
+                {counts[a] > 0 && <span className="count">{counts[a]}</span>}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 max-lg:min-h-[50dvh]">
+            <Load q={q}>
+              {() =>
+                area === 'chatChannels' ? (
+                  channels.length ? (
+                    <ul className="grid gap-4 pt-1">
+                      {[...new Set(channels.map((c) => c.slug))].map((slug) => {
+                        const list = channels.filter((c) => c.slug === slug);
+                        return (
+                          <li key={slug}>
+                            <Link
+                              to={`/c/${slug}`}
+                              className="mb-1 flex min-h-9 items-center gap-2 px-2 font-display font-medium hover:text-lime"
+                            >
+                              <span className="min-w-0 truncate">{list[0]?.community}</span>
+                            </Link>
+                            <ul>
+                              {list.map((c) => (
+                                <li key={c.id}>
+                                  <Link
+                                    to={`/chat/${c.id}`}
+                                    aria-current={c.id === id ? 'page' : undefined}
+                                    className={`flex min-h-11 items-center gap-2 rounded-lg px-3 transition-colors duration-300 hover:bg-raise/70 ${c.id === id ? on : 'text-dim'}`}
                                   >
-                                    {c.name}
-                                  </span>
-                                  {c.unread > 0 && c.id !== id && (
-                                    <span className="count">{c.unread > 98 ? '99+' : c.unread}</span>
-                                  )}
-                                </Link>
-                              </li>
-                            ))}
-                          </ul>
+                                    <Hash size={17} className="shrink-0" />
+                                    <span
+                                      className={`min-w-0 flex-1 truncate ${c.unread ? 'font-medium text-text' : ''}`}
+                                    >
+                                      {c.name}
+                                    </span>
+                                    {c.unread > 0 && c.id !== id && (
+                                      <span className="count">{c.unread > 98 ? '99+' : c.unread}</span>
+                                    )}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Empty text={t(text ? 'searchNone' : 'noChannels')}>
+                      {!text && (
+                        <Link to="/communities" className="btn-soft">
+                          {t('communities')}
+                        </Link>
+                      )}
+                    </Empty>
+                  )
+                ) : talks.length ? (
+                  <ul>
+                    {talks.map((c) => {
+                      const other = c.others[0];
+                      const presence =
+                        c.kind === 'dm' ? friends.find((f) => f.card.id === other?.id)?.presence : undefined;
+                      return (
+                        <li key={c.id}>
+                          <Link
+                            to={`/chat/${c.id}`}
+                            aria-current={c.id === id ? 'page' : undefined}
+                            className={`flex items-center gap-3 rounded-lg p-2.5 transition-colors duration-300 hover:bg-raise/70 ${c.id === id ? on : ''}`}
+                          >
+                            <span className="relative shrink-0">
+                              {c.kind === 'group' ? (
+                                <span className="hex grid h-[45px] w-[42px] place-items-center bg-raise text-lime">
+                                  {c.team ? <Swords size={19} /> : <Users size={19} />}
+                                </span>
+                              ) : (
+                                other && <Avatar user={other} size={42} />
+                              )}
+                              {presence && presence !== 'offline' && (
+                                <Dot
+                                  presence={presence}
+                                  className="absolute right-0 bottom-0 ring-3 ring-panel"
+                                />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={`block truncate ${c.unread ? 'font-semibold' : 'font-medium'}`}
+                              >
+                                {c.name ?? c.others.map((o) => o.name).join(', ')}
+                                {presence && presence !== 'offline' && (
+                                  <span className="sr-only">, {t(`p_${presence}` as Key)}</span>
+                                )}
+                              </span>
+                              <span className="block truncate text-sm text-dim">
+                                {c.preview === '' ? t('image') : (c.preview ?? t('chatEmpty'))}
+                              </span>
+                            </span>
+                            <span className="grid shrink-0 justify-items-end gap-1 text-xs text-dim">
+                              {c.last_message_at && ago(c.last_message_at)}
+                              {c.unread > 0 && c.id !== id && (
+                                <span className="count">{c.unread > 98 ? '99+' : c.unread}</span>
+                              )}
+                            </span>
+                          </Link>
                         </li>
                       );
                     })}
                   </ul>
                 ) : (
-                  <Empty text={t(text ? 'searchNone' : 'noChannels')}>
+                  <Empty text={t(text ? 'searchNone' : area === 'chatDirect' ? 'noMessages' : 'noGroups')}>
                     {!text && (
-                      <Link to="/communities" className="btn-soft">
-                        {t('communities')}
-                      </Link>
+                      <button
+                        className="btn-soft"
+                        onClick={() => setOpen(area === 'chatDirect' ? 'dm' : 'group')}
+                      >
+                        {t(area === 'chatDirect' ? 'newTalk' : 'newGroup')}
+                      </button>
                     )}
                   </Empty>
                 )
-              ) : talks.length ? (
-                <ul>
-                  {talks.map((c) => {
-                    const other = c.others[0];
-                    const presence =
-                      c.kind === 'dm' ? friends.find((f) => f.card.id === other?.id)?.presence : undefined;
-                    return (
-                      <li key={c.id}>
-                        <Link
-                          to={`/chat/${c.id}`}
-                          aria-current={c.id === id ? 'page' : undefined}
-                          className={`flex items-center gap-3 rounded-lg p-2.5 transition-colors duration-300 hover:bg-raise/70 ${c.id === id ? on : ''}`}
-                        >
-                          <span className="relative shrink-0">
-                            {c.kind === 'group' ? (
-                              <span className="hex grid h-[45px] w-[42px] place-items-center bg-raise text-lime">
-                                {c.team ? <Swords size={19} /> : <Users size={19} />}
-                              </span>
-                            ) : (
-                              other && <Avatar user={other} size={42} />
-                            )}
-                            {presence && presence !== 'offline' && (
-                              <Dot
-                                presence={presence}
-                                className="absolute right-0 bottom-0 ring-3 ring-panel"
-                              />
-                            )}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className={`block truncate ${c.unread ? 'font-semibold' : 'font-medium'}`}>
-                              {c.name ?? c.others.map((o) => o.name).join(', ')}
-                              {presence && presence !== 'offline' && (
-                                <span className="sr-only">, {t(`p_${presence}` as Key)}</span>
-                              )}
-                            </span>
-                            <span className="block truncate text-sm text-dim">
-                              {c.preview === '' ? t('image') : (c.preview ?? t('chatEmpty'))}
-                            </span>
-                          </span>
-                          <span className="grid shrink-0 justify-items-end gap-1 text-xs text-dim">
-                            {c.last_message_at && ago(c.last_message_at)}
-                            {c.unread > 0 && c.id !== id && (
-                              <span className="count">{c.unread > 98 ? '99+' : c.unread}</span>
-                            )}
-                          </span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <Empty text={t(text ? 'searchNone' : area === 'chatDirect' ? 'noMessages' : 'noGroups')}>
-                  {!text && (
-                    <button
-                      className="btn-soft"
-                      onClick={() => setOpen(area === 'chatDirect' ? 'dm' : 'group')}
-                    >
-                      {t(area === 'chatDirect' ? 'newTalk' : 'newGroup')}
-                    </button>
-                  )}
-                </Empty>
-              )
-            }
-          </Load>
-        </div>
-      </section>
+              }
+            </Load>
+          </div>
+        </section>
+      )}
       {id ? (
         <Room key={id} id={id} />
       ) : (
