@@ -1220,6 +1220,52 @@ try {
       }
     }
   });
+  await it('saída global: o chat aberto cai na hora, nada novo chega, e quem não saiu continua', async () => {
+    for (const p of [alice, bruno]) {
+      await p.goto(`${ORIGIN}/c/${slug}`);
+      await p.getByRole('link', { name: 'general' }).click();
+      await field(p, 'Escreva uma mensagem').waitFor();
+    }
+    await bruno.getByText('2 aqui agora').waitFor();
+    // Escuta numa página sem o app: prova que a conexão em si foi encerrada, não só a tela.
+    const raw = await bruno.context().newPage();
+    await raw.goto(`${ORIGIN}/health`);
+    const closed = raw.evaluate(
+      (path) =>
+        new Promise((done) => {
+          const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${path}`);
+          ws.onclose = (e) => done(e.code);
+        }),
+      `/ws/rooms/${new URL(bruno.url()).pathname.split('/').at(-1)}`,
+    );
+    await bruno.waitForTimeout(800);
+    const { rows } = await sql.query(
+      `select s.sid from sessions s join users u on u.id = s.user_id where u.handle = 'bruno'`,
+    );
+    for (const sid of new Set(rows.map((r) => r.sid))) {
+      const res = await fetch(`${ORIGIN}/auth/backchannel-logout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          logout_token: await oidc.sign({
+            sid,
+            jti: crypto.randomUUID(),
+            events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+          }),
+        }),
+      });
+      assert.equal(res.status, 200);
+    }
+    assert.equal(await closed, 4001);
+    await raw.close();
+    await bruno.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+    await field(alice, 'Escreva uma mensagem').fill('Bruno não pode ver isto');
+    await alice.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await alice.getByText('Bruno não pode ver isto').waitFor();
+    await bruno.waitForTimeout(1500);
+    assert.equal(await bruno.getByText('Bruno não pode ver isto').count(), 0);
+    assert.equal(await field(bruno, 'Escreva uma mensagem').count(), 0);
+  });
   await it('sair encerra a sessão', async () => {
     await alice.setViewportSize({ width: 1440, height: 1200 });
     await alice.goto(ORIGIN);

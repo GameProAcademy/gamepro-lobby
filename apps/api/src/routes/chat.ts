@@ -392,6 +392,7 @@ export function chatRoutes(app: Hono<App>) {
     if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
     const { conv } = await conversationAccess(c.get('db'), uuid(c.req.param('id')), user);
     if (!c.env.ROOMS) throw new ApiError(503, 'realtime_unavailable');
+    await c.env.HUBS?.getByName(user.id).entered(conv.id);
     return c.env.ROOMS.getByName(conv.id).fetch(req);
   });
 }

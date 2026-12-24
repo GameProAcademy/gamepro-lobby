@@ -60,6 +60,10 @@ abstract class Sockets extends DurableObject<Env> {
 }
 
 export class Room extends Sockets {
+  /** A sessão acabou ou mudou: o cliente reconecta e o Worker confere tudo de novo. */
+  reauth(userId: string): void {
+    for (const ws of this.live(userId)) ws.close(4001, 'reauth');
+  }
   protected override joined(): void {
     this.presence();
   }
@@ -114,6 +118,20 @@ export class Room extends Sockets {
 
 /** Um por usuário: notificações, conquistas e status online. */
 export class UserHub extends Sockets {
+  /** Salas abertas pela pessoa, para alcançá-las quando a sessão acaba. Nenhuma conexão passa do TTL sem reautorizar. */
+  async entered(room: string): Promise<void> {
+    const now = Date.now();
+    const rooms = Object.entries((await this.ctx.storage.get<Record<string, number>>('rooms')) ?? {});
+    const kept = Object.fromEntries(rooms.filter(([, until]) => until > now));
+    await this.ctx.storage.put('rooms', { ...kept, [room]: now + TTL + 60_000 });
+  }
+  /** Fecha tudo o que a pessoa tem aberto. Quem ainda tem sessão válida volta sozinho; quem não tem, não volta. */
+  async reauth(userId: string): Promise<void> {
+    for (const ws of this.live()) ws.close(4001, 'reauth');
+    const rooms = Object.keys((await this.ctx.storage.get<Record<string, number>>('rooms')) ?? {});
+    await this.ctx.storage.delete('rooms');
+    await Promise.allSettled(rooms.map(async (r) => this.env.ROOMS?.getByName(r).reauth(userId)));
+  }
   online(): boolean {
     return this.live().length > 0;
   }

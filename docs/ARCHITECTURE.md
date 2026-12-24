@@ -20,7 +20,7 @@ Login: Worker <── OIDC, code + PKCE ──> id.gamepro.gg
 ## Limites conhecidos do desenho
 
 - Uma conexão Postgres por requisição: usar a URL com pooler do Neon. Se a latência incomodar, avaliar Hyperdrive.
-- Sessão de 7 dias. O logout global do GamePro ID encerra na hora (back-channel), mas retirar só o acesso ao Lobby no Admin do Core vale a partir do próximo login.
+- Sessão de 7 dias. O logout global do GamePro ID encerra na hora (back-channel), inclusive chats abertos e avisos no aparelho: o `UserHub` guarda em que salas a pessoa está e fecha as conexões; quem ainda tem sessão reconecta sozinho, mas retirar só o acesso ao Lobby no Admin do Core vale a partir do próximo login.
 - Uma sala por conversa: comunidades com milhares de pessoas no mesmo canal exigirão dividir a distribuição.
 
 ## Fase 2: voz

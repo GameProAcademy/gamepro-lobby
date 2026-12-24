@@ -4,7 +4,7 @@ import type { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Db } from './db';
 import type { Env } from './env';
-import { ApiError, type App, type Ctx, type User } from './http';
+import { after, ApiError, type App, type Ctx, type User } from './http';
 
 /**
  * BFF do GamePro ID: Authorization Code + PKCE S256 feito no servidor. O navegador só recebe um cookie de
@@ -23,6 +23,10 @@ const b64url = (buf: Uint8Array) =>
 const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 const sha256 = async (s: string) =>
   b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+
+/** Encerra na hora as telas abertas de quem perdeu a sessão, em vez de esperar a reautorização periódica. */
+export const disconnect = (c: Ctx, userId: string) =>
+  after(c, async () => c.env.HUBS?.getByName(userId).reauth(userId));
 
 interface Discovery {
   issuer: string;
@@ -202,7 +206,14 @@ export function authRoutes(app: Hono<App>) {
   // POST: um link ou imagem de outro site não consegue deslogar ninguém.
   app.post('/auth/logout', async (c) => {
     const token = getCookie(c, SESSION);
-    if (token) await c.get('db').q('delete from sessions where token_hash = $1', [await sha256(token)]);
+    if (token) {
+      const gone = await c
+        .get('db')
+        .one<{ user_id: string }>('delete from sessions where token_hash = $1 returning user_id', [
+          await sha256(token),
+        ]);
+      if (gone) disconnect(c, gone.user_id);
+    }
     deleteCookie(c, SESSION, cookie);
     const { meta } = await provider(c.env);
     const url = new URL(meta.end_session_endpoint);
@@ -240,12 +251,14 @@ export function authRoutes(app: Hono<App>) {
       [p.jti],
     );
     if (!fresh) throw new ApiError(400, 'invalid_logout_token');
-    if (typeof p.sid === 'string') await db.q('delete from sessions where sid = $1', [p.sid]);
-    else
-      await db.q('delete from sessions where user_id in (select id from users where iss = $1 and sub = $2)', [
-        c.env.OIDC_ISSUER,
-        p.sub,
-      ]);
+    const gone =
+      typeof p.sid === 'string'
+        ? await db.q<{ user_id: string }>('delete from sessions where sid = $1 returning user_id', [p.sid])
+        : await db.q<{ user_id: string }>(
+            'delete from sessions where user_id in (select id from users where iss = $1 and sub = $2) returning user_id',
+            [c.env.OIDC_ISSUER, p.sub],
+          );
+    for (const id of new Set(gone.map((s) => s.user_id))) disconnect(c, id);
     return c.body(null, 200);
   });
 }
