@@ -440,13 +440,13 @@ try {
     await bruno.screenshot({ path: `${SHOTS}/eventos-390.png` });
   });
   await it('grupo entre amigos, cargo com permissões e ranking da comunidade', async () => {
-    const ids = Object.fromEntries(
-      (await sql.query('select handle, id from users')).rows.map((r) => [r.handle, r.id]),
-    );
-    await sql.query(
-      `insert into friendships (user_a, user_b, requested_by, status) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $1, 'accepted') on conflict do nothing`,
-      [ids.alice, ids.bruno],
-    );
+    // Pedido e aceite aparecem na outra tela sem recarregar.
+    await bruno.goto(`${ORIGIN}/friends`);
+    await bruno.getByText('Sua lista está vazia').waitFor();
+    await alice.goto(`${ORIGIN}/u/bruno`);
+    await alice.getByRole('main').getByRole('button', { name: 'Adicionar amigo' }).click();
+    await bruno.getByRole('button', { name: 'Aceitar' }).click();
+    await alice.getByRole('button', { name: 'Remover amigo' }).waitFor();
     await alice.goto(`${ORIGIN}/messages`);
     await alice.getByRole('button', { name: 'Criar grupo' }).click();
     const dlg = alice.getByRole('dialog');
