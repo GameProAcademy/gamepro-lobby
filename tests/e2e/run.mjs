@@ -1259,6 +1259,7 @@ try {
     assert.equal(await closed, 4001);
     await raw.close();
     await bruno.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+    await bruno.getByText('Você não está conectado.').waitFor();
     await field(alice, 'Escreva uma mensagem').fill('Bruno não pode ver isto');
     await alice.getByRole('button', { name: 'Enviar', exact: true }).click();
     await alice.getByText('Bruno não pode ver isto').waitFor();

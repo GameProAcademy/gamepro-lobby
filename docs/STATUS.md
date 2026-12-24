@@ -15,7 +15,9 @@ Em 23/12: verificação contra robôs concluída por uma pessoa (e recusada à a
 
 Aviso num Android com o Chrome fechado: no primeiro teste só apareceu ao abrir o navegador; com a urgência alta, chegou sozinho (15:50).
 
-Só testado fora de produção: logout global e exclusão de conta.
+Saída pelo GamePro ID confirmada em produção em 24/12: o aviso assinado chega, a sessão daquele aparelho some e o chat aberto cai na hora.
+
+Só testado fora de produção: encerrar todas as sessões de um membro pelo Admin do Core, e exclusão de conta.
 
 Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover o Worker para perto do banco: `/api/me` 1630 → 355 ms, tópicos 1542 → 430 ms, comunidade 3164 → 592 ms.
 
