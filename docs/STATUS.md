@@ -11,16 +11,16 @@ O que falta para abrir está em [Antes de abrir](#antes-de-abrir).
 | Parte                                                    | Auto                   | Produção                                     | Pessoa                    |
 | -------------------------------------------------------- | ---------------------- | -------------------------------------------- | ------------------------- |
 | Login, saída e saída global com chat aberto              | sim                    | sim                                          | sim                       |
-| Perfis, amigos, bloqueios, presença, privacidade         | sim                    | em parte                                     | não                       |
+| Perfis, amigos, bloqueios, presença, privacidade         | sim                    | amizade, presença, bloqueio                  | não                       |
 | Comunidades, cargos, convites, moderação, recurso        | sim                    | sim                                          | em parte                  |
 | Fórum, enquetes, respostas, reações                      | sim                    | tópico, resposta                             | tópico                    |
 | Chat e mensagens diretas ao vivo                         | sim                    | sim, duas contas                             | chat, em Android          |
-| Conversa a partir de uma mensagem                        | sim                    | não                                          | não                       |
+| Conversa a partir de uma mensagem                        | sim                    | sim, duas contas                             | não                       |
 | Times, eventos, lembretes                                | sim                    | vaga, troca de horário                       | não                       |
 | XP, níveis, conquistas, rankings, antifarming            | sim                    | XP e conquista                               | não                       |
 | Busca geral, com respostas                               | sim                    | parte dos tipos                              | não                       |
 | Assistir juntos (YouTube, Twitch, Kick)                  | sim                    | sim                                          | não                       |
-| Imagens, metadados e permissões                          | sim                    | não                                          | não                       |
+| Imagens, metadados e permissões                          | sim                    | imagem em mensagem direta e quem pode vê-la  | não                       |
 | GIFs                                                     | sim, provedor simulado | sim                                          | sim, em Android           |
 | GamePro AI                                               | sim, modelo simulado   | sim                                          | não                       |
 | Avisos com o Lobby fechado                               | sim                    | sim                                          | sim, em Android           |
@@ -37,9 +37,8 @@ Não houve teste de intrusão independente.
 
 ## Antes de abrir
 
-1. **GamePro Core dentro da cota do Neon.** Em 24/12 o banco de login tinha usado 56,6 das 100 CU-h do mês, com previsão de esgotar em 31/12. Correção pronta em gamepro-core #103, à espera do dono.
+1. **GamePro Core dentro da cota do Neon.** Em 24/12 o banco de login tinha usado 57,4 das 100 CU-h do mês, com previsão de esgotar em 31/12. Correção validada em gamepro-core #103, à espera do dono. Ela resolve o uso atual: com cerca de 100 visitas isoladas a mais por dia, a cota volta a acabar. Abrir ao público pede plano pago no Neon.
 2. **Termos de uso.** Os do ecossistema citam o Lobby só pelo nome, sem tratar de conteúdo publicado por pessoas, chat e moderação. `/rules` cobre a convivência; os termos são decisão do dono.
-3. **Conversa entre duas contas reais** com a versão atual.
 
 Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs), leitor de tela, CodeQL obrigatório para mesclar.
 
@@ -48,6 +47,8 @@ Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe bu
 Login pelo GamePro ID, criar e entrar em comunidade, presença e chat ao vivo nos dois sentidos, tópico, resposta com aviso ao vivo, mensagem direta, XP, conquista, subida de nível e entrada do super admin (`hyMYI9`) na Administração, com o produto ainda `reserved` (gamepro-core #101).
 
 GamePro AI com o modelo real: resumo, pergunta com fonte, rascunho e opinião sobre denúncia; ignorou instrução plantada numa resposta.
+
+Em 24/12, com a versão `86f09c3`, `thiago` e `testeci` em navegadores diferentes: mensagem direta nos dois sentidos em menos de 1 s, "digitando", presença, conversa a partir de uma mensagem, edição, reação, imagem, grupo, não lidas e lista de conversas ao vivo; queda de conexão com a mensagem recuperada e sem repetição; reenvio sem duplicar; bloqueio (quem foi bloqueado não envia nem abre o perfil); mensagem direta fora da busca geral; imagem negada a quem não está na conversa; edição de mensagem alheia negada.
 
 Também: vaga de time do anúncio à partida concluída; denúncia, remoção, fechar tópico, silêncio, banimento com o chat aberto e expulsão; Kick e Twitch ao vivo no player oficial.
 

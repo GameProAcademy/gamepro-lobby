@@ -145,6 +145,8 @@ function Shell() {
           refresh('/api/me');
           // O que estiver aberto se atualiza sem recarregar.
           refresh('/api/topics/');
+          refresh('/api/friends');
+          refresh('/api/users/');
           refresh('/api/lfg');
           refresh('/api/events');
           refresh('/api/appeals');
