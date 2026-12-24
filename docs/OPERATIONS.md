@@ -52,7 +52,7 @@ As cópias têm DMs e perfis: o bucket não pode ficar público. Conta excluída
 
 - **Administração › Saúde**: banco e imagens contra o limite gratuito, erros por rota nos últimos 7 dias e o resultado das tarefas diárias, inclusive o backup (mais de 30 h sem cópia vira alerta). Uma vez por dia, se algo passar de 80%, os erros chegarem a 20 ou uma tarefa falhar, os administradores recebem aviso no Lobby (e no aparelho, se ligado).
 - **Avisos no aparelho**: cada envio deixa no log `at: push` a contagem e o código do serviço (201 = o Google ou a Apple aceitou). Aceito e não chegou é o aparelho segurando: na tela Notificações, "Enviar um aviso de teste" separa os dois casos.
-- **Vigia** (GitHub Actions, duas vezes por hora quando o GitHub não pula): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
+- **Vigia** (GitHub Actions, pedida duas vezes por hora; o GitHub tem rodado umas 3 por dia, então uma queda pode levar horas para ser avisada): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
 
 - Logs do Worker são JSON (`level`, `path`, `pg`).
 - Painel `/admin`: usuários, mensagens em 24 h, denúncias e tamanho do banco. O limite do Free é 1 GB.
@@ -84,6 +84,10 @@ Conferidos na documentação dos provedores em 24/12/2026. O que passa do limite
 | R2                    | 10 GB por mês                         | conta GamePro inteira | passa a cobrar                            |
 | Workers AI            | 10 mil neurônios por dia              | conta GamePro inteira | teto do Lobby em 8 mil; a IA pausa        |
 | KLIPY, chave de teste | 100 chamadas por hora                 | só do Lobby           | busca de GIF falha; o chat segue          |
+
+Medido em produção em 24/12: pedidos da API usam de 9 a 62 ms de CPU, acima dos 10 ms do plano gratuito. A Cloudflare tolerou todos, mas pode passar a recusar (erro 1102) com volume alto. É o ponto do plano gratuito a vigiar mais de perto depois de abrir.
+
+No mesmo dia, na página inicial, num computador no Brasil: primeiro conteúdo e LCP em 0,75 s, CLS 0,016 (uma medição, não uma média).
 
 O login depende do banco do GamePro Core, com a mesma cota de 100 CU-h.
 

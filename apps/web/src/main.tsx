@@ -92,7 +92,7 @@ function Language({ me }: { me: Me | null }) {
   return (
     <label className="relative flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-dim hover:bg-raise focus-within:outline-2 focus-within:outline-lime">
       <img src={`/flags/${FLAGS[locale][0]}.svg`} alt="" className="h-4 w-6 rounded-xs object-cover" />
-      <span className="max-sm:hidden">{locale}</span>
+      <span className="whitespace-nowrap max-sm:hidden">{locale}</span>
       <select
         aria-label={t('language')}
         value={locale}
@@ -296,7 +296,10 @@ function Shell() {
                 </Link>
               </>
             ) : (
-              <button className="btn-main ml-1" onClick={() => signIn(locale)}>
+              <button
+                className="btn-main ml-1 sm:shrink-0 sm:whitespace-nowrap"
+                onClick={() => signIn(locale)}
+              >
                 {t('signIn')}
               </button>
             )}
