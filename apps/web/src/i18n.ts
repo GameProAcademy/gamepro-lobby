@@ -1,22 +1,24 @@
 import { LOCALES, NOTICES, pickLocale, type Locale } from '@lobby/shared';
 import { createContext, use } from 'react';
+import { TEXTS } from './texts';
 
 // Ordem das colunas: pt-BR, pt-PT, en, es, fr (a mesma de LOCALES).
 const M = {
   ...NOTICES,
+  ...TEXTS,
   tagline: [
-    'Encontre seu time. Fique pela conversa.',
-    'Encontra a tua equipa. Fica pela conversa.',
-    'Find your team. Stay for the talk.',
-    'Encuentra tu equipo. Quédate por la charla.',
-    'Trouvez votre équipe. Restez pour la discussion.',
+    'Encontre jogadores. Jogue junto. Fique pela conversa.',
+    'Encontra jogadores. Joga em equipa. Fica pela conversa.',
+    'Find players. Play together. Stay for the talk.',
+    'Encuentra jugadores. Juega en equipo. Quédate por la charla.',
+    'Trouvez des joueurs. Jouez ensemble. Restez pour discuter.',
   ],
   pitch: [
-    'Comunidades, fórum, chat e times para todos os jogos que você joga, com um único GamePro ID.',
-    'Comunidades, fórum, chat e equipas para todos os jogos que jogas, com um único GamePro ID.',
-    'Communities, forum, chat and teams for every game you play, with a single GamePro ID.',
-    'Comunidades, foro, chat y equipos para todos los juegos que juegas, con un único GamePro ID.',
-    'Communautés, forum, chat et équipes pour tous vos jeux, avec un seul GamePro ID.',
+    'Equipes na hora, chat, comunidades e salas para assistir junto, com um único GamePro ID.',
+    'Equipas na hora, chat, comunidades e salas para ver em conjunto, com um único GamePro ID.',
+    'Instant teams, chat, communities and rooms to watch together, with a single GamePro ID.',
+    'Equipos al momento, chat, comunidades y salas para ver juntos, con un único GamePro ID.',
+    'Équipes instantanées, chat, communautés et salons pour regarder ensemble, avec un seul GamePro ID.',
   ],
   needSignIn: [
     'Você não está conectado. Entre para ver esta parte.',
@@ -35,7 +37,7 @@ const M = {
   signOut: ['Sair', 'Sair', 'Sign out', 'Salir', 'Se déconnecter'],
   home: ['Início', 'Início', 'Home', 'Inicio', 'Accueil'],
   communities: ['Comunidades', 'Comunidades', 'Communities', 'Comunidades', 'Communautés'],
-  forum: ['Fórum', 'Fórum', 'Forum', 'Foro', 'Forum'],
+  forum: ['Discussões', 'Discussões', 'Discussions', 'Discusiones', 'Discussions'],
   lfg: ['Achar time', 'Encontrar equipa', 'Find a team', 'Buscar equipo', 'Trouver une équipe'],
   events: ['Eventos', 'Eventos', 'Events', 'Eventos', 'Événements'],
   messages: ['Mensagens', 'Mensagens', 'Messages', 'Mensajes', 'Messages'],
@@ -238,11 +240,11 @@ const M = {
     'Événements à venir',
   ],
   openTeams: [
-    'Times procurando gente',
-    'Equipas à procura de gente',
-    'Teams looking for players',
-    'Equipos buscando gente',
-    'Équipes qui recrutent',
+    'Partidas abertas',
+    'Partidas abertas',
+    'Open matches',
+    'Partidas abiertas',
+    'Parties ouvertes',
   ],
   forYou: [
     'Comunidades para você',
@@ -258,7 +260,13 @@ const M = {
     'Crear comunidad',
     'Créer une communauté',
   ],
-  newTopic: ['Criar tópico', 'Criar tópico', 'Create topic', 'Crear tema', 'Créer un sujet'],
+  newTopic: [
+    'Abrir discussão',
+    'Abrir discussão',
+    'Start a discussion',
+    'Abrir discusión',
+    'Lancer une discussion',
+  ],
   newLfg: ['Abrir vaga', 'Abrir vaga', 'Open a spot', 'Abrir plaza', 'Ouvrir une place'],
   newEvent: ['Criar evento', 'Criar evento', 'Create event', 'Crear evento', 'Créer un événement'],
   noTopics: [
@@ -580,7 +588,7 @@ const M = {
     'No fue esta vez',
     'Pas cette fois',
   ],
-  team: ['Time', 'Equipa', 'Team', 'Equipo', 'Équipe'],
+  team: ['Equipe', 'Equipa', 'Team', 'Equipo', 'Équipe'],
   candidates: ['Candidatos', 'Candidatos', 'Applicants', 'Candidatos', 'Candidats'],
   finishLfg: [
     'Concluir partida',
@@ -841,7 +849,13 @@ const M = {
   k_friend: ['Amizades', 'Amizades', 'Friendships', 'Amistades', 'Amitiés'],
   k_invite: ['Comunidades', 'Comunidades', 'Communities', 'Comunidades', 'Communautés'],
   k_event: ['Eventos', 'Eventos', 'Events', 'Eventos', 'Événements'],
-  k_lfg: ['Times', 'Equipas', 'Teams', 'Equipos', 'Équipes'],
+  k_lfg: [
+    'Equipes e partidas',
+    'Equipas e partidas',
+    'Teams and matches',
+    'Equipos y partidas',
+    'Équipes et parties',
+  ],
   k_message: ['Mensagens', 'Mensagens', 'Messages', 'Mensajes', 'Messages'],
   k_moderation: ['Moderação', 'Moderação', 'Moderation', 'Moderación', 'Modération'],
   handle: ['Nome de usuário', 'Nome de utilizador', 'Username', 'Nombre de usuario', 'Nom d’utilisateur'],
@@ -1578,13 +1592,6 @@ const M = {
     'Nothing on this day.',
     'Nada este día.',
     'Rien ce jour-là.',
-  ],
-  watchNow: [
-    'Assistir juntos agora',
-    'Ver em conjunto agora',
-    'Watch together now',
-    'Ver juntos ahora',
-    'Regarder ensemble',
   ],
   enterRoom: [
     'Entrar na sala',

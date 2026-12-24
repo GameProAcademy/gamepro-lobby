@@ -130,6 +130,7 @@ try {
   const slug = 'arena-tatica';
   let topic = '';
   let roomPath = '';
+  let teamPath = '';
 
   await it('perfil completo mostra o popup de conquista uma única vez', async () => {
     await alice.goto(`${ORIGIN}/settings`);
@@ -168,7 +169,7 @@ try {
     await dlg.locator('select[name=game]').selectOption('cs2');
     await dlg.getByRole('button', { name: 'Criar comunidade' }).click();
     await alice.waitForURL(`**/c/${slug}`);
-    await alice.getByRole('button', { name: 'Criar tópico' }).click();
+    await alice.getByRole('button', { name: 'Abrir discussão' }).click();
     await field(dlg, 'Título').fill('Qual a melhor rotina para treinar utilitárias?');
     await field(dlg, 'Texto').fill(
       'Tenho uma hora por dia. Prefiro mapas do Premier e quero parar de errar as smokes básicas.',
@@ -178,7 +179,7 @@ try {
     topic = new URL(alice.url()).pathname;
     await bruno.goto(`${ORIGIN}/c/${slug}`);
     await bruno.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await bruno.getByRole('button', { name: 'Criar tópico' }).waitFor();
+    await bruno.getByRole('button', { name: 'Abrir discussão' }).waitFor();
     await bruno.goto(ORIGIN + topic);
     await field(bruno, 'Escreva sua resposta').fill(
       'Dez minutos por mapa, sempre as mesmas cinco smokes até sair no automático.',
@@ -269,7 +270,7 @@ try {
     );
   });
   await it('time: abre vaga, candidato é aceito', async () => {
-    await alice.goto(`${ORIGIN}/lfg`);
+    await alice.goto(`${ORIGIN}/play/matches`);
     await alice.getByRole('button', { name: 'Abrir vaga' }).click();
     const dlg = alice.getByRole('dialog');
     await field(dlg, 'Título').fill('Premier 18k, falta um suporte');
@@ -401,7 +402,7 @@ try {
     await bruno.goto(`${ORIGIN}/c/${slug}`);
     await bruno.getByRole('button', { name: 'Entrar', exact: true }).click(); // tinha sido banido e desbanido antes
     await bruno.getByRole('button', { name: 'Sair da comunidade' }).waitFor();
-    const room = await alice.locator('main aside a').first().getAttribute('href');
+    const room = await alice.getByRole('link', { name: 'general' }).getAttribute('href');
     await Promise.all([alice.goto(ORIGIN + room), bruno.goto(ORIGIN + room)]);
     await bruno.getByText('2 aqui agora').waitFor();
     await alice.getByTestId('pick').setInputFiles(photo);
@@ -447,21 +448,24 @@ try {
     await alice.getByRole('main').getByRole('button', { name: 'Adicionar amigo' }).click();
     await bruno.getByRole('button', { name: 'Aceitar' }).click();
     await alice.getByRole('button', { name: 'Remover amigo' }).waitFor();
-    await alice.goto(`${ORIGIN}/messages`);
-    await alice.getByRole('button', { name: 'Criar grupo' }).click();
+    await alice.goto(`${ORIGIN}/chat`);
+    await alice.getByRole('button', { name: 'Nova conversa' }).click();
     const dlg = alice.getByRole('dialog');
+    await dlg.getByRole('button', { name: 'Criar grupo' }).click();
     await field(dlg, 'Nome').fill('Quinteto de sexta');
     await dlg.getByRole('checkbox', { name: 'Bruno' }).check();
     await dlg.getByRole('button', { name: 'Criar grupo' }).click();
     await alice.getByRole('heading', { name: 'Quinteto de sexta' }).waitFor();
-    await bruno.goto(`${ORIGIN}/messages`);
+    await bruno.goto(`${ORIGIN}/messages`); // endereço antigo leva à central
+    await bruno.waitForURL(`${ORIGIN}/chat`);
+    await bruno.getByRole('button', { name: /^Grupos/ }).click();
     await bruno.getByText('Quinteto de sexta').click();
     await bruno.getByRole('button', { name: 'Pessoas do grupo' }).click();
     await bruno.getByRole('dialog').getByRole('button', { name: 'Sair do grupo' }).click();
     await bruno.getByText('Você deixa de ver as mensagens').waitFor();
     await bruno.getByRole('dialog').getByRole('button', { name: 'Sair do grupo' }).click();
-    await bruno.waitForURL(`${ORIGIN}/messages`);
-    await bruno.getByText('Quinteto de sexta').waitFor({ state: 'detached' });
+    await bruno.waitForURL('**/chat?area=*');
+    await bruno.getByText('Quinteto de sexta').first().waitFor({ state: 'detached' });
 
     await alice.goto(`${ORIGIN}/c/${slug}`);
     await alice.getByRole('tab', { name: 'Cargos' }).click();
@@ -482,6 +486,155 @@ try {
     await alice.getByRole('tab', { name: 'Cargos' }).click();
     await alice.screenshot({ path: `${SHOTS}/cargos-360.png` });
     await alice.setViewportSize({ width: 1440, height: 900 });
+  });
+  await it('jogar junto: fica disponível, é encontrado, monta equipe do zero, convida, conversa e publica vaga', async () => {
+    await bruno.goto(`${ORIGIN}/play`);
+    await bruno.getByRole('main').getByRole('button', { name: 'Ficar disponível' }).first().click();
+    const form = bruno.getByRole('dialog');
+    await form.getByLabel('Counter-Strike 2').check();
+    await field(form, 'Recado (opcional)').fill('Só partida séria hoje');
+    await form.getByText('Tenho microfone').click();
+    assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral na disponibilidade');
+    await form.getByRole('button', { name: 'Aparecer para jogar' }).click();
+    await form.waitFor({ state: 'detached' });
+    await bruno.getByText('Você está disponível').waitFor();
+    // Quem não tem equipe nenhuma encontra, escolhe e cria a equipe já com o convite.
+    await alice.goto(`${ORIGIN}/play?game=cs2`);
+    const card = alice.getByRole('main').getByRole('listitem').filter({ hasText: 'Só partida séria hoje' });
+    await card.waitFor();
+    await alice.waitForTimeout(600);
+    await alice.screenshot({ path: `${SHOTS}/jogar-1440.png` });
+    await alice.goto(`${ORIGIN}/play?game=valorant`);
+    await alice.getByText('Ninguém com esses filtros agora').waitFor();
+    await alice.goto(`${ORIGIN}/play?game=cs2`);
+    await card.getByRole('button', { name: 'Convidar' }).click();
+    await alice
+      .getByRole('link', { name: 'Montar equipe' })
+      .or(alice.getByRole('button', { name: 'Montar equipe' }))
+      .last()
+      .click();
+    await field(alice, 'Nome da equipe').fill('Lobos do Sul');
+    await alice.getByRole('button', { name: 'Criar equipe' }).click();
+    await alice.waitForURL(/\/play\/team\/[0-9a-f-]{36}$/);
+    teamPath = new URL(alice.url()).pathname;
+    await alice.getByText('Convite enviado').waitFor();
+    // O convite chega ao vivo e o aceite aparece na página aberta de quem convidou.
+    await bruno.goto(`${ORIGIN}/notifications`);
+    await bruno.getByRole('link', { name: /convidou você para uma equipe/ }).click();
+    await bruno.getByRole('button', { name: 'Entrar na equipe' }).click();
+    await alice.getByText('Convite enviado').waitFor({ state: 'detached' });
+    await alice.screenshot({ path: `${SHOTS}/equipe-1440.png` });
+    for (const p of [alice, bruno]) {
+      await p.getByRole('main').getByRole('link', { name: 'Chat da equipe' }).click();
+      await p.waitForURL('**/chat/*');
+    }
+    await alice.locator('#msg').fill('Bem-vindo aos Lobos!');
+    await alice.keyboard.press('Enter');
+    await bruno.getByRole('log').getByText('Bem-vindo aos Lobos!').waitFor();
+    // Vaga aberta pela equipe: quem é aceito entra nela, sem cadastro repetido.
+    await alice.goto(ORIGIN + teamPath);
+    await alice.getByRole('button', { name: 'Publicar vaga' }).click();
+    const dlg = alice.getByRole('dialog');
+    await field(dlg, 'Título').fill('Lobos procuram AWPer');
+    await dlg.getByRole('button', { name: 'Abrir vaga' }).click();
+    await alice.waitForURL('**/lfg/*-*');
+    await alice.getByText('quem for aceito já entra nela').waitFor();
+    const { rows } = await sql.query('select count(*)::int as n from teams');
+    assert.equal(rows[0].n, 1, 'uma equipe só');
+    await bruno.goto(`${ORIGIN}/play`);
+    await bruno.getByRole('button', { name: 'Desligar' }).click();
+    await bruno.getByText('Você está disponível').waitFor({ state: 'detached' });
+  });
+  await it('sala sem evento: pública na lista, privada só com convite, e encerrar tira de todos', async () => {
+    await alice.goto(`${ORIGIN}/watch`);
+    const open = async (name, visibility) => {
+      await alice.goto(`${ORIGIN}/watch`);
+      await alice.getByRole('button', { name: 'Criar sala agora' }).first().click();
+      const dlg = alice.getByRole('dialog');
+      await field(dlg, 'Link do vídeo ou canal').fill('https://youtu.be/dQw4w9WgXcQ');
+      await field(dlg, 'Nome da sala').fill(name);
+      await dlg.locator('select[name=visibility]').selectOption(visibility);
+      await dlg.getByRole('button', { name: 'Criar sala agora' }).click();
+      await alice.waitForURL('**/watch/room/*');
+      await alice.getByRole('heading', { name }).waitFor();
+      return new URL(alice.url()).pathname;
+    };
+    const pub = await open('Cinema aberto', 'public');
+    const priv = await open('Só os íntimos', 'private');
+    assert.equal(
+      (await sql.query('select count(*)::int as n from watch_parties where event_id is null')).rows[0].n,
+      2,
+    );
+    await bruno.goto(`${ORIGIN}/watch`);
+    await bruno.getByText('Cinema aberto').waitFor();
+    assert.equal(await bruno.getByText('Só os íntimos').count(), 0, 'sala privada na lista');
+    await bruno.goto(ORIGIN + priv);
+    await bruno.getByText('Isto não existe').waitFor();
+    await alice.getByRole('button', { name: 'Copiar link' }).click();
+    const link = await alice.evaluate(() => navigator.clipboard.readText());
+    assert.match(link, /\?code=/);
+    await bruno.goto(link);
+    await bruno.getByRole('button', { name: 'Entrar na sala' }).click();
+    await bruno.locator('#msg').fill('cheguei');
+    await bruno.keyboard.press('Enter');
+    await alice.getByRole('log').getByText('cheguei').waitFor();
+    await alice.goto(ORIGIN + pub);
+    await alice.getByRole('button', { name: 'Encerrar sala' }).click();
+    await alice.getByRole('dialog').getByRole('button', { name: 'Encerrar sala' }).click();
+    await bruno.goto(`${ORIGIN}/watch`);
+    await bruno.getByRole('heading', { name: 'Assistir Juntos' }).waitFor();
+    await bruno.waitForTimeout(500);
+    assert.equal(await bruno.getByText('Cinema aberto').count(), 0, 'sala encerrada na lista');
+  });
+  await it('navegação: três áreas, central de Chat com três abas e endereços antigos preservados', async () => {
+    await alice.goto(ORIGIN);
+    const menu = alice.locator('aside').first();
+    for (const name of ['Início', 'Jogar Junto', 'Chat', 'Comunidades', 'Assistir Juntos', 'Eventos'])
+      await menu.getByRole('navigation', { name: 'Lobby' }).getByRole('link', { name }).waitFor();
+    for (const name of ['Meu perfil', 'Amigos', 'Meu progresso', 'Notificações', 'Configurações'])
+      await menu.getByRole('navigation', { name: 'Minha área' }).getByRole('link', { name }).waitFor();
+    for (const [from, to] of [
+      ['/forum?game=cs2', '/discussions?game=cs2'],
+      ['/lfg', '/play/matches'],
+      ['/messages', '/chat'],
+      ['/achievements', '/progress/achievements'],
+      ['/ranking', '/progress/ranking'],
+    ]) {
+      const res = await fetch(ORIGIN + from, { redirect: 'manual' });
+      assert.equal(res.status, 301, from);
+      assert.equal(res.headers.get('location'), to);
+    }
+    await alice.goto(`${ORIGIN}/chat`);
+    for (const name of [/^Diretas/, /^Grupos/, /^Canais/]) await alice.getByRole('button', { name }).click();
+    await alice
+      .getByRole('main')
+      .getByRole('link', { name: /general/ })
+      .first()
+      .click();
+    await alice.waitForURL('**/chat/*');
+    await alice.locator('#msg').waitFor();
+    await alice.screenshot({ path: `${SHOTS}/central-1440.png` });
+    // Marcar um aviso como lido não mexe nos outros.
+    const unread = async () =>
+      (
+        await sql.query(
+          `select count(*)::int as n from notifications n join users u on u.id = n.user_id where u.handle = 'alice' and n.read_at is null`,
+        )
+      ).rows[0].n;
+    const before = await unread();
+    assert.ok(before > 1, 'sem avisos para testar');
+    await alice.goto(`${ORIGIN}/notifications`);
+    await alice.getByRole('button', { name: 'Marcar como lida' }).first().click();
+    for (let i = 0; (await unread()) === before; i++) {
+      assert.ok(i < 30, 'aviso não foi marcado');
+      await alice.waitForTimeout(100);
+    }
+    assert.equal(await unread(), before - 1);
+    await alice.getByRole('button', { name: 'Marcar todas como lidas' }).click();
+    for (let i = 0; await unread(); i++) {
+      assert.ok(i < 30, 'sobrou aviso');
+      await alice.waitForTimeout(100);
+    }
   });
   await it('assistir juntos: o anfitrião comanda, quem chega depois cai no ponto certo, e quem pausa sai do ritmo', async () => {
     // Dublê do player do YouTube, no endereço oficial: prova a nossa sincronia e a CSP, não o serviço deles.
@@ -523,15 +676,28 @@ try {
         }),
     );
     assert.equal(loose, 'barrado');
-    await alice.getByRole('button', { name: 'Assistir juntos agora' }).click();
+    await alice.goto(`${ORIGIN}/watch`);
+    await alice.getByRole('button', { name: 'Criar sala agora' }).first().click();
     const dlg = alice.getByRole('dialog');
-    await field(dlg, 'Título').fill('Revendo a final');
     await field(dlg, 'Link do vídeo ou canal').fill('https://golpe.example/x');
-    await dlg.getByRole('button', { name: 'Assistir juntos agora' }).click();
+    await dlg.getByRole('button', { name: 'Criar sala agora' }).click();
     await alice.getByText('Use o link de um vídeo do YouTube').waitFor();
-    await field(dlg, 'Link do vídeo ou canal').fill('https://youtu.be/dQw4w9WgXcQ');
-    await dlg.getByRole('button', { name: 'Assistir juntos agora' }).click();
-    await alice.waitForURL(/\/watch\//);
+    // Sala de evento: o mesmo motor da sala independente, com data e lista de presença.
+    const made = await alice.evaluate(async () => {
+      const t = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+      const r = await fetch('/api/events', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'watch_party',
+          title: 'Revendo a final',
+          media: 'https://youtu.be/dQw4w9WgXcQ',
+          dates: [{ startsAt: t(0), endsAt: t(3) }],
+        }),
+      });
+      return (await r.json()).id;
+    });
+    await alice.goto(`${ORIGIN}/watch/${made}`);
     const url = alice.url();
     await alice.getByRole('button', { name: 'Carregar o vídeo' }).click();
     await alice.getByText('Você controla').waitFor();
@@ -539,7 +705,7 @@ try {
     await alice.evaluate(() => window.fake.set(true, 100));
 
     await bruno.goto(url);
-    await bruno.getByRole('button', { name: 'Participar' }).click();
+    await bruno.getByRole('button', { name: 'Entrar na sala' }).click();
     await bruno.getByRole('button', { name: 'Carregar o vídeo' }).click();
     await until(
       bruno,
@@ -708,7 +874,7 @@ try {
     await field(dlg, 'Meta').fill('30');
     await dlg.getByRole('button', { name: 'Salvar' }).click();
     await carla.getByText('Publique 30 respostas').waitFor();
-    await bruno.goto(`${ORIGIN}/achievements`);
+    await bruno.goto(`${ORIGIN}/achievements`); // endereço antigo
     await bruno.getByText('Publique 30 respostas').waitFor();
     await carla.getByRole('tab', { name: 'Saúde' }).click();
     await carla.getByText('Limites gratuitos').waitFor();
@@ -797,8 +963,8 @@ try {
       text: 'Texto sugerido pela IA.',
       tags: ['mirage'],
     });
-    await alice.goto(`${ORIGIN}/forum`);
-    await alice.getByRole('button', { name: 'Criar tópico' }).click();
+    await alice.goto(`${ORIGIN}/discussions`);
+    await alice.getByRole('button', { name: 'Abrir discussão' }).click();
     const box = alice.getByRole('dialog');
     await box.getByRole('button', { name: 'Escrever com ajuda da IA' }).click();
     await box.getByLabel('Conte em poucas palavras').fill('quero dica de mirage meio');
@@ -1134,7 +1300,12 @@ try {
       return page.locator('main ul a').first().getAttribute('href');
     };
     const event = await first(alice, '/events');
-    const watch = (await sql.query('select event_id as id from watch_parties limit 1')).rows[0].id;
+    const watch = (
+      await sql.query('select event_id as id from watch_parties where event_id is not null limit 1')
+    ).rows[0].id;
+    const salon = (
+      await sql.query(`select id from watch_parties where event_id is null and closed_at is null limit 1`)
+    ).rows[0].id;
     const room = (await sql.query(`select id from conversations where kind = 'channel' limit 1`)).rows[0].id;
     for (const [page, width, routes] of [
       [
@@ -1144,19 +1315,29 @@ try {
           '/',
           '/communities',
           `/c/${slug}`,
-          `/c/${slug}/chat/${room}`,
-          '/forum',
+          `/chat/${room}`,
+          `/c/${slug}?tab=discussions`,
+          `/c/${slug}?tab=memberList`,
+          '/discussions',
           '/search?q=arena',
           topic,
-          '/lfg',
+          '/play',
+          '/play/team',
+          '/play/matches',
+          teamPath,
+          '/watch',
           '/events',
           event,
           `/watch/${watch}`,
+          `/watch/room/${salon}`,
           '/games',
-          '/messages',
+          '/games/cs2',
+          '/chat',
           '/friends',
-          '/achievements',
-          '/ranking',
+          '/progress',
+          '/progress/achievements',
+          '/progress/ranking',
+          '/progress/history',
           '/assistant',
           '/settings',
           '/notifications',
@@ -1167,14 +1348,32 @@ try {
       [
         guest,
         390,
-        ['/', '/communities', `/c/${slug}`, '/forum', '/search?q=arena', topic, '/events', '/games'],
+        [
+          '/',
+          '/play',
+          '/watch',
+          '/communities',
+          `/c/${slug}`,
+          '/discussions',
+          topic,
+          '/events',
+          '/games/cs2',
+        ],
       ],
-      [alice, 390, ['/', `/c/${slug}/chat/${room}`, '/lfg', '/settings', '/achievements']],
+      [
+        alice,
+        390,
+        ['/', `/chat/${room}`, '/play', '/play/team', teamPath, '/watch', '/progress', '/settings'],
+      ],
     ]) {
       await page.setViewportSize({ width, height: 900 });
       for (const r of routes) {
         await page.goto(r.startsWith('http') ? r : ORIGIN + r);
-        await page.locator('main h1').first().waitFor({ state: 'attached' });
+        await page
+          .locator('main h1')
+          .first()
+          .waitFor({ state: 'attached' })
+          .catch(() => found.push(`${r}: sem título`));
         await page.waitForLoadState('networkidle').catch(() => {});
         await page.waitForTimeout(500);
         found.push(...(await audit(page)).map((v) => `${r} ${width}px ${v}`));
@@ -1185,7 +1384,10 @@ try {
     for (const [path, name] of [
       ['/communities', 'Criar comunidade'],
       ['/events', 'Criar evento'],
-      ['/lfg', 'Abrir vaga'],
+      ['/play/matches', 'Abrir vaga'],
+      ['/watch', 'Criar sala agora'],
+      ['/play', 'Ficar disponível'],
+      ['/chat', 'Nova conversa'],
     ]) {
       await alice.goto(ORIGIN + path);
       await alice.getByRole('button', { name }).first().click();
@@ -1196,28 +1398,36 @@ try {
   });
   const routes = [
     '/',
-    '/forum',
-    '/search?q=a%20t%C3%A1tica',
-    '/search?q=arena',
+    '/play',
+    '/play/team',
+    '/play/matches',
+    teamPath,
+    '/chat',
     '/communities',
     `/c/${slug}`,
+    `/c/${slug}?tab=discussions`,
+    `/c/${slug}?tab=chat`,
+    '/discussions',
     topic,
-    '/lfg',
-    '/events',
     '/games',
-    '/achievements',
+    '/games/cs2',
+    '/watch',
+    '/events',
+    '/search?q=a%20t%C3%A1tica',
     '/friends',
-    '/ranking',
+    '/progress',
+    '/progress/achievements',
+    '/progress/ranking',
+    '/progress/history',
+    '/notifications',
     '/assistant',
     '/settings',
-    '/notifications',
     '/rules',
-    '/messages',
     '/u/alice',
   ];
-  await it('sem rolagem lateral em 6 larguras, visitante e conectado, em 5 idiomas', async () => {
+  await it('sem rolagem lateral em 9 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
-    for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+    for (const width of [360, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
       await alice.setViewportSize({ width, height: 900 });
       for (const r of routes) {
         await alice.goto(ORIGIN + r);
@@ -1239,7 +1449,7 @@ try {
         await alice.locator('main ul li').first().waitFor();
         await alice.waitForTimeout(700);
         await alice.screenshot({ path: `${SHOTS}/inicio-${width}.png` });
-        await alice.goto(`${ORIGIN}/achievements`);
+        await alice.goto(`${ORIGIN}/progress/achievements`);
         await alice.locator('main ul li').first().waitFor();
         await alice.screenshot({ path: `${SHOTS}/conquistas-${width}.png` });
       }

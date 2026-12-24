@@ -376,3 +376,109 @@ export function AiAdmin() {
     </Load>
   );
 }
+
+/** Pergunta à IA no próprio lugar: no Início, sobre o Lobby; numa comunidade, só sobre ela. */
+export function AskHelp({ community }: { community?: string }) {
+  const t = useT();
+  const me = useMe();
+  const ai = useAi<{ answer: string | null; topics: { id: number; title: string }[] }>('/api/ai/ask');
+  if (!me) return null;
+  const d = ai.data;
+  return (
+    <section>
+      <h2 className="mb-3 flex items-center gap-2 text-xl">
+        <Bot size={20} className="text-lime" />
+        {t('assistant')}
+      </h2>
+      <div className="panel grid gap-4 p-4">
+        <p className="text-dim">{t(community ? 'aiHereCommunity' : 'aiHere')}</p>
+        {me.ai ? (
+          <Form
+            action={t('aiAsk')}
+            onSubmit={(f) => ai.ask({ question: str(f, 'question'), community: community ?? null })}
+          >
+            <Field label={t('aiQuestion')}>
+              <input name="question" className="field" required minLength={5} maxLength={300} />
+            </Field>
+          </Form>
+        ) : (
+          <Link to="/assistant" className="btn-soft justify-self-start">
+            {t('aiKnow')}
+          </Link>
+        )}
+        {d && !ai.busy && (
+          <Made note={d.answer ? 'aiMade' : 'aiPublicOnly'}>
+            <Text>{d.answer ?? t('aiNone')}</Text>
+            {d.topics.map((x) => (
+              <Link key={x.id} to={`/t/${x.id}`} className="font-medium hover:text-lime">
+                {x.title}
+              </Link>
+            ))}
+          </Made>
+        )}
+      </div>
+    </section>
+  );
+}
+export interface Wanted {
+  game: string | null;
+  rank: string | null;
+  role: string | null;
+  region: string | null;
+  mode: string | null;
+  language: string | null;
+  style: string | null;
+  now: boolean;
+  mic: boolean;
+}
+/** Descrição livre vira filtros, que a pessoa vê e muda. A IA não vê jogador nenhum. */
+export function PlayerHelp({ onFilters }: { onFilters: (f: Wanted) => void }) {
+  const t = useT();
+  const act = useAct();
+  const [busy, setBusy] = useState(false);
+  const send = useSend((want: string) => api<Wanted>('/api/ai/players', 'POST', { want }), ['/api/ai']);
+  return (
+    <form
+      className="mb-4 flex flex-wrap items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const want = str(new FormData(e.currentTarget), 'want');
+        setBusy(true);
+        void act(async () => onFilters(await send.mutateAsync(want))).then(() => setBusy(false));
+      }}
+    >
+      <label className="min-w-60 flex-1">
+        <span className="label">{t('aiPlayers')}</span>
+        <input
+          name="want"
+          className="field"
+          required
+          minLength={5}
+          maxLength={300}
+          placeholder={t('aiPlayersHint')}
+        />
+      </label>
+      <button className="btn-soft" disabled={busy}>
+        {busy ? <LoaderCircle size={18} className="animate-spin" /> : <Bot size={18} />}
+        {t('aiFill')}
+      </button>
+    </form>
+  );
+}
+export function ProgressHelp() {
+  const t = useT();
+  const ai = useAi<{ summary: string; tips: string[] }>('/api/ai/progress');
+  const d = ai.data;
+  return d ? (
+    <Made note="aiMade">
+      <Text>{d.summary}</Text>
+      <Points list={d.tips} />
+    </Made>
+  ) : (
+    <div>
+      <AskButton busy={ai.busy} onClick={() => void ai.ask()}>
+        {t('aiProgress')}
+      </AskButton>
+    </div>
+  );
+}

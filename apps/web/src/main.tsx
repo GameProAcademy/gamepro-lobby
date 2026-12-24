@@ -6,78 +6,149 @@ import {
   Bell,
   CalendarDays,
   Castle,
-  Gamepad2,
   House,
   LogOut,
-  Mail,
   Menu,
   Search as SearchIcon,
   MessagesSquare,
+  MonitorPlay,
   Settings,
   ScrollText,
   ShieldCheck,
   Swords,
   Trophy,
-  Award,
   Bot,
   UserRound,
   Users,
 } from 'lucide-react';
-import { lazy, StrictMode, Suspense, use, useEffect, useState } from 'react';
+import { lazy, StrictMode, Suspense, use, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  NavLink,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router';
 import { api, openSocket, queryClient, signIn, useApi, useMe, type Me } from './api';
 import { Celebrations } from './celebrate';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
 import './styles.css';
-import { Avatar, Loading, Modal, Toasts, useAct, XpBar } from './ui';
+import { Avatar, Loading, Modal, Toasts, useAct } from './ui';
 
 const forum = () => import('./pages/forum');
 const community = () => import('./pages/community');
 const people = () => import('./pages/people');
 const play = () => import('./pages/play');
-const Home = lazy(() => forum().then((m) => ({ default: m.Home })));
+const together = () => import('./pages/together');
+const games = () => import('./pages/games');
+const watch = () => import('./pages/watch');
+const Home = lazy(() => import('./pages/home').then((m) => ({ default: m.Home })));
 const Forum = lazy(() => forum().then((m) => ({ default: m.Forum })));
 const Topic = lazy(() => forum().then((m) => ({ default: m.Topic })));
 const Communities = lazy(() => community().then((m) => ({ default: m.Communities })));
 const Community = lazy(() => community().then((m) => ({ default: m.Community })));
 const Invite = lazy(() => community().then((m) => ({ default: m.Invite })));
-const Chat = lazy(() => import('./pages/chat').then((m) => ({ default: m.Chat })));
-const Inbox = lazy(() => import('./pages/chat').then((m) => ({ default: m.Inbox })));
+const ChatHub = lazy(() => import('./pages/chat').then((m) => ({ default: m.ChatHub })));
 const Profile = lazy(() => people().then((m) => ({ default: m.Profile })));
 const Friends = lazy(() => people().then((m) => ({ default: m.Friends })));
-const Achievements = lazy(() => people().then((m) => ({ default: m.Achievements })));
-const Ranking = lazy(() => people().then((m) => ({ default: m.Ranking })));
+const Progress = lazy(() => import('./pages/progress').then((m) => ({ default: m.Progress })));
 const SettingsPage = lazy(() => people().then((m) => ({ default: m.SettingsPage })));
 const Notifications = lazy(() => people().then((m) => ({ default: m.Notifications })));
-const LfgPage = lazy(() => play().then((m) => ({ default: m.LfgPage })));
+const Play = lazy(() => together().then((m) => ({ default: m.Play })));
+const TeamDetail = lazy(() => together().then((m) => ({ default: m.TeamDetail })));
 const LfgDetail = lazy(() => play().then((m) => ({ default: m.LfgDetail })));
 const Events = lazy(() => play().then((m) => ({ default: m.Events })));
 const EventDetail = lazy(() => play().then((m) => ({ default: m.EventDetail })));
-const Watch = lazy(() => import('./pages/watch').then((m) => ({ default: m.Watch })));
-const Games = lazy(() => play().then((m) => ({ default: m.Games })));
+const WatchLobby = lazy(() => watch().then((m) => ({ default: m.WatchLobby })));
+const Watch = lazy(() => watch().then((m) => ({ default: m.Watch })));
+const WatchRoom = lazy(() => watch().then((m) => ({ default: m.WatchRoom })));
+const Games = lazy(() => games().then((m) => ({ default: m.Games })));
+const GamePage = lazy(() => games().then((m) => ({ default: m.GamePage })));
 const Assistant = lazy(() => import('./ai').then((m) => ({ default: m.Assistant })));
 const Appeals = lazy(() => import('./pages/appeals').then((m) => ({ default: m.Appeals })));
 const Search = lazy(() => import('./pages/search').then((m) => ({ default: m.Search })));
 const Rules = lazy(() => import('./pages/rules').then((m) => ({ default: m.Rules })));
 const Admin = lazy(() => import('./pages/admin').then((m) => ({ default: m.Admin })));
 
-type Item = { to: string; key: Key; icon: typeof House; auth?: boolean };
-const NAV: Item[] = [
+type Item = {
+  to: string;
+  key: Key;
+  icon: typeof House;
+  auth?: boolean;
+  /** Outros endereços da mesma área. */
+  also?: RegExp;
+  count?: (me: Me) => number;
+};
+const GLOBAL: Item[] = [
   { to: '/', key: 'home', icon: House },
-  { to: '/communities', key: 'communities', icon: Castle },
-  { to: '/forum', key: 'forum', icon: MessagesSquare },
-  { to: '/lfg', key: 'lfg', icon: Swords },
+  { to: '/play', key: 'play', icon: Swords, also: /^\/lfg\// },
+  { to: '/chat', key: 'chat', icon: MessagesSquare, count: (me) => me.chats },
+  { to: '/communities', key: 'communities', icon: Castle, also: /^\/(discussions|games|c|t)(\/|$)/ },
+  { to: '/watch', key: 'watchTogether', icon: MonitorPlay },
   { to: '/events', key: 'events', icon: CalendarDays },
-  { to: '/games', key: 'games', icon: Gamepad2 },
-  { to: '/messages', key: 'messages', icon: Mail, auth: true },
-  { to: '/friends', key: 'friends', icon: Users, auth: true },
-  { to: '/achievements', key: 'achievements', icon: Award, auth: true },
-  { to: '/ranking', key: 'ranking', icon: Trophy, auth: true },
-  { to: '/assistant', key: 'assistant', icon: Bot, auth: true },
+];
+const MINE: Item[] = [
+  { to: '/friends', key: 'friends', icon: Users },
+  { to: '/progress', key: 'myProgress', icon: Trophy },
+  { to: '/notifications', key: 'notifications', icon: Bell, count: (me) => me.unread },
+  { to: '/settings', key: 'settings', icon: Settings },
 ];
 const item = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-11 items-center gap-3 rounded-lg px-3 font-medium transition-colors duration-300 ${isActive ? 'bg-raise text-lime' : 'text-dim hover:bg-raise/60 hover:text-text'}`;
+
+function NavItem({ n, me, onGo }: { n: Item; me: Me | null; onGo?: () => void }) {
+  const t = useT();
+  const { pathname } = useLocation();
+  const count = me && n.count ? n.count(me) : 0;
+  return (
+    <NavLink
+      to={n.to}
+      end={n.to === '/'}
+      onClick={onGo}
+      className={({ isActive }) => item({ isActive: isActive || Boolean(n.also?.test(pathname)) })}
+    >
+      <n.icon size={20} />
+      <span className="min-w-0 flex-1 truncate">{t(n.key)}</span>
+      {count > 0 && <span className="count">{count > 99 ? '99+' : count}</span>}
+    </NavLink>
+  );
+}
+/** Dois blocos com nomes claros: o que é de todos e o que é meu. */
+function Menus({ me, onGo }: { me: Me | null; onGo?: () => void }) {
+  const t = useT();
+  const go = onGo ? { onGo } : {};
+  return (
+    <>
+      <nav aria-label={t('navLobby')} className="grid gap-0.5">
+        {GLOBAL.map((n) => (
+          <NavItem key={n.to} n={n} me={me} {...go} />
+        ))}
+      </nav>
+      {me && (
+        <nav aria-label={t('navMine')} className="mt-5 grid gap-0.5">
+          <p aria-hidden className="px-3 pb-1 text-sm text-dim">
+            {t('navMine')}
+          </p>
+          <NavItem n={{ to: `/u/${me.handle}`, key: 'myProfile', icon: UserRound }} me={me} {...go} />
+          {MINE.map((n) => (
+            <NavItem key={n.to} n={n} me={me} {...go} />
+          ))}
+        </nav>
+      )}
+      <nav aria-label={t('navTools')} className="mt-5 grid gap-0.5 border-t border-line/60 pt-3">
+        {me && <NavItem n={{ to: '/assistant', key: 'assistant', icon: Bot }} me={me} {...go} />}
+        {me?.staff_role && <NavItem n={{ to: '/admin', key: 'admin', icon: ShieldCheck }} me={me} {...go} />}
+        <NavItem n={{ to: '/rules', key: 'rulesNav', icon: ScrollText }} me={me} {...go} />
+      </nav>
+    </>
+  );
+}
 
 const FLAGS: Record<Locale, [string, string]> = {
   'pt-BR': ['br', 'Português (Brasil)'],
@@ -139,6 +210,7 @@ function Shell() {
           refresh('/api/celebrations');
           refresh('/api/me');
           refresh('/api/progress');
+          refresh('/api/notifications');
         }
         if (e.t === 'notify') {
           refresh('/api/notifications');
@@ -148,11 +220,16 @@ function Shell() {
           refresh('/api/friends');
           refresh('/api/users/');
           refresh('/api/lfg');
+          refresh('/api/teams');
           refresh('/api/events');
           refresh('/api/appeals');
           refresh('/api/reports');
         }
-        if (e.t === 'dm') refresh('/api/conversations');
+        if (e.t === 'dm') {
+          refresh('/api/conversations');
+          refresh('/api/me');
+          refresh('/api/teams');
+        }
       },
     });
     return () => s.close();
@@ -171,67 +248,28 @@ function Shell() {
     window.addEventListener('keydown', open);
     return () => window.removeEventListener('keydown', open);
   }, [go]);
-  const nav = NAV.filter((n) => !n.auth || me);
   const signOut = () =>
     act(async () => {
       await turnOff().catch(() => {});
       location.href = (await api<{ url: string }>('/auth/logout', 'POST')).url;
     });
-  const extra = (
-    <>
-      {me && (
-        <NavLink to={`/u/${me.handle}`} className={item}>
-          <UserRound size={20} />
-          {me.name}
-        </NavLink>
-      )}
-      {me && (
-        <NavLink to="/settings" className={item}>
-          <Settings size={20} />
-          {t('settings')}
-        </NavLink>
-      )}
-      {me?.staff_role && (
-        <NavLink to="/admin" className={item}>
-          <ShieldCheck size={20} />
-          {t('admin')}
-        </NavLink>
-      )}
-      <NavLink to="/rules" className={item}>
-        <ScrollText size={20} />
-        {t('rulesNav')}
-      </NavLink>
-      {me && (
-        <button className={item({ isActive: false })} onClick={() => void signOut()}>
-          <LogOut size={20} />
-          {t('signOut')}
-        </button>
-      )}
-    </>
+  const leave = me && (
+    <button className={`${item({ isActive: false })} w-full`} onClick={() => void signOut()}>
+      <LogOut size={20} />
+      {t('signOut')}
+    </button>
   );
   return (
     <div className="mx-auto min-h-dvh max-w-[1840px] lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
       <a href="#main" className="btn-main fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">
         {t('skip')}
       </a>
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto border-r border-line/60 p-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-line/60 bg-coal/60 p-4 lg:flex">
         <Logo />
-        <nav aria-label="Lobby" className="mt-5 grid gap-1">
-          {nav.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.to === '/'} className={item}>
-              <n.icon size={20} />
-              {t(n.key)}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="mt-auto grid gap-1 pt-4">
-          {me && (
-            <Link to="/achievements" className="mb-2 block rounded-lg bg-raise/50 p-3 hover:bg-raise">
-              <XpBar xp={me.xp} />
-            </Link>
-          )}
-          {extra}
+        <div className="mt-5">
+          <Menus me={me} />
         </div>
+        <div className="mt-auto pt-4">{leave}</div>
       </aside>
       <div className="min-w-0">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-1 border-b border-line/60 bg-ink/85 px-4 backdrop-blur-lg lg:px-8">
@@ -321,33 +359,35 @@ function Shell() {
               </Link>
             </p>
           )}
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
+          <div key={pathname.split('/')[1]} className="page-in">
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </div>
         </main>
       </div>
       <nav
         aria-label="Lobby"
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-coal/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg lg:hidden"
       >
-        {[NAV[0], NAV[1], NAV[2], me ? NAV[6] : NAV[3]].map(
-          (n) =>
-            n && (
-              <NavLink
-                key={n.to}
-                to={n.to}
-                end={n.to === '/'}
-                className={({ isActive }) =>
-                  `grid min-h-15 min-w-0 content-center justify-items-center gap-1 px-1 text-xs ${isActive ? 'text-lime' : 'text-dim'}`
-                }
-              >
-                <n.icon size={21} />
-                <span className="max-w-full truncate">{t(n.key)}</span>
-              </NavLink>
-            ),
-        )}
+        {GLOBAL.slice(0, 4).map((n) => (
+          <NavLink
+            key={n.to}
+            to={n.to}
+            end={n.to === '/'}
+            className={({ isActive }) =>
+              `relative grid min-h-15 min-w-0 content-center justify-items-center gap-1 text-[0.6875rem] tracking-tight ${isActive || n.also?.test(pathname) ? 'text-lime' : 'text-dim'}`
+            }
+          >
+            <n.icon size={21} />
+            <span className="max-w-full truncate">{t(n.key === 'play' ? 'playShort' : n.key)}</span>
+            {!!(me && n.count?.(me)) && (
+              <span className="count absolute top-1.5 left-1/2 ml-1.5">{n.count(me)}</span>
+            )}
+          </NavLink>
+        ))}
         <button
-          className="grid min-h-15 content-center justify-items-center gap-1 text-xs text-dim"
+          className="grid min-h-15 content-center justify-items-center gap-1 text-[0.6875rem] tracking-tight text-dim"
           onClick={() => setMenu(true)}
         >
           <Menu size={21} />
@@ -356,24 +396,12 @@ function Shell() {
       </nav>
       {menu && (
         <Modal title={t('more')} onClose={() => setMenu(false)}>
-          <nav className="grid gap-1">
-            {me && (
-              <div className="mb-3">
-                <XpBar xp={me.xp} />
-              </div>
-            )}
-            <NavLink to="/search" className={item}>
-              <SearchIcon size={20} />
-              {t('searchLobby')}
-            </NavLink>
-            {nav.slice(3).map((n) => (
-              <NavLink key={n.to} to={n.to} className={item}>
-                <n.icon size={20} />
-                {t(n.key)}
-              </NavLink>
-            ))}
-            {extra}
-          </nav>
+          <NavLink to="/search" className={`${item({ isActive: false })} mb-3`}>
+            <SearchIcon size={20} />
+            {t('searchLobby')}
+          </NavLink>
+          <Menus me={me} />
+          <div className="mt-3">{leave}</div>
         </Modal>
       )}
       {me && <Celebrations />}
@@ -420,31 +448,51 @@ function Root() {
         <Routes>
           <Route element={<Shell />}>
             <Route index element={<Home />} />
-            <Route path="forum" element={<Forum />} />
+            <Route path="discussions" element={<Forum />} />
             <Route path="t/:id" element={<Topic />} />
             <Route path="communities" element={<Communities />} />
             <Route path="c/:slug" element={<Community />} />
-            <Route path="c/:slug/chat/:id" element={<Chat />} />
+            <Route path="c/:slug/chat/:id" element={<ToChat />} />
             <Route path="invite/:code" element={<Invite />} />
-            <Route path="messages" element={<Inbox />} />
-            <Route path="messages/:id" element={<Chat />} />
+            <Route path="chat/:id?" element={<ChatHub />} />
+            <Route path="messages/:id" element={<ToChat />} />
             <Route path="u/:handle" element={<Profile />} />
             <Route path="friends" element={<Friends />} />
-            <Route path="achievements" element={<Achievements />} />
-            <Route path="ranking" element={<Ranking />} />
+            <Route path="progress/:area?" element={<Progress />} />
             <Route path="assistant" element={<Assistant />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="notifications" element={<Notifications />} />
-            <Route path="lfg" element={<LfgPage />} />
+            <Route path="play/:area?" element={<Play />} />
+            <Route path="play/team/:id" element={<TeamDetail />} />
             <Route path="lfg/:id" element={<LfgDetail />} />
             <Route path="events" element={<Events />} />
             <Route path="events/:id" element={<EventDetail />} />
-            <Route path="watch/:id" element={<WatchDoor />} />
+            <Route path="watch" element={<WatchLobby />} />
+            <Route
+              path="watch/:id"
+              element={
+                <WatchDoor>
+                  <Watch />
+                </WatchDoor>
+              }
+            />
+            <Route
+              path="watch/room/:id"
+              element={
+                <WatchDoor>
+                  <WatchRoom />
+                </WatchDoor>
+              }
+            />
             <Route path="games" element={<Games />} />
+            <Route path="games/:id" element={<GamePage />} />
             <Route path="appeals" element={<Appeals />} />
             <Route path="search" element={<Search />} />
             <Route path="rules" element={<Rules />} />
             <Route path="admin" element={<Admin />} />
+            {Object.entries(MOVED).map(([from, to]) => (
+              <Route key={from} path={from} element={<Moved to={to} />} />
+            ))}
             <Route path="*" element={<Missing />} />
           </Route>
         </Routes>
@@ -457,11 +505,27 @@ function Root() {
  * Quem chega navegando pelo app precisa carregar esse documento de verdade.
  */
 const bornInRoom = location.pathname.startsWith('/watch/');
-function WatchDoor() {
+function WatchDoor({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!bornInRoom) location.reload();
   }, []);
-  return bornInRoom ? <Watch /> : <Loading />;
+  return bornInRoom ? children : <Loading />;
+}
+/** Endereços da versão 1 que ainda chegam por avisos antigos e links salvos, com os filtros que tinham. */
+const MOVED = {
+  forum: '/discussions',
+  lfg: '/play/matches',
+  messages: '/chat',
+  achievements: '/progress/achievements',
+  ranking: '/progress/ranking',
+};
+function Moved({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={to + search} replace />;
+}
+function ToChat() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/chat/${id}`} replace />;
 }
 function Missing() {
   const t = useT();

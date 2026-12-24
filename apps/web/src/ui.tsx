@@ -10,8 +10,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Link } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import { api, ApiFailure, signIn, useGames, type Card } from './api';
+import { Art } from './art';
 import { hasKey, LocaleContext, useDates, useT, type Key } from './i18n';
 
 // ───────── Avisos curtos
@@ -213,10 +214,10 @@ export function Tabs<K extends Key>({
   const t = useT();
   return (
     <div className="mb-4 flex flex-wrap items-center gap-1 border-b border-line/70">
-      {/* `contents`: só as abas são da lista; busca e botões ao lado não. Setas andam entre elas. */}
+      {/* Só as abas são da lista; busca e botões ao lado não. Setas andam entre elas. */}
       <div
         role="tablist"
-        className="contents"
+        className="flex max-w-full overflow-x-auto"
         onKeyDown={(e) => {
           const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
           const tabs = [...e.currentTarget.children] as HTMLElement[];
@@ -231,7 +232,7 @@ export function Tabs<K extends Key>({
             role="tab"
             aria-selected={value === k}
             onClick={() => onChange(k)}
-            className={`min-h-11 border-b-2 px-3 font-medium transition-colors duration-300 ${value === k ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`}
+            className={`min-h-11 shrink-0 border-b-2 px-3 font-medium whitespace-nowrap transition-colors duration-300 ${value === k ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`}
           >
             {t(k)}
           </button>
@@ -241,6 +242,80 @@ export function Tabs<K extends Key>({
     </div>
   );
 }
+/** Partes de uma mesma área, cada uma com o próprio endereço. */
+export function Areas({ label, list }: { label: string; list: { to: string; key: Key; count?: number }[] }) {
+  const t = useT();
+  return (
+    <nav aria-label={label} className="mb-6 flex gap-1 overflow-x-auto border-b border-line/70">
+      {list.map((a) => (
+        <NavLink
+          key={a.to}
+          to={a.to}
+          end
+          className={({ isActive }) =>
+            `flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 font-medium whitespace-nowrap transition-colors duration-300 ${isActive ? 'border-lime text-text' : 'border-transparent text-dim hover:text-text'}`
+          }
+        >
+          {t(a.key)}
+          {!!a.count && <span className="count">{a.count}</span>}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+/** Abertura de uma área: cenário, título e o que dá para fazer ali. */
+export function Banner({
+  art = 'arena',
+  accent,
+  title,
+  text,
+  children,
+}: {
+  art?: string;
+  accent?: string;
+  title: string;
+  text?: string;
+  children?: ReactNode;
+}) {
+  useEffect(() => {
+    document.title = `${title} · GamePro Lobby`;
+  }, [title]);
+  return (
+    <header className="relative isolate mb-6 overflow-hidden rounded-2xl border border-line">
+      <Art id={art} {...(accent ? { accent } : {})} className="scene -z-10" />
+      <div className="veil-side -z-10" />
+      <div className="grid gap-4 p-5 sm:p-8 lg:min-h-52 lg:content-end">
+        <div className="max-w-[62ch]">
+          <h1 className="text-3xl sm:text-4xl">{title}</h1>
+          {text && <p className="mt-2 text-lg text-text/80">{text}</p>}
+        </div>
+        {children && <div className="flex flex-wrap items-center gap-3">{children}</div>}
+      </div>
+    </header>
+  );
+}
+/** Título de seção com caminho para ver tudo. */
+export function Head({ title, to, more }: { title: string; to?: string; more?: string }) {
+  const t = useT();
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-4">
+      <h2 className="text-xl">{title}</h2>
+      {to && (
+        <Link to={to} className="shrink-0 text-sm text-dim hover:text-lime">
+          {more ?? t('seeAll')}
+          <span className="sr-only">: {title}</span>
+        </Link>
+      )}
+    </div>
+  );
+}
+const PRESENCE: Record<string, string> = { online: 'bg-lime', offline: 'bg-line' };
+export const Dot = ({ presence, className = '' }: { presence: string; className?: string }) => (
+  <span
+    aria-hidden
+    className={`size-2.5 shrink-0 rounded-full ${PRESENCE[presence] ?? 'bg-gold'} ${className}`}
+  />
+);
 export interface AuditRow {
   id: number;
   action: string;

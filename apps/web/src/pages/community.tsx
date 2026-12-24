@@ -1,8 +1,8 @@
 import { Hash, Lock, Mail, Pencil, Plus, UserPlus, Users } from 'lucide-react';
 import { PERMISSIONS, type Gif } from '@lobby/shared';
 import { use, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ReportHelp } from '../ai';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { AskHelp, ReportHelp } from '../ai';
 import {
   api,
   signIn,
@@ -11,8 +11,10 @@ import {
   useSend,
   type CommunityCard,
   type CommunityPage,
+  type EventCard,
   type Picture,
 } from '../api';
+import { Art } from '../art';
 import { GifView } from '../gif';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { CoverPick, Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
@@ -25,6 +27,7 @@ import {
   Form,
   GameSelect,
   GameTag,
+  Head,
   Load,
   Modal,
   orNull,
@@ -41,6 +44,8 @@ import {
 } from '../ui';
 import { AppealQueue } from './appeals';
 import { NewTopic, TopicList } from './forum';
+import { Explore } from './games';
+import { EventRow } from './play';
 
 export function CommunityTile({ c }: { c: CommunityCard }) {
   const g = useGame(c.game_id);
@@ -50,16 +55,16 @@ export function CommunityTile({ c }: { c: CommunityCard }) {
     <Link
       to={`/c/${c.slug}`}
       style={spine(g?.accent)}
-      className="panel spine row-link flex flex-col overflow-hidden p-5"
+      className="panel lift flex flex-col overflow-hidden p-5"
     >
-      {c.cover && (
-        <img
-          src={mediaUrl(c.cover)}
-          alt=""
-          loading="lazy"
-          className="-mx-5 -mt-5 mb-4 h-28 w-[calc(100%+2.5rem)] max-w-none object-cover"
-        />
-      )}
+      <span aria-hidden className="relative -mx-5 -mt-5 mb-4 block h-28 overflow-hidden">
+        {c.cover ? (
+          <img src={mediaUrl(c.cover)} alt="" loading="lazy" className="scene object-cover" />
+        ) : (
+          <Art id={c.game_id ?? c.slug} {...(g ? { accent: g.accent } : {})} className="scene" />
+        )}
+        <span className="absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-[#1c221d] to-transparent" />
+      </span>
       <span className="flex items-center gap-2 font-display text-lg font-medium">
         {c.visibility !== 'public' && (
           <Lock size={16} className="shrink-0 text-dim" aria-label={t(`v_${c.visibility}`)} />
@@ -84,7 +89,9 @@ export function Communities() {
   const act = useAct();
   const go = useNavigate();
   const [q, setQ] = useState('');
-  const [game, setGame] = useState('');
+  const [params, setParams] = useSearchParams();
+  const game = params.get('game') ?? '';
+  const setGame = (v: string) => setParams(v ? { game: v } : {}, { replace: true });
   const [open, setOpen] = useState(false);
   const cover = useImages(1, 1600);
   const list = useApi<{ communities: CommunityCard[] }>(
@@ -92,6 +99,7 @@ export function Communities() {
   );
   return (
     <>
+      <Explore />
       <PageHead title={t('communities')}>
         {me && (
           <button className="btn-main" onClick={() => setOpen(true)}>
@@ -100,6 +108,7 @@ export function Communities() {
           </button>
         )}
       </PageHead>
+      <p className="-mt-3 mb-5 max-w-[70ch] text-dim">{t('communitiesText')}</p>
       <div className="mb-6 grid gap-3 sm:grid-cols-[2fr_1fr]">
         <input
           type="search"
@@ -114,13 +123,20 @@ export function Communities() {
       <Load q={list}>
         {(d) =>
           d.communities.length ? (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {d.communities.map((c) => (
                 <CommunityTile key={c.id} c={c} />
               ))}
             </div>
           ) : (
-            <Empty text={t('noCommunities')} />
+            <Empty text={t('noCommunities')}>
+              {me && (
+                <button className="btn-main" onClick={() => setOpen(true)}>
+                  <Plus size={18} />
+                  {t('newCommunity')}
+                </button>
+              )}
+            </Empty>
           )
         }
       </Load>
@@ -325,16 +341,38 @@ function EditCommunity({
   );
 }
 
-type Tab = 'topics' | 'memberList' | 'ranking' | 'communityRoles' | 'rules' | 'moderation';
+const TABS = [
+  'overview',
+  'chat',
+  'discussions',
+  'memberList',
+  'events',
+  'ranking',
+  'rules',
+  'communityRoles',
+  'moderation',
+] as const;
+type Tab = (typeof TABS)[number];
 export function Community() {
   const { slug = '' } = useParams();
   const t = useT();
+  /** Os três cargos de fábrica têm nome em inglês no banco; os que a comunidade criou aparecem como foram escritos. */
+  const roleName = (r: string) =>
+    r === 'Admin'
+      ? t('roleAdmin')
+      : r === 'Moderator'
+        ? t('s_moderator')
+        : r === 'Member'
+          ? t('roleMember')
+          : r;
   const me = useMe();
   const { num } = useDates();
   const { locale } = use(LocaleContext);
   const act = useAct();
   const toast = use(ToastContext);
-  const [tab, setTab] = useState<Tab>('topics');
+  const [params, setParams] = useSearchParams();
+  const asked = TABS.find((x) => x === params.get('tab')) ?? 'overview';
+  const setTab = (x: Tab) => setParams(x === 'overview' ? {} : { tab: x }, { replace: true });
   const [modal, setModal] = useState<'topic' | 'channel' | 'edit' | null>(null);
   const [sanction, setSanction] = useState<{
     id: string;
@@ -353,30 +391,26 @@ export function Community() {
       {(d) => {
         const c = d.community;
         const can = (p: string) => (c.permissions as string[]).includes(p);
-        const tabs: Tab[] = [
-          'topics',
-          'memberList',
-          ...(me ? (['ranking'] as const) : []),
-          'rules',
-          ...(can('administer') ? (['communityRoles'] as const) : []),
-          ...(can('moderate') ? (['moderation'] as const) : []),
-        ];
+        const tabs = TABS.filter(
+          (x) =>
+            (x !== 'ranking' || me) &&
+            (x !== 'communityRoles' || can('administer')) &&
+            (x !== 'moderation' || can('moderate')),
+        );
+        const tab = tabs.includes(asked) ? asked : 'overview';
+        const member = c.status === 'active';
         return (
           <>
             <section
-              className="panel spine mb-6 overflow-hidden p-5 sm:p-7"
-              style={{
-                ...spine(g?.accent),
-                backgroundImage: `linear-gradient(100deg, ${g?.accent ?? '#a4ee65'}1f, transparent 55%)`,
-              }}
+              style={spine(g?.accent)}
+              className="rise relative isolate mb-6 overflow-hidden rounded-2xl border border-line p-5 sm:p-8 sm:pt-28"
             >
-              {c.cover && (
-                <img
-                  src={mediaUrl(c.cover)}
-                  alt=""
-                  className="-mx-5 -mt-5 mb-5 h-36 w-[calc(100%+2.5rem)] max-w-none object-cover sm:-mx-7 sm:-mt-7 sm:h-56 sm:w-[calc(100%+3.5rem)]"
-                />
+              {c.cover ? (
+                <img src={mediaUrl(c.cover)} alt="" className="scene -z-20 object-cover" />
+              ) : (
+                <Art id={c.game_id ?? c.slug} {...(g ? { accent: g.accent } : {})} className="scene -z-20" />
               )}
+              <div className="veil-side -z-10" />
               <PageHead title={c.name}>
                 <div className="flex flex-wrap gap-2">
                   {can('edit_community') && (
@@ -410,7 +444,7 @@ export function Community() {
                         </button>
                       )}
                       {!c.isOwner && (
-                        <button className="btn-ghost" onClick={() => void run('/leave', 'POST')}>
+                        <button className="btn-soft" onClick={() => void run('/leave', 'POST')}>
                           {t('leave')}
                         </button>
                       )}
@@ -435,8 +469,8 @@ export function Community() {
                   {t('err_banned')}
                 </p>
               )}
-              <p className="-mt-3 max-w-[72ch] text-dim">{c.description}</p>
-              <p className="mt-4 flex flex-wrap gap-x-5 text-dim">
+              <p className="-mt-3 max-w-[72ch] text-text/85">{c.description}</p>
+              <p className="mt-4 flex flex-wrap gap-x-5 text-text/75">
                 <GameTag id={c.game_id} />
                 <span>
                   {num(c.member_count)} {t('members')}
@@ -445,46 +479,67 @@ export function Community() {
               </p>
             </section>
             {c.limited ? null : (
-              <div className="grid gap-6 *:min-w-0 xl:grid-cols-[17rem_minmax(0,1fr)]">
-                <aside>
-                  <div className="mb-2 flex min-h-11 items-center justify-between">
-                    <h2 className="text-lg">{t('channels')}</h2>
-                    {can('manage_channels') && (
-                      <button
-                        className="icon-btn"
-                        aria-label={t('newChannel')}
-                        title={t('newChannel')}
-                        onClick={() => setModal('channel')}
-                      >
-                        <Plus size={18} />
-                      </button>
-                    )}
-                  </div>
-                  <ul className="flex gap-2 overflow-x-auto pb-1 xl:grid xl:gap-1">
-                    {d.channels.map((ch) => (
-                      <li key={ch.id} className="shrink-0">
-                        <Link
-                          to={`/c/${slug}/chat/${ch.id}`}
-                          className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-dim hover:bg-raise hover:text-text max-xl:border max-xl:border-line"
-                        >
-                          <Hash size={17} />
-                          {ch.name}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </aside>
-                <div className="min-w-0">
-                  <Tabs list={tabs} value={tab} onChange={setTab}>
-                    {can('publish') && c.status === 'active' && (
-                      <button className="btn-main mb-2 ml-auto" onClick={() => setModal('topic')}>
-                        <Plus size={18} />
-                        {t('newTopic')}
-                      </button>
-                    )}
-                  </Tabs>
-                  {tab === 'topics' && <TopicList query={`community=${slug}`} />}
-                  {tab === 'rules' && (c.rules ? <Prose text={c.rules} /> : <Empty text="–" />)}
+              <>
+                <Tabs list={tabs} value={tab} onChange={setTab}>
+                  {can('publish') && member && (
+                    <button className="btn-main mb-2 ml-auto" onClick={() => setModal('topic')}>
+                      <Plus size={18} />
+                      {t('newTopic')}
+                    </button>
+                  )}
+                </Tabs>
+                <div key={tab} className="page-in min-w-0">
+                  {tab === 'overview' && (
+                    <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_22rem]">
+                      <section>
+                        <Head title={t('discussions')} to={`/c/${slug}?tab=discussions`} />
+                        <TopicList query={`community=${slug}`} max={5} />
+                      </section>
+                      <aside className="grid content-start gap-8">
+                        <section>
+                          <Head title={t('chat')} to={`/c/${slug}?tab=chat`} />
+                          <Channels d={d} member={member} max={5} />
+                        </section>
+                        <ComingUp slug={slug} />
+                        <section>
+                          <Head title={t('memberList')} to={`/c/${slug}?tab=memberList`} />
+                          <ul className="panel grid gap-3 p-4">
+                            {d.members
+                              .filter((m) => m.status === 'active')
+                              .slice(0, 5)
+                              .map((m) => (
+                                <li key={m.card.id}>
+                                  <Person user={m.card} size={36} sub={roleName(m.role)} />
+                                </li>
+                              ))}
+                          </ul>
+                        </section>
+                        {me && <AskHelp community={slug} />}
+                      </aside>
+                    </div>
+                  )}
+                  {tab === 'chat' && (
+                    <section className="max-w-3xl">
+                      <div className="mb-4 flex items-center justify-between gap-4">
+                        <p className="text-dim">{t('chatVsTopics')}</p>
+                        {can('manage_channels') && (
+                          <button className="btn-soft shrink-0" onClick={() => setModal('channel')}>
+                            <Plus size={18} />
+                            {t('newChannel')}
+                          </button>
+                        )}
+                      </div>
+                      <Channels d={d} member={member} />
+                    </section>
+                  )}
+                  {tab === 'discussions' && (
+                    <>
+                      <p className="mb-4 text-dim">{t('topicsVsChat')}</p>
+                      <TopicList query={`community=${slug}`} />
+                    </>
+                  )}
+                  {tab === 'events' && <ComingUp slug={slug} all />}
+                  {tab === 'rules' && (c.rules ? <Prose text={c.rules} /> : <Empty text={t('noRules')} />)}
                   {tab === 'memberList' && (
                     <ul className="panel divide-y divide-line/70">
                       {d.members.map((m) => (
@@ -495,7 +550,7 @@ export function Community() {
                               size={38}
                               sub={
                                 m.status === 'active'
-                                  ? m.role
+                                  ? roleName(m.role)
                                   : t(m.status === 'banned' ? 'banned' : 'pending')
                               }
                             />
@@ -554,7 +609,7 @@ export function Community() {
                   {tab === 'communityRoles' && <Roles page={d} run={run} />}
                   {tab === 'moderation' && <Moderation slug={slug} />}
                 </div>
-              </div>
+              </>
             )}
             {modal === 'topic' && <NewTopic onClose={() => setModal(null)} communityId={c.id} />}
             {modal === 'edit' && (
@@ -598,6 +653,64 @@ export function Community() {
         );
       }}
     </Load>
+  );
+}
+
+/** Canais: conversa ao vivo. Quem não é membro vê que existem, mas entra na comunidade para conversar. */
+function Channels({ d, member, max = 100 }: { d: CommunityPage; member: boolean; max?: number }) {
+  const t = useT();
+  return (
+    <>
+      <ul className="panel divide-y divide-line/70 overflow-hidden">
+        {d.channels.slice(0, max).map((ch) => (
+          <li key={ch.id}>
+            {member ? (
+              <Link
+                to={`/chat/${ch.id}`}
+                className="row-link flex min-h-12 items-center gap-3 px-4 font-medium"
+              >
+                <Hash size={18} className="text-lime" />
+                <span className="truncate">{ch.name}</span>
+              </Link>
+            ) : (
+              <span className="flex min-h-12 items-center gap-3 px-4 text-dim">
+                <Hash size={18} />
+                <span className="truncate">{ch.name}</span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!member && <p className="mt-3 text-sm text-dim">{t('joinToChat')}</p>}
+    </>
+  );
+}
+function ComingUp({ slug, all }: { slug: string; all?: boolean }) {
+  const t = useT();
+  const q = useApi<{ events: EventCard[] }>(`/api/events?community=${slug}`);
+  const list = q.data?.events ?? [];
+  if (!all && !list.length) return null;
+  return (
+    <section>
+      {!all && <Head title={t('upcoming')} to={`/c/${slug}?tab=events`} />}
+      <Load q={q} rows={2}>
+        {() =>
+          list.length ? (
+            <ul className="panel divide-y divide-line/70 overflow-hidden">
+              {list.slice(0, all ? 100 : 3).map((e) => (
+                <EventRow key={e.id} e={e} />
+              ))}
+            </ul>
+          ) : (
+            <Empty text={t('noEvents')}>
+              <Link to="/events" className="btn-soft">
+                {t('events')}
+              </Link>
+            </Empty>
+          )
+        }
+      </Load>
+    </section>
   );
 }
 
