@@ -20,6 +20,8 @@ import { publicPage } from './seo';
 
 /** GIFs: o provedor exige que o navegador fale direto com ele (os mesmos endereços em apps/web/public/_headers). */
 const GIF_MEDIA = 'https://static.klipy.com https://static1.klipy.com https://static2.klipy.com';
+/** Telas que um buscador pode guardar depois da abertura. O resto (contas, conversas, painel, API) nunca. */
+const PUBLIC_PAGE = /^\/(?:$|(?:forum|communities|lfg|events|games|rules)$|c\/[^/]+$|t\/\d+$|events\/|lfg\/)/;
 const MAX_BODY = 64 * 1024;
 
 const measured = bodyLimit({
@@ -77,7 +79,7 @@ export function createApp() {
       'permissions-policy': 'camera=(), microphone=(), geolocation=()',
       'cross-origin-opener-policy': 'same-origin',
     };
-    if (c.env.INDEXABLE !== 'true') h['x-robots-tag'] = 'noindex, nofollow';
+    if (c.env.INDEXABLE !== 'true' || !PUBLIC_PAGE.test(c.req.path)) h['x-robots-tag'] = 'noindex, nofollow';
     c.res = new Response(c.res.body, c.res);
     for (const [k, v] of Object.entries(h)) c.res.headers.set(k, v);
   });

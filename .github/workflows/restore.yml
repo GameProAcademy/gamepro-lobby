@@ -52,6 +52,11 @@ jobs:
         run: |
           docker run --rm --network host -e TARGET -v "$RUNNER_TEMP:/d" postgres:17 \
             pg_restore --dbname "$TARGET" --no-owner --no-acl --exit-on-error /d/lobby.dump
+      # A cópia pode ser de antes da última versão: como na recuperação de verdade, as migrations que faltam entram agora.
+      - name: Aplicar migrations que faltam
+        env:
+          DATABASE_URL: ${{ env.TARGET }}
+        run: pnpm migrate
       - name: Conferir migrations, integridade e uso
         run: node scripts/check-restore.mjs
       - name: Apagar a cópia

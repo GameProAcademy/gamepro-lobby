@@ -2,7 +2,7 @@
 
 Rede social gamer multi-game do ecossistema GamePro: comunidades, fórum, chat ao vivo, mensagens privadas, times (LFG), eventos e gamificação, com login pelo GamePro ID e 5 idiomas.
 
-**Estado:** em desenvolvimento, ainda não publicado. O que está pronto e o que falta: [docs/STATUS.md](docs/STATUS.md).
+**Estado:** no ar em https://lobby.gamepro.gg. O que foi validado, como, e o que falta: [docs/STATUS.md](docs/STATUS.md).
 
 ## Rodar os testes localmente
 

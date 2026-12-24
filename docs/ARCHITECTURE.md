@@ -19,7 +19,7 @@ Login: Worker <── OIDC, code + PKCE ──> id.gamepro.gg
 
 ## Limites conhecidos do desenho
 
-- Uma conexão Postgres por requisição: usar a URL com pooler do Neon. Se a latência incomodar, avaliar Hyperdrive.
+- Uma conexão Postgres por requisição. O Worker usa a URL com pooler (`scripts/runtime-role.mjs` troca o host para `-pooler`) e o papel `lobby_app`; só migrations e backup usam a URL direta do dono (`LOBBY_DATABASE_URL`, no GitHub). Se a latência incomodar, avaliar Hyperdrive.
 - Sessão de 7 dias. O logout global do GamePro ID encerra na hora (back-channel), inclusive chats abertos e avisos no aparelho: o `UserHub` guarda em que salas a pessoa está e fecha as conexões; quem ainda tem sessão reconecta sozinho, mas retirar só o acesso ao Lobby no Admin do Core vale a partir do próximo login.
 - Uma sala por conversa: comunidades com milhares de pessoas no mesmo canal exigirão dividir a distribuição.
 
@@ -41,9 +41,9 @@ A interface leva `translate="no"` (já existe em 5 idiomas): o tradutor do Chrom
 
 ## Busca
 
-`GET /api/search` (`routes/search.ts`) responde todos os tipos numa ida ao banco, cada consulta com a mesma regra de acesso da tela correspondente: o que a pessoa não poderia abrir não aparece, nem o título. Jogadores exigem login; perfis privados e bloqueios somem.
+`GET /api/search` (`routes/search.ts`) responde todos os tipos (comunidades, tópicos, respostas, jogadores, times, eventos e jogos) numa ida ao banco, cada consulta com a mesma regra de acesso da tela correspondente: o que a pessoa não poderia abrir não aparece, nem o título. Jogadores exigem login; perfis privados e bloqueios somem.
 
-`fold()` tira acento e caixa no texto e no termo. Tópicos usam `tsvector` com começo de palavra (`find_words()`); jogadores, trigramas; o resto é pequeno e varrido direto. Com 50 mil tópicos e 20 mil pessoas, local: até 30 ms por tipo; termo de 2 letras que casa com tudo, 0,4 s. Limite de 60 buscas por minuto por pessoa ou IP.
+`fold()` tira acento e caixa no texto e no termo. Tópicos e respostas usam `tsvector` com começo de palavra (`find_words()`); jogadores, trigramas; o resto é pequeno e varrido direto. Com 50 mil tópicos e 20 mil pessoas, local: até 30 ms por tipo; termo de 2 letras que casa com tudo, 0,4 s. Limite de 60 buscas por minuto por pessoa ou IP.
 
 ## GIFs
 
@@ -51,7 +51,7 @@ KLIPY (`apps/web/src/gif.tsx`), decisão do dono em 23/12/2026. As regras deles 
 
 A mensagem guarda só a referência (`messages.gif`), e o servidor recusa qualquer endereço fora dos domínios de mídia do KLIPY. Ele não tem como conferir se o GIF passou pelo filtro: isso fica para denúncia e moderação. "Search KLIPY" no campo é exigência de marca. Chave recusada (401, 403 ou 404): o botão some e o chat segue.
 
-Chave de teste: 100 chamadas por hora no total. Para trocar pela de produção: atualizar o segredo `KLIPY_KEY` no GitHub e publicar.
+Chave de teste: 100 chamadas por hora no total, para todos. Por isso `GIFS` está em `"staff"`: só a equipe busca, os demais veem que ainda não está disponível, e os GIFs já enviados aparecem para todos. Com a chave de produção: trocar o segredo `KLIPY_KEY` no GitHub, pôr `GIFS` em `"all"` em `apps/api/wrangler.jsonc` e publicar.
 
 ## GamePro AI
 
