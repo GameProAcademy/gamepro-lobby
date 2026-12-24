@@ -18,6 +18,13 @@ const M = {
     'Comunidades, foro, chat y equipos para todos los juegos que juegas, con un único GamePro ID.',
     'Communautés, forum, chat et équipes pour tous vos jeux, avec un seul GamePro ID.',
   ],
+  needSignIn: [
+    'Você não está conectado. Entre para ver esta parte.',
+    'Não tens a sessão iniciada. Entra para ver esta parte.',
+    'You’re signed out. Sign in to see this.',
+    'No has iniciado sesión. Entra para ver esta parte.',
+    'Vous êtes déconnecté. Connectez-vous pour voir cette partie.',
+  ],
   signIn: [
     'Entrar com GamePro ID',
     'Entrar com GamePro ID',

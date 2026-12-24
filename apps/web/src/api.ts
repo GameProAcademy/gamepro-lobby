@@ -321,12 +321,12 @@ export const signIn = (locale: string) => {
   location.href = `/auth/login?lang=${locale}&to=${encodeURIComponent(location.pathname + location.search)}`;
 };
 
-/** WebSocket com reconexão progressiva. 4003 = perdeu o acesso: não insiste. */
 /** A conta saiu em outro lugar: recarrega para tirar da tela o que era dela. */
 async function leaveIfSignedOut() {
   const { user } = await api<{ user: Me | null }>('/api/me');
   if (!user) location.reload();
 }
+/** WebSocket com reconexão progressiva. 4003 = perdeu o acesso: não insiste. */
 export function openSocket(
   path: string,
   on: {

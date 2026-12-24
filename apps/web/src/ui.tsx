@@ -11,8 +11,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Link } from 'react-router';
-import { api, ApiFailure, useGames, type Card } from './api';
-import { hasKey, useDates, useT, type Key } from './i18n';
+import { api, ApiFailure, signIn, useGames, type Card } from './api';
+import { hasKey, LocaleContext, useDates, useT, type Key } from './i18n';
 
 // ───────── Avisos curtos
 type Toast = { id: number; text: string; bad?: boolean };
@@ -177,8 +177,17 @@ export function Load<T>({
   rows?: number;
 }) {
   const t = useT();
+  const { locale } = use(LocaleContext);
   if (q.data) return children(q.data);
   if (!q.error) return <Loading {...(rows ? { rows } : {})} />;
+  if (q.error instanceof ApiFailure && q.error.status === 401)
+    return (
+      <Empty text={t('needSignIn')}>
+        <button className="btn-main" onClick={() => signIn(locale)}>
+          {t('signIn')}
+        </button>
+      </Empty>
+    );
   const gone = q.error instanceof ApiFailure && [403, 404].includes(q.error.status);
   return (
     <Empty text={t(gone ? 'notFound' : 'loadError')}>
