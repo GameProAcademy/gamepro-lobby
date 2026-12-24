@@ -32,7 +32,10 @@ function secure(origin, dir) {
     { stdio: 'ignore' },
   );
   const forward = (req) =>
-    request(origin + req.url, {
+    request({
+      host: 'localhost',
+      port: new URL(origin).port,
+      path: req.url,
       method: req.method,
       headers: { ...req.headers, host: new URL(origin).host, ...(req.headers.origin ? { origin } : {}) },
     });
