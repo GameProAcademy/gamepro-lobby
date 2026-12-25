@@ -447,6 +447,11 @@ try {
     await alice.goto(`${ORIGIN}/u/bruno`);
     await alice.getByRole('main').getByRole('button', { name: 'Adicionar amigo' }).click();
     await bruno.getByRole('button', { name: 'Aceitar' }).click();
+    // Desfazer também chega à outra tela aberta, e o pedido novo volta a avisar.
+    await alice.getByRole('button', { name: 'Remover amigo' }).click();
+    await bruno.getByText('Sua lista está vazia').waitFor();
+    await alice.getByRole('main').getByRole('button', { name: 'Adicionar amigo' }).click();
+    await bruno.getByRole('button', { name: 'Aceitar' }).click();
     await alice.getByRole('button', { name: 'Remover amigo' }).waitFor();
     await alice.goto(`${ORIGIN}/chat`);
     await alice.getByRole('button', { name: 'Nova conversa' }).click();
@@ -1212,6 +1217,7 @@ try {
     );
     const asked = [];
     let deny = false;
+    let broken = '';
     for (const p of [alice, bruno]) {
       await p.route('https://static.klipy.com/**', (r) => {
         asked.push(r.request().url());
@@ -1222,6 +1228,8 @@ try {
         asked.push(url.href);
         const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
         if (deny) return r.fulfill({ status: 403, headers: cors, body: '{}' });
+        if (broken === 'limite') return r.fulfill({ status: 429, headers: cors, body: '{}' });
+        if (broken === 'fora do ar') return r.fulfill({ headers: cors, body: '<html>manutenção</html>' });
         const name = url.searchParams.get('q') ?? 'em alta';
         const file = (ext) => ({
           url: `https://static.klipy.com/ii/a1/${encodeURIComponent(name).replaceAll('%20', '-')}.${ext}`,
@@ -1282,6 +1290,18 @@ try {
     assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral com GIF');
     await bruno.waitForTimeout(400);
     await bruno.screenshot({ path: `${SHOTS}/gif-390.png` });
+    // Limite de uso e serviço fora do ar: aviso com nova tentativa, e a busca volta sozinha quando ele volta.
+    await alice.getByRole('button', { name: 'Escolher GIF' }).click();
+    for (broken of ['limite', 'fora do ar']) {
+      const was = broken;
+      await dlg.getByRole('searchbox').fill(`falha ${was}`);
+      const again = dlg.getByRole('button', { name: 'Tentar de novo' });
+      await again.waitFor();
+      broken = '';
+      await again.click();
+      await dlg.getByRole('button', { name: `falha ${was} 1` }).waitFor();
+    }
+    await dlg.getByRole('button', { name: 'Fechar' }).click();
     deny = true;
     await alice.getByRole('button', { name: 'Escolher GIF' }).click();
     await dlg.getByRole('searchbox').fill('outro');

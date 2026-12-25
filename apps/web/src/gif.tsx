@@ -64,7 +64,9 @@ async function load(key: string, q: string, page: number, locale: Locale): Promi
     format_filter: 'webp,jpg',
     ...(q ? { q } : {}),
   });
-  const res = await fetch(`${API}/${encodeURIComponent(key)}/gifs/${q ? 'search' : 'trending'}?${params}`);
+  const res = await fetch(`${API}/${encodeURIComponent(key)}/gifs/${q ? 'search' : 'trending'}?${params}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
   if ([401, 403, 404].includes(res.status)) {
     refused = true;
     throw new Refused();
