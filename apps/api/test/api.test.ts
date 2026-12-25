@@ -1702,6 +1702,8 @@ describe('verificação contra robôs', () => {
         /script-src 'self' https:\/\/challenges\.cloudflare\.com;.*frame-ancestors 'self'/,
       );
       expect(await csp('/api/topics')).not.toContain('challenges.cloudflare.com');
+      expect(await csp('/api/topics')).toContain("script-src 'self' https://id.gamepro.gg;");
+      expect(await csp('/human')).not.toContain("script-src 'self' https://id.gamepro.gg");
       expect(await csp('/api/topics')).toContain("frame-ancestors 'none'");
     } finally {
       delete env.TURNSTILE_SECRET;

@@ -4,6 +4,9 @@ try {
 } catch {
   document.documentElement.lang = navigator.language || 'en';
 }
+// iPhone e iPad: só o Lobby instalado na tela de início recebe avisos, então o manifesto dele continua valendo lá.
+if (/iPhone|iPad/.test(navigator.userAgent))
+  document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/manifest.webmanifest');
 // Durante um deploy, o HTML novo pode pedir um arquivo a um ponto da rede que ainda tem a versão anterior.
 // Recarrega até 3 vezes, com intervalo crescente. Fica fora do pacote porque o próprio pacote pode ser o arquivo ausente.
 function retry() {

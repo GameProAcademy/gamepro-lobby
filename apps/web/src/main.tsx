@@ -6,7 +6,9 @@ import {
   Bell,
   CalendarDays,
   Castle,
+  Download,
   House,
+  LayoutGrid,
   LogOut,
   Menu,
   Search as SearchIcon,
@@ -39,6 +41,7 @@ import { api, openSocket, queryClient, useApi, useMe, type Me } from './api';
 import { Logo } from './brand';
 import { Celebrations } from './celebrate';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
+import { openGameProApp, useGameProApp } from './gameproApp';
 import { Language } from './language';
 import './styles.css';
 import { SignIn, Avatar, Loading, Modal, Toasts, useAct } from './ui';
@@ -121,6 +124,19 @@ function NavItem({ n, me, onGo }: { n: Item; me: Me | null; onGo?: () => void })
     </NavLink>
   );
 }
+/** Some quando o App GamePro já está instalado; dentro dele, leva à escolha de área. */
+function AppItem() {
+  const t = useT();
+  const state = useGameProApp();
+  if (state !== 'available' && state !== 'inside') return null;
+  const Icon = state === 'inside' ? LayoutGrid : Download;
+  return (
+    <button className={`${item({ isActive: false })} w-full text-left`} onClick={openGameProApp}>
+      <Icon size={20} />
+      <span className="min-w-0 flex-1 truncate">{t(state === 'inside' ? 'switchArea' : 'installApp')}</span>
+    </button>
+  );
+}
 /** Dois blocos com nomes claros: o que é de todos e o que é meu. */
 function Menus({ me, onGo }: { me: Me | null; onGo?: () => void }) {
   const t = useT();
@@ -147,6 +163,7 @@ function Menus({ me, onGo }: { me: Me | null; onGo?: () => void }) {
         {me && <NavItem n={{ to: '/assistant', key: 'assistant', icon: Bot }} me={me} {...go} />}
         {me?.staff_role && <NavItem n={{ to: '/admin', key: 'admin', icon: ShieldCheck }} me={me} {...go} />}
         <NavItem n={{ to: '/rules', key: 'rulesNav', icon: ScrollText }} me={me} {...go} />
+        <AppItem />
       </nav>
     </>
   );

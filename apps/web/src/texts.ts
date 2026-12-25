@@ -8,6 +8,8 @@ export const TEXTS = {
   navLobby: ['Lobby', 'Lobby', 'Lobby', 'Lobby', 'Lobby'],
   navMine: ['Minha área', 'A minha área', 'My area', 'Mi área', 'Mon espace'],
   navTools: ['Ferramentas', 'Ferramentas', 'Tools', 'Herramientas', 'Outils'],
+  installApp: ['Instalar App', 'Instalar App', 'Install App', 'Instalar App', 'Installer l’app'],
+  switchArea: ['Trocar de área', 'Mudar de área', 'Switch area', 'Cambiar de área', 'Changer d’espace'],
   myProfile: ['Meu perfil', 'O meu perfil', 'My profile', 'Mi perfil', 'Mon profil'],
   myProgress: ['Meu progresso', 'O meu progresso', 'My progress', 'Mi progreso', 'Ma progression'],
   playShort: ['Jogar', 'Jogar', 'Play', 'Jugar', 'Jouer'],

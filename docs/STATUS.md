@@ -96,6 +96,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - LFG e eventos multi-game: repetição semanal, lembrete 15 min antes, calendário mensal, arquivo .ics, convite a amigos
 - Assistir juntos: YouTube e vídeos gravados da Twitch sincronizados pelo anfitrião; o controle pode ser passado a outra pessoa; Twitch ao vivo e Kick sem sincronia; chat e reações na sala
 - XP, níveis, 11 conquistas, popups e rankings (global, por jogo e por período)
+- App GamePro (um só app do ecossistema, em id.gamepro.gg/app): convite a cada 2 dias por 30 dias e "Instalar App" no menu. No iPhone o Lobby continua com manifesto próprio, porque só ele instalado na tela de início recebe avisos
 - Avisos no aparelho com o Lobby fechado (Web Push), por aparelho, e instalação na tela de início
 - Notificações no app com preferências; denúncias e moderação
 - Imagens: capa de comunidade, tópico, resposta e chat (até 4 por publicação); editar comunidade

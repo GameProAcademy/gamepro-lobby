@@ -88,6 +88,8 @@ async function person(name, viewport, reducedMotion = 'no-preference') {
     reducedMotion,
     permissions: ['clipboard-read', 'clipboard-write'],
   });
+  // O App GamePro vem do GamePro ID: fora deste teste, e o convite não pode cobrir botões no meio de um passo.
+  await ctx.route('https://id.gamepro.gg/**', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
   const page = await ctx.newPage();
   page.setDefaultTimeout(12_000);
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));

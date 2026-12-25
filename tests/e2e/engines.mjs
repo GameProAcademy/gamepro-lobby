@@ -95,6 +95,9 @@ export async function engines(names, { sql, origin, routes, room, shots, it }) {
       const open = async (handle, viewport) => {
         const ctx = await browser.newContext({ viewport, locale: 'pt-BR', ignoreHTTPSErrors: true });
         await ctx.addCookies([await cookie(handle)]);
+        await ctx.route('https://id.gamepro.gg/**', (r) =>
+          r.fulfill({ contentType: 'text/javascript', body: '' }),
+        );
         const page = await ctx.newPage();
         page.setDefaultTimeout(20_000);
         page.on('pageerror', (e) => problems.push(`${handle}: ${e.message}`));
