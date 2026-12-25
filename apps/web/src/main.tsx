@@ -21,7 +21,7 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { lazy, StrictMode, Suspense, use, useEffect, useState, type ReactNode } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   BrowserRouter,
@@ -35,11 +35,13 @@ import {
   useNavigate,
   useParams,
 } from 'react-router';
-import { api, openSocket, queryClient, signIn, useApi, useMe, type Me } from './api';
+import { api, openSocket, queryClient, useApi, useMe, type Me } from './api';
+import { Logo } from './brand';
 import { Celebrations } from './celebrate';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
+import { Language } from './language';
 import './styles.css';
-import { Avatar, Loading, Modal, Toasts, useAct } from './ui';
+import { SignIn, Avatar, Loading, Modal, Toasts, useAct } from './ui';
 
 const forum = () => import('./pages/forum');
 const community = () => import('./pages/community');
@@ -150,44 +152,9 @@ function Menus({ me, onGo }: { me: Me | null; onGo?: () => void }) {
   );
 }
 
-const FLAGS: Record<Locale, [string, string]> = {
-  'pt-BR': ['br', 'Português (Brasil)'],
-  'pt-PT': ['pt', 'Português (Portugal)'],
-  en: ['us', 'English'],
-  es: ['es', 'Español'],
-  fr: ['fr', 'Français'],
-};
-function Language({ me }: { me: Me | null }) {
-  const { locale, setLocale } = use(LocaleContext);
-  const t = useT();
-  return (
-    <label className="relative flex min-h-11 items-center gap-2 sm:shrink-0 rounded-lg px-2 text-sm text-dim hover:bg-raise focus-within:outline-2 focus-within:outline-lime">
-      <img src={`/flags/${FLAGS[locale][0]}.svg`} alt="" className="h-4 w-6 rounded-xs object-cover" />
-      <span className="whitespace-nowrap max-sm:hidden">{locale}</span>
-      <select
-        aria-label={t('language')}
-        value={locale}
-        className="absolute inset-0 cursor-pointer opacity-0"
-        onChange={(e) => {
-          const l = e.target.value as Locale;
-          setLocale(l);
-          if (me) void api('/api/me', 'PATCH', { locale: l }).catch(() => {});
-        }}
-      >
-        {LOCALES.map((l) => (
-          <option key={l} value={l} className="bg-panel text-text">
-            {FLAGS[l][1]}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 function Shell() {
   const t = useT();
   const me = useMe();
-  const { locale } = use(LocaleContext);
   const [menu, setMenu] = useState(false);
   const { pathname } = useLocation();
   const go = useNavigate();
@@ -275,7 +242,7 @@ function Shell() {
       <div className="min-w-0">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-1 border-b border-line/60 bg-ink/85 px-4 backdrop-blur-lg lg:px-8">
           <div className="lg:hidden">
-            <Logo small />
+            <Logo />
           </div>
           {pathname !== '/search' && (
             <form
@@ -337,12 +304,7 @@ function Shell() {
                 </Link>
               </>
             ) : (
-              <button
-                className="btn-main ml-1 sm:shrink-0 sm:whitespace-nowrap"
-                onClick={() => signIn(locale)}
-              >
-                {t('signIn')}
-              </button>
+              <SignIn className="ml-1 sm:shrink-0 sm:whitespace-nowrap" />
             )}
           </div>
         </header>
@@ -410,13 +372,6 @@ function Shell() {
     </div>
   );
 }
-const Logo = ({ small }: { small?: boolean }) => (
-  <Link to="/" aria-label="GamePro Lobby" className="flex items-center gap-2 py-1">
-    <img src="/gamepro-logo.png" alt="" width={small ? 102 : 116} height={small ? 22 : 25} />
-    <span className="font-display text-lg leading-none font-bold text-lime">LOBBY</span>
-  </Link>
-);
-
 /** Guardado no aparelho para a próxima abertura já começar no idioma certo. */
 function keepLocale(l: Locale) {
   try {

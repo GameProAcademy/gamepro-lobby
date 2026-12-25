@@ -1,12 +1,13 @@
 import { mediaPage, REACTIONS } from '@lobby/shared';
 import { ExternalLink, LoaderCircle, Lock, MonitorPlay, Play, Users } from 'lucide-react';
-import { use, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { api, queryClient, signIn, useApi, useMe, type Card, type EventCard, type RoomCard } from '../api';
+import { api, queryClient, useApi, useMe, type Card, type EventCard, type RoomCard } from '../api';
 import { Art } from '../art';
-import { LocaleContext, useDates, useT } from '../i18n';
+import { useDates, useT } from '../i18n';
 import { mountPlayer, type Player, type Source } from '../player';
 import {
+  SignIn,
   Banner,
   Confirm,
   Empty,
@@ -397,7 +398,6 @@ function Screen({ p }: { p: Party }) {
   const t = useT();
   const me = useMe();
   const act = useAct();
-  const { locale } = use(LocaleContext);
   const { num } = useDates();
   const { base, watch: w, over, participants } = p;
   const refetch = useCallback(
@@ -488,9 +488,7 @@ function Screen({ p }: { p: Party }) {
                   {t('joinRoom')}
                 </button>
               ) : (
-                <button className="btn-main px-6" onClick={() => signIn(locale)}>
-                  {t('signIn')}
-                </button>
+                <SignIn className="px-6" />
               )}
             </div>
           </div>
@@ -675,14 +673,15 @@ export function NewRoom({ onClose }: { onClose: () => void }) {
 export function WatchLobby() {
   const t = useT();
   const me = useMe();
-  const { locale } = use(LocaleContext);
   const [open, setOpen] = useState(false);
   const q = useApi<{ rooms: RoomCard[] }>('/api/rooms');
-  const create = (
-    <button className="btn-main px-5" onClick={() => (me ? setOpen(true) : signIn(locale))}>
+  const create = me ? (
+    <button className="btn-main px-5" onClick={() => setOpen(true)}>
       <MonitorPlay size={18} />
-      {t(me ? 'createRoom' : 'signIn')}
+      {t('createRoom')}
     </button>
+  ) : (
+    <SignIn className="px-5" />
   );
   return (
     <>

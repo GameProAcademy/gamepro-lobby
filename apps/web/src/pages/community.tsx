@@ -5,7 +5,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { AskHelp, ReportHelp } from '../ai';
 import {
   api,
-  signIn,
   useApi,
   useMe,
   useSend,
@@ -16,10 +15,11 @@ import {
 } from '../api';
 import { Art } from '../art';
 import { GifView } from '../gif';
-import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { useDates, useT, type Key } from '../i18n';
 import { CoverPick, Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { RankList } from '../rank';
 import {
+  SignIn,
   AuditList,
   Confirm,
   Empty,
@@ -367,7 +367,6 @@ export function Community() {
           : r;
   const me = useMe();
   const { num } = useDates();
-  const { locale } = use(LocaleContext);
   const act = useAct();
   const toast = use(ToastContext);
   const [params, setParams] = useSearchParams();
@@ -420,9 +419,7 @@ export function Community() {
                     </button>
                   )}
                   {!me ? (
-                    <button className="btn-main" onClick={() => signIn(locale)}>
-                      {t('signIn')}
-                    </button>
+                    <SignIn />
                   ) : c.status === 'active' ? (
                     <>
                       {can('manage_invites') && (
@@ -811,14 +808,11 @@ export function Invite() {
   const me = useMe();
   const go = useNavigate();
   const act = useAct();
-  const { locale } = use(LocaleContext);
   const q = useApi<{ community: CommunityCard }>(me ? `/api/invites/${code}` : null);
   if (!me)
     return (
       <Empty text={t('pitch')}>
-        <button className="btn-main" onClick={() => signIn(locale)}>
-          {t('signIn')}
-        </button>
+        <SignIn />
       </Empty>
     );
   if (q.error) return <Empty text={t('err_invite_invalid')} />;

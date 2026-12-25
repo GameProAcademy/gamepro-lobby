@@ -20,7 +20,6 @@ import { PlayerHelp } from '../ai';
 import {
   api,
   queryClient,
-  signIn,
   useApi,
   useFriends,
   useGames,
@@ -35,6 +34,7 @@ import {
 import { Art } from '../art';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import {
+  SignIn,
   Areas,
   Avatar,
   Banner,
@@ -853,7 +853,6 @@ export function Play() {
   const { area = '' } = useParams();
   const t = useT();
   const me = useMe();
-  const { locale } = use(LocaleContext);
   const [pick, setPick] = useState<Card[]>([]);
   const q = useApi<Players>(me ? '/api/play/players' : null);
   const teams = useApi<Teams>(me ? '/api/teams' : null);
@@ -861,13 +860,7 @@ export function Play() {
   return (
     <>
       <Banner art="arena" title={t('play')} text={t('playText')}>
-        {me ? (
-          q.data && <ReadyState mine={q.data.mine} />
-        ) : (
-          <button className="btn-main px-5" onClick={() => signIn(locale)}>
-            {t('signIn')}
-          </button>
-        )}
+        {me ? q.data && <ReadyState mine={q.data.mine} /> : <SignIn className="px-5" />}
       </Banner>
       <Areas
         label={t('play')}

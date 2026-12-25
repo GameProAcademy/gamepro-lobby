@@ -1,9 +1,8 @@
 import { Gamepad2, MessagesSquare, MonitorPlay, Plus, Swords } from 'lucide-react';
-import { use, useEffect } from 'react';
+import { useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AskHelp } from '../ai';
 import {
-  signIn,
   useApi,
   useGames,
   useMe,
@@ -19,8 +18,8 @@ import {
 } from '../api';
 import { Art } from '../art';
 import { Badge, useAchievementText } from '../celebrate';
-import { LocaleContext, useDates, useT } from '../i18n';
-import { Avatar, Empty, Head, Load, Person, XpBar } from '../ui';
+import { useDates, useT } from '../i18n';
+import { SignIn, Avatar, Empty, Head, Load, Person, XpBar } from '../ui';
 import { CommunityTile } from './community';
 import { TopicRow } from './forum';
 import { GameTile } from './games';
@@ -44,7 +43,6 @@ const WHERE = { topic: '/t/', event: '/events/', lfg: '/lfg/' };
 export function Home() {
   const t = useT();
   const me = useMe();
-  const { locale } = use(LocaleContext);
   const { num, ago } = useDates();
   const [params] = useSearchParams();
   const err = params.get('auth_error');
@@ -107,9 +105,7 @@ export function Home() {
               </>
             ) : (
               <>
-                <button className="btn-main px-6 text-lg" onClick={() => signIn(locale)}>
-                  {t('signIn')}
-                </button>
+                <SignIn className="px-6 text-lg" />
                 <Link to="/communities" className="btn-soft px-6 text-lg">
                   {t('communities')}
                 </Link>

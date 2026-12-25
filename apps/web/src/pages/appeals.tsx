@@ -1,7 +1,7 @@
-import { use, useState } from 'react';
-import { api, signIn, useApi, useMe, useSend, type Card } from '../api';
-import { LocaleContext, useDates, useT, type Key } from '../i18n';
-import { Empty, Field, Form, Load, Modal, PageHead, Person, str, useAct } from '../ui';
+import { useState } from 'react';
+import { api, useApi, useMe, useSend, type Card } from '../api';
+import { useDates, useT, type Key } from '../i18n';
+import { SignIn, Empty, Field, Form, Load, Modal, PageHead, Person, str, useAct } from '../ui';
 
 interface Mine {
   sanctions: {
@@ -29,15 +29,12 @@ export function Appeals() {
   const me = useMe();
   const act = useAct();
   const { when, ago } = useDates();
-  const { locale } = use(LocaleContext);
   const q = useApi<Mine>(me ? '/api/appeals/mine' : null);
   const send = useSend((v: object) => api('/api/appeals', 'POST', v), ['/api/appeals']);
   if (!me)
     return (
       <Empty text={t('pitch')}>
-        <button className="btn-main" onClick={() => signIn(locale)}>
-          {t('signIn')}
-        </button>
+        <SignIn />
       </Empty>
     );
   return (

@@ -273,6 +273,140 @@ dialog[open]::backdrop {
   background: linear-gradient(100deg, transparent, #ffffff1c, transparent);
   animation: sheen 1.8s 0.4s var(--ease-glide) both;
 }
+/* Seletor de idioma: medidas e cores iguais às de id.gamepro.gg e gamepro.academy. */
+.lang-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid oklch(0.3 0.016 252 / 80%);
+  border-radius: 6px;
+  background: oklch(0.205 0.014 252 / 60%);
+}
+.lang-flag {
+  border-radius: 2px;
+  object-fit: cover;
+}
+.lang-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 50;
+  padding: 4px;
+  border: 1px solid oklch(0.3 0.016 252);
+  border-radius: 6px;
+  background: oklch(0.213 0.014 252);
+  box-shadow:
+    0 4px 6px -1px #0000001a,
+    0 2px 4px -2px #0000001a;
+  transform-origin: top right;
+  animation: lang-in 0.15s ease-out;
+}
+@keyframes lang-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
+}
+.lang-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 32px 6px 8px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.lang-item:hover,
+.lang-item:focus-visible {
+  background: oklch(0.78 0.11 195);
+  color: oklch(0.18 0.03 195);
+  outline: none;
+}
+
+/* Marca: as duas peças do ícone chegam de lados opostos e se encaixam, a palavra acende letra a letra,
+   fica, e sai pelo mesmo caminho. 14 s por volta. Só transform e opacity. */
+.mark {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 12px;
+  color: oklch(0.9 0.19 131);
+}
+.mark svg {
+  height: 30px;
+  overflow: visible;
+}
+.mark-word {
+  display: flex;
+  font: 600 12px/1 var(--font-sans);
+  letter-spacing: 0.25em;
+}
+.mark-g,
+.mark-p,
+.mark-word > span {
+  animation: 14s cubic-bezier(0.5, 0, 0.25, 1) infinite both;
+}
+.mark-g {
+  animation-name: mark-g;
+}
+.mark-p {
+  animation-name: mark-p;
+}
+.mark-word > span {
+  animation-name: mark-letter;
+}
+@keyframes mark-g {
+  0%,
+  97%,
+  100% {
+    opacity: 0;
+    transform: translate(-34px, 34px);
+  }
+  18%,
+  84% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mark-p {
+  0%,
+  97%,
+  100% {
+    opacity: 0;
+    transform: translate(34px, -34px);
+  }
+  18%,
+  84% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mark-letter {
+  0%,
+  12%,
+  90%,
+  100% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  16% {
+    color: #fff;
+  }
+  22%,
+  81% {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Parada e inteira quando a pessoa vai usar o link. */
+.mark:is(:hover, :focus-visible) * {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -282,5 +416,8 @@ dialog[open]::backdrop {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .mark * {
+    animation: none !important;
   }
 }

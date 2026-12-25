@@ -1,12 +1,12 @@
 import { TIERS, tierForLevel, levelForXp } from '@lobby/shared';
 import { Navigate, useParams } from 'react-router';
 import { ProgressHelp } from '../ai';
-import { signIn, useApi, useMe, type AchievementRow } from '../api';
+import { useApi, useMe, type AchievementRow } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
-import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { useDates, useT, type Key } from '../i18n';
 import { CommunityRank, RankList } from '../rank';
-import { Areas, Avatar, Empty, Head, Load, PageHead, XpBar } from '../ui';
-import { use, useState } from 'react';
+import { SignIn, Areas, Avatar, Empty, Head, Load, PageHead, XpBar } from '../ui';
+import { useState } from 'react';
 
 interface ProgressData {
   stats: {
@@ -30,7 +30,6 @@ export function Progress() {
   const { area = '' } = useParams();
   const t = useT();
   const me = useMe();
-  const { locale } = use(LocaleContext);
   const { num } = useDates();
   const [board, setBoard] = useState<'rankPlayers' | 'rankCommunities'>('rankPlayers');
   const q = useApi<ProgressData>(me ? '/api/progress' : null);
@@ -39,9 +38,7 @@ export function Progress() {
       <>
         <PageHead title={t('myProgress')} />
         <Empty text={t('needSignIn')}>
-          <button className="btn-main" onClick={() => signIn(locale)}>
-            {t('signIn')}
-          </button>
+          <SignIn />
         </Empty>
       </>
     );
