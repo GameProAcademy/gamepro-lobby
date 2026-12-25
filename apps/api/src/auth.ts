@@ -35,12 +35,19 @@ interface Discovery {
   jwks_uri: string;
   end_session_endpoint: string;
 }
+/** GamePro ID lento ou fora do ar não pode prender a pessoa numa tela em branco. */
+const identity = (url: string, init: RequestInit = {}) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
 const cache = new Map<string, { meta: Discovery; jwks: ReturnType<typeof createRemoteJWKSet>; at: number }>();
 async function provider(env: Env) {
   const hit = cache.get(env.OIDC_ISSUER);
   if (hit && Date.now() - hit.at < 3_600_000) return hit;
-  const res = await fetch(`${env.OIDC_ISSUER}/.well-known/openid-configuration`);
-  if (!res.ok) throw new ApiError(502, 'identity_unavailable');
+  const res = await identity(`${env.OIDC_ISSUER}/.well-known/openid-configuration`).catch(() => null);
+  if (!res?.ok) {
+    // Endereços do GamePro ID quase nunca mudam: numa queda curta, os últimos conhecidos ainda servem.
+    if (hit) return hit;
+    throw new ApiError(502, 'identity_unavailable');
+  }
   const meta = await res.json<Discovery>();
   if (meta.issuer !== env.OIDC_ISSUER) throw new ApiError(502, 'identity_unavailable');
   const entry = { meta, jwks: createRemoteJWKSet(new URL(meta.jwks_uri)), at: Date.now() };
@@ -131,7 +138,9 @@ export function authRoutes(app: Hono<App>) {
   });
 
   app.get('/auth/login', async (c) => {
-    const { meta } = await provider(c.env);
+    const idp = await provider(c.env).catch(() => null);
+    if (!idp) return c.redirect('/?auth_error=unavailable');
+    const { meta } = idp;
     const login = { state: random(), nonce: random(), verifier: random(), to: safeReturn(c.req.query('to')) };
     setCookie(c, LOGIN, b64url(new TextEncoder().encode(JSON.stringify(login))), { ...cookie, maxAge: 600 });
     const url = new URL(meta.authorization_endpoint);
@@ -162,8 +171,10 @@ export function authRoutes(app: Hono<App>) {
     if (!login.state || c.req.query('state') !== login.state) return fail('expired');
     if (c.req.query('error'))
       return fail(c.req.query('error') === 'access_denied' ? 'access_denied' : 'failed');
-    const { meta, jwks } = await provider(c.env);
-    const res = await fetch(meta.token_endpoint, {
+    const idp = await provider(c.env).catch(() => null);
+    if (!idp) return fail('unavailable');
+    const { meta, jwks } = idp;
+    const res = await identity(meta.token_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -173,7 +184,8 @@ export function authRoutes(app: Hono<App>) {
         redirect_uri: `${c.env.APP_ORIGIN}/auth/callback`,
         code_verifier: login.verifier,
       }),
-    });
+    }).catch(() => null);
+    if (!res || res.status >= 500) return fail('unavailable');
     if (!res.ok) return fail('failed');
     const { id_token } = await res.json<{ id_token?: string }>();
     let claims: JWTPayload;
@@ -215,8 +227,10 @@ export function authRoutes(app: Hono<App>) {
       if (gone) disconnect(c, gone.user_id);
     }
     deleteCookie(c, SESSION, cookie);
-    const { meta } = await provider(c.env);
-    const url = new URL(meta.end_session_endpoint);
+    // A saída do Lobby já valeu. Sem o GamePro ID no ar, resta voltar ao início.
+    const idp = await provider(c.env).catch(() => null);
+    if (!idp) return c.json({ url: `${c.env.APP_ORIGIN}/` });
+    const url = new URL(idp.meta.end_session_endpoint);
     url.search = new URLSearchParams({
       client_id: c.env.OIDC_CLIENT_ID,
       post_logout_redirect_uri: `${c.env.APP_ORIGIN}/`,

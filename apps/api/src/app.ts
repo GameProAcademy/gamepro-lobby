@@ -7,7 +7,7 @@ import { ApiError, type App } from './http';
 import { aiRoutes } from './routes/ai';
 import { humanRoutes } from './human';
 import { appealRoutes } from './routes/appeals';
-import { countError } from './health';
+import { countError, routeOf } from './health';
 import { chatRoutes } from './routes/chat';
 import { communityRoutes } from './routes/communities';
 import { forumRoutes } from './routes/forum';
@@ -48,12 +48,11 @@ export function createApp() {
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: err.code }, err.status);
     const pg = (err as { code?: unknown }).code;
-    // Nunca registra corpo, cookies ou parâmetros: só método, rota e o tipo do erro.
+    // Nunca registra corpo, cookies, parâmetros, nomes nem códigos de convite: só a rota e o tipo do erro.
     console.error(
       JSON.stringify({
         level: 'error',
-        method: c.req.method,
-        path: new URL(c.req.url).pathname,
+        route: routeOf(c.req.method, new URL(c.req.url).pathname),
         name: err.name,
         pg: typeof pg === 'string' ? pg : undefined,
       }),
