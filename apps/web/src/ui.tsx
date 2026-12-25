@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, NavLink } from 'react-router';
-import { api, ApiFailure, signIn, useGames, type Card } from './api';
+import { api, ApiFailure, signIn, useApi, useGames, type Card } from './api';
 import { Art } from './art';
 import { hasKey, LocaleContext, useDates, useT, type Key } from './i18n';
 
@@ -178,15 +178,12 @@ export function Load<T>({
   rows?: number;
 }) {
   const t = useT();
-  const { locale } = use(LocaleContext);
   if (q.data) return children(q.data);
   if (!q.error) return <Loading {...(rows ? { rows } : {})} />;
   if (q.error instanceof ApiFailure && q.error.status === 401)
     return (
       <Empty text={t('needSignIn')}>
-        <button className="btn-main" onClick={() => signIn(locale)}>
-          {t('signIn')}
-        </button>
+        <SignIn />
       </Empty>
     );
   const gone = q.error instanceof ApiFailure && [403, 404].includes(q.error.status);
@@ -609,5 +606,20 @@ export function Prose({ text }: { text: string }) {
         ),
       )}
     </div>
+  );
+}
+
+/** Login. Fica guardado o lugar, sem aparecer, até sabermos se a pessoa já entrou: nunca pisca para quem entrou. */
+export function SignIn({ className = '' }: { className?: string }) {
+  const t = useT();
+  const { locale } = use(LocaleContext);
+  const { isPending } = useApi('/api/me');
+  return (
+    <button
+      className={`btn-main ${className} ${isPending ? 'invisible' : ''}`}
+      onClick={() => signIn(locale)}
+    >
+      {t('signIn')}
+    </button>
   );
 }

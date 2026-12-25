@@ -100,7 +100,7 @@ async function person(name, viewport, reducedMotion = 'no-preference') {
   );
   if (name !== 'visitante') {
     await page.goto(ORIGIN);
-    await page.getByRole('button', { name: 'Entrar com GamePro ID' }).first().click();
+    await page.getByRole('button', { name: 'Entrar', exact: true }).first().click();
     await page.getByRole('link', { name }).click();
     await page.waitForURL(`${ORIGIN}/`);
     // Dora fica sem, para provar a verificação contra robôs pela tela.
@@ -1100,7 +1100,7 @@ try {
     await dora.goto(ORIGIN);
     await dora.getByRole('button', { name: 'Mais' }).click();
     await dora.getByRole('button', { name: 'Sair', exact: true }).click();
-    await dora.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+    await dora.getByRole('button', { name: 'Entrar', exact: true }).first().waitFor();
     assert.equal(await count(), 0);
     await ctx.close();
   });
@@ -1445,6 +1445,40 @@ try {
     '/rules',
     '/u/alice',
   ];
+  /** Troca o idioma pelo seletor do topo. */
+  const language = async (page, l) => {
+    await page.locator('.lang-trigger').click();
+    await page.locator(`.lang-item[lang="${l}"]`).click();
+  };
+  await it('seletor de idiomas: teclado, marca do atual, fecha com Esc e ao clicar fora', async () => {
+    const guest = await person('visitante', { width: 390, height: 844 }, 'reduce');
+    await guest.goto(ORIGIN);
+    await language(guest, 'pt-BR');
+    const trigger = guest.locator('.lang-trigger');
+    const menu = guest.getByRole('menu', { name: 'Idioma' });
+    await trigger.press('Enter');
+    await menu.waitFor();
+    assert.deepEqual(await guest.locator('.lang-item').allInnerTexts(), [
+      'Português (Brasil)',
+      'English',
+      'Español',
+      'Français',
+      'Português (Portugal)',
+    ]);
+    assert.equal(await guest.locator('.lang-item[aria-checked=true]').innerText(), 'Português (Brasil)');
+    await guest.keyboard.press('ArrowDown');
+    await guest.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    await trigger.press('Enter');
+    await guest.mouse.click(20, 500);
+    await menu.waitFor({ state: 'detached' });
+    await trigger.press('Enter');
+    await guest.keyboard.press('ArrowUp');
+    await guest.keyboard.press('ArrowUp');
+    await guest.keyboard.press('Enter');
+    await guest.getByRole('button', { name: 'Se connecter', exact: true }).first().waitFor();
+    await guest.context().close();
+  });
   await it('sem rolagem lateral em 9 larguras, visitante e conectado, em 5 idiomas', async () => {
     const guest = await person('visitante', { width: 1920, height: 1080 }, 'reduce');
     for (const width of [360, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
@@ -1457,11 +1491,11 @@ try {
       await guest.setViewportSize({ width, height: 900 });
       for (const l of ['pt-BR', 'pt-PT', 'en', 'es', 'fr']) {
         await guest.goto(ORIGIN);
-        await guest.locator('header select').selectOption(l);
+        await language(guest, l);
         await guest.waitForTimeout(80);
         assert.ok((await overflow(guest)) <= 0, `rolagem lateral em ${l} a ${width}px`);
         const covered = await guest.evaluate(() => {
-          const text = document.querySelector('header select')?.parentElement?.querySelector('span');
+          const text = document.querySelector('header .lang-trigger');
           const button = [...document.querySelectorAll('header button')].at(-1);
           return text && button
             ? text.getBoundingClientRect().right > button.getBoundingClientRect().left
@@ -1470,7 +1504,7 @@ try {
         assert.equal(covered, false, `botão de entrar sobre o idioma em ${l} a ${width}px`);
       }
       if ([390, 1920].includes(width)) {
-        await guest.locator('header select').selectOption('pt-BR');
+        await language(guest, 'pt-BR');
         await guest.locator('ul li').first().waitFor();
         await guest.screenshot({ path: `${SHOTS}/visitante-${width}.png` });
         await alice.goto(ORIGIN);
@@ -1522,7 +1556,7 @@ try {
     }
     assert.equal(await closed, 4001);
     await raw.close();
-    await bruno.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+    await bruno.getByRole('button', { name: 'Entrar', exact: true }).first().waitFor();
     await bruno.getByText('Você não está conectado.').waitFor();
     await field(alice, 'Escreva uma mensagem').fill('Bruno não pode ver isto');
     await alice.getByRole('button', { name: 'Enviar', exact: true }).click();
@@ -1535,7 +1569,7 @@ try {
     await alice.setViewportSize({ width: 1440, height: 1200 });
     await alice.goto(ORIGIN);
     await alice.getByRole('button', { name: 'Sair', exact: true }).click();
-    await alice.getByRole('button', { name: 'Entrar com GamePro ID' }).first().waitFor();
+    await alice.getByRole('button', { name: 'Entrar', exact: true }).first().waitFor();
   });
   assert.deepEqual(problems, [], 'erros no navegador');
   const main = await sql.query(

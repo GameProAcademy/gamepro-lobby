@@ -18,19 +18,11 @@ import {
 import { use, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DraftHelp, fill, TopicSummary } from '../ai';
-import {
-  api,
-  signIn,
-  useApi,
-  useMe,
-  useSend,
-  type CommunityCard,
-  type TopicCard,
-  type TopicPage,
-} from '../api';
-import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { api, useApi, useMe, useSend, type CommunityCard, type TopicCard, type TopicPage } from '../api';
+import { useDates, useT, type Key } from '../i18n';
 import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import {
+  SignIn,
   Avatar,
   Confirm,
   Empty,
@@ -431,7 +423,6 @@ export function Topic() {
   const t = useT();
   const { ago, num } = useDates();
   const me = useMe();
-  const { locale } = use(LocaleContext);
   const act = useAct();
   const toast = use(ToastContext);
   const go = useNavigate();
@@ -788,9 +779,7 @@ export function Topic() {
                     {t('join')}: {d.community.name}
                   </Link>
                 ) : (
-                  <button className="btn-main" onClick={() => signIn(locale)}>
-                    {t('signIn')}
-                  </button>
+                  <SignIn />
                 )}
               </div>
             </article>
