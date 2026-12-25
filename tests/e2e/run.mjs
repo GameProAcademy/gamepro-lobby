@@ -1460,6 +1460,14 @@ try {
         await guest.locator('header select').selectOption(l);
         await guest.waitForTimeout(80);
         assert.ok((await overflow(guest)) <= 0, `rolagem lateral em ${l} a ${width}px`);
+        const covered = await guest.evaluate(() => {
+          const text = document.querySelector('header select')?.parentElement?.querySelector('span');
+          const button = [...document.querySelectorAll('header button')].at(-1);
+          return text && button
+            ? text.getBoundingClientRect().right > button.getBoundingClientRect().left
+            : null;
+        });
+        assert.equal(covered, false, `botão de entrar sobre o idioma em ${l} a ${width}px`);
       }
       if ([390, 1920].includes(width)) {
         await guest.locator('header select').selectOption('pt-BR');
