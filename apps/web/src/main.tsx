@@ -161,7 +161,7 @@ function Language({ me }: { me: Me | null }) {
   const { locale, setLocale } = use(LocaleContext);
   const t = useT();
   return (
-    <label className="relative flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-sm text-dim hover:bg-raise focus-within:outline-2 focus-within:outline-lime">
+    <label className="relative flex min-h-11 items-center gap-2 sm:shrink-0 rounded-lg px-2 text-sm text-dim hover:bg-raise focus-within:outline-2 focus-within:outline-lime">
       <img src={`/flags/${FLAGS[locale][0]}.svg`} alt="" className="h-4 w-6 rounded-xs object-cover" />
       <span className="whitespace-nowrap max-sm:hidden">{locale}</span>
       <select
