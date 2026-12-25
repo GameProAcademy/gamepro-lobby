@@ -177,6 +177,30 @@ try {
     await dlg.getByRole('button', { name: 'Publicar' }).click();
     await alice.waitForURL('**/t/*');
     topic = new URL(alice.url()).pathname;
+    // Cartão da discussão: contadores embaixo do texto no celular e ao lado no computador; resumo em duas linhas.
+    for (const [page, below] of [
+      [bruno, true],
+      [alice, false],
+    ]) {
+      await page.goto(`${ORIGIN}/discussions`);
+      const card = page.locator(`a.row-link[href="${topic}"]`);
+      await card.waitFor();
+      const at = await card.evaluate((el) => {
+        const box = (e) => e.getBoundingClientRect();
+        const excerpt = el.querySelector('.line-clamp-2');
+        const counts = box(el.lastElementChild);
+        const text = box(excerpt.parentElement);
+        return {
+          below: counts.top >= text.bottom,
+          beside: counts.left >= text.right,
+          lines: Math.round(box(excerpt).height / parseFloat(window.getComputedStyle(excerpt).lineHeight)),
+        };
+      });
+      assert.equal(at.below, below);
+      assert.equal(at.beside, !below);
+      assert.ok(at.lines <= 2, `resumo com ${at.lines} linhas`);
+    }
+    await alice.goto(ORIGIN + topic);
     await bruno.goto(`${ORIGIN}/c/${slug}`);
     await bruno.getByRole('button', { name: 'Entrar', exact: true }).click();
     await bruno.getByRole('button', { name: 'Abrir discussão' }).waitFor();
