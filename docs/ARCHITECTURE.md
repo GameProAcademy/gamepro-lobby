@@ -70,6 +70,23 @@ A interface leva `translate="no"` (já existe em 5 idiomas): o tradutor do Chrom
 
 `fold()` tira acento e caixa no texto e no termo. Tópicos e respostas usam `tsvector` com começo de palavra (`find_words()`); jogadores, trigramas; o resto é pequeno e varrido direto. Com 50 mil tópicos e 20 mil pessoas, local: até 30 ms por tipo; termo de 2 letras que casa com tudo, 0,4 s. Limite de 60 buscas por minuto por pessoa ou IP.
 
+## GamePro ID (Core)
+
+O Lobby não tem login próprio. A conta nasce do `sub` do GamePro ID; senha, e-mail, verificação em duas etapas e permissão por produto são só do Core. O Lobby não guarda token: depois de validar o ID token, abre uma sessão própria, opaca, de 7 dias.
+
+| Situação                                     | O que acontece                                                                                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Pessoa sem acesso ao produto                 | o Core não emite o código; o Lobby mostra "acesso negado"                                                                                 |
+| Core fora do ar, pessoa já dentro            | nada muda: mensagens, amizades e permissões usam só o banco do Lobby                                                                      |
+| Core fora do ar, pessoa entrando             | volta ao início com aviso, em até 10 s por chamada                                                                                        |
+| Core fora do ar, pessoa saindo               | a sessão do Lobby acaba na hora; a do GamePro ID continua até a pessoa sair por lá                                                        |
+| Saída global ou sessões encerradas pelo Core | aviso assinado (back-channel) apaga a sessão e derruba chat e telas. Se o Lobby estiver fora do ar nessa hora, a sessão pode durar 7 dias |
+| Acesso ao produto retirado no Core           | só vale na próxima entrada, a menos que o Core encerre as sessões da pessoa                                                               |
+| Sessão vencida                               | pede entrada de novo; não há renovação silenciosa                                                                                         |
+| Chaves do Core trocadas                      | o JWKS é buscado de novo quando aparece uma chave desconhecida                                                                            |
+
+Queda do Core não perde mensagem, não altera amizade nem mostra dado a quem não podia ver: nenhuma dessas operações o consulta.
+
 ## GIFs
 
 KLIPY (`apps/web/src/gif.tsx`), decisão do dono em 23/12/2026. As regras deles proíbem passar buscas ou arquivos por servidor próprio sem aprovação, guardar arquivos e reordenar resultados: por isso o navegador fala direto com `api.klipy.com` e `static*.klipy.com`, liberados na CSP, e a chave (`KLIPY_KEY`) chega ao navegador de quem entrou. Ela identifica o app, não dá acesso a dados do Lobby.

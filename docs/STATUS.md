@@ -44,10 +44,11 @@ Não houve teste de intrusão independente.
 
 ## Antes de abrir
 
-1. **GamePro Core dentro da cota do Neon.** O banco do login, que serve a todos os produtos, usou 58,3 das 100 CU-h de dezembro até 24/12, 21:47 UTC. Sem dormir, gasta 0,25 CU-h por hora: em dezembro acaba, no pior caso, nas últimas horas do dia 31; num mês inteiro seriam 186 CU-h, ou seja, **acabaria por volta de 17/01**. A correção está validada em gamepro-core #103, à espera do dono. Ela resolve o uso atual (cerca de 60 CU-h por mês, em simulação), mas umas 100 visitas isoladas a mais por dia já passam da cota: abrir ao público pede também plano pago no Neon. Abrir sem isso derrubaria o login dos outros produtos.
-2. **Termos de uso.** Os do ecossistema citam o Lobby só pelo nome, sem tratar de conteúdo publicado por pessoas, chat e moderação. `/rules` cobre a convivência; os termos são decisão do dono.
+1. **Plano do banco do GamePro ID.** Desde 24/12, 23:01 UTC, o banco do login dorme sem uso (gamepro-core #103 e #104, em produção). O consumo real de 24 h ainda está sendo medido. Robôs de busca continuam acordando a produção até sair o #106, que espera o dono. Abrir ao público aumenta os logins: decidir pelo plano pago do Neon com o número medido em mãos. Se a cota acabar, o login de todos os produtos para.
+2. **Termos de uso do Lobby.** [Minuta pronta](legal/TERMOS_LOBBY_MINUTA.md), com a lista do que exige advogado ou decisão do dono. Não publicada.
+3. **Menores de idade e moderação.** Mensagem direta aberta a qualquer pessoa por padrão e moderação só por denúncia: o dono decide se muda antes de abrir.
 
-Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs), leitor de tela, CodeQL obrigatório para mesclar.
+Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs; [o que falta](OPERATIONS.md#chave-de-produção-do-klipy)), CodeQL obrigatório ([caminho](OPERATIONS.md#proteção-da-main)). Recomendados antes: [roteiro manual](reviews/ROTEIRO_MANUAL.md) com leitor de tela e iPhone, e auditoria externa.
 
 ## Validado em produção, com duas contas reais
 
@@ -114,5 +115,5 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 
 ## Não iniciado
 
-- Teste com leitor de tela, por uma pessoa
+- [Roteiro manual](reviews/ROTEIRO_MANUAL.md): leitor de tela, teclado, iPhone e outros navegadores, por uma pessoa
 - Voz: fase 2, com plano em [VOICE.md](VOICE.md)

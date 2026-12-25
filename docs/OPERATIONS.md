@@ -56,9 +56,44 @@ As cópias têm DMs e perfis: o bucket não pode ficar público. Conta excluída
 - **Avisos no aparelho**: cada envio deixa no log `at: push` a contagem e o código do serviço (201 = o Google ou a Apple aceitou). Aceito e não chegou é o aparelho segurando: na tela Notificações, "Enviar um aviso de teste" separa os dois casos.
 - **Vigia** (GitHub Actions, pedida duas vezes por hora; o GitHub tem rodado umas 3 por dia, então uma queda pode levar horas para ser avisada): confere o site de fora. Falha gera e-mail do GitHub para quem mexeu por último no agendamento, se os avisos de Actions estiverem ligados na conta. O GitHub desliga agendamentos após 60 dias sem commit no repositório.
 
-- Logs do Worker são JSON (`level`, `path`, `pg`).
+- Logs do Worker são JSON (`level`, `route`, `pg`). A rota vai sem nomes, números nem códigos.
 - Painel `/admin`: usuários, mensagens em 24 h, denúncias e tamanho do banco. O limite do Free é 1 GB.
 - Neon: acompanhar CU-h. Ao esgotar, o banco é suspenso até o mês seguinte.
+
+## Métricas mínimas
+
+Conferir uma vez por dia na primeira semana aberta e uma por semana depois.
+
+| Métrica                        | Onde                                           | Agir quando                                                 |
+| ------------------------------ | ---------------------------------------------- | ----------------------------------------------------------- |
+| Erros por rota                 | Administração › Saúde                          | 20 num dia (avisa sozinho)                                  |
+| Site fora do ar                | Actions › Vigia                                | qualquer falha                                              |
+| Cópia do banco                 | Administração › Saúde                          | mais de 30 h (avisa sozinho)                                |
+| CPU recusada (`exceededCpu`)   | Cloudflare › Workers › gamepro-lobby › Metrics | aparecer uma vez                                            |
+| Pedidos por dia, conta inteira | idem, visão da conta                           | 70 mil dos 100 mil                                          |
+| Demora (wall time, p99)        | idem                                           | acima de 3 s por uma hora; em 24/12 ficou entre 0,2 e 2,4 s |
+| Computação do banco            | Neon › gamepro-lobby › Usage                   | mais de 3,3 CU-h num dia, o ritmo que esgota as 100 do mês  |
+| Computação do banco de login   | Neon › gamepro-core                            | idem; sem ele ninguém entra                                 |
+| Denúncias abertas              | Denúncias                                      | alguma com mais de 24 h                                     |
+
+Consultas lentas: o banco do Lobby não tem `pg_stat_statements`, então produção mostra a demora por pedido, não por consulta. O teste de carga local cobre isso até haver volume que justifique ligar a extensão.
+
+## Chave de produção do KLIPY
+
+Hoje: chave de **teste** (`KLIPY_KEY` no GitHub, copiada para o Worker), 100 chamadas por hora somando todos, busca só para a equipe (`GIFS: "staff"`). Tudo o mais está pronto e testado, inclusive limite estourado, serviço fora do ar e chave recusada.
+
+O que o dono precisa fornecer:
+
+1. No painel do KLIPY, pedir acesso de produção para o mesmo app. Se pedirem cartão ou plano pago, parar e decidir antes.
+2. Com a chave nova: GitHub › gamepro-lobby › Settings › Secrets and variables › Actions › `KLIPY_KEY` › Update. Nunca por mensagem.
+
+Depois: `GIFS` em `"all"` em `apps/api/wrangler.jsonc`, por PR, e publicar. Voltar atrás: `GIFS` em `"staff"`, ou apagar o segredo para desligar.
+
+A chave aparece no navegador de quem entrou. O KLIPY proíbe passar as buscas por servidor próprio, então não há como escondê-la; ela não vai para o repositório nem para os logs.
+
+## Proteção da `main`
+
+`verify` já é obrigatório. Para exigir também o CodeQL, o dono: GitHub › gamepro-lobby › Settings › Rules › Rulesets › **Proteger main** › Require status checks to pass › Add checks › `codeql (javascript-typescript)` e `codeql (actions)` › Save changes. O GitHub pede confirmação de identidade.
 
 ## GamePro AI
 
