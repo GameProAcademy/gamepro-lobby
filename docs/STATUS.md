@@ -1,10 +1,14 @@
 # Estado em 24/12/2026
 
-No ar em https://lobby.gamepro.gg. **Ainda reservado**: só entram contas liberadas no GamePro ID, e nenhum buscador indexa. O commit publicado aparece em `/health` › `version`.
+No ar em https://lobby.gamepro.gg, **aberto em 25/12/2026** por decisão do dono. O commit publicado aparece em `/health` › `version`.
+
+**Quem entra:** toda conta GamePro ID ativa; não é preciso ter o Passe. **Quem não tem conta não consegue criar uma de graça** enquanto o Pagamento Global estiver ligado no GamePro ID: o cadastro leva à página de planos. Vale para todos os produtos e é decisão do dono.
+
+**Buscadores:** só as telas públicas (`PUBLIC_PAGE` em `apps/api/src/app.ts`). Perfis, conversas, painel e API, nunca.
 
 A versão 2 (navegação em três áreas, Jogar Junto, central de Chat, Assistir Juntos sem evento, Jogos e Meu progresso) foi publicada em 24/12.
 
-O que falta para abrir está em [Antes de abrir](#antes-de-abrir).
+O que ficou para decidir depois da abertura está em [Em aberto](#em-aberto).
 
 ## Como cada parte foi provada
 
@@ -42,9 +46,11 @@ Dependem de serviço externo: GamePro ID (login), Neon, Cloudflare (Worker, Dura
 
 Não houve teste de intrusão independente.
 
-## Antes de abrir
+## Em aberto
 
-1. **Plano do banco do GamePro ID.** Desde 24/12, 23:01 UTC, o banco do login dorme sem uso (gamepro-core #103 e #104, em produção). O consumo real de 24 h ainda está sendo medido. Robôs de busca continuam acordando a produção até sair o #106, que espera o dono. Abrir ao público aumenta os logins: decidir pelo plano pago do Neon com o número medido em mãos. Se a cota acabar, o login de todos os produtos para.
+O dono abriu sabendo destes pontos e decide conforme as medições.
+
+1. **Plano dos bancos no Neon.** O do GamePro ID serve a todos os produtos e dorme sem uso desde 24/12; robôs ainda o acordam (gamepro-core, auditoria de 24/12, seções 16 a 20). O do Lobby tem cota própria e agora recebe visitas de buscadores. Medições em 25/12 e 27/12. Cota esgotada suspende o banco até o dia 1º: no do GamePro ID, ninguém entra em produto nenhum.
 2. **Termos de uso do Lobby.** [Minuta pronta](legal/TERMOS_LOBBY_MINUTA.md), com a lista do que exige advogado ou decisão do dono. Não publicada.
 3. **Menores de idade e moderação.** Mensagem direta aberta a qualquer pessoa por padrão e moderação só por denúncia: o dono decide se muda antes de abrir.
 

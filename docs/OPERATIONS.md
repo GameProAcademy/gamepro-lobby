@@ -15,15 +15,13 @@ O Worker não usa o dono do banco: `scripts/runtime-role.mjs` cria o papel `lobb
 
 ## GamePro ID
 
-App OAuth `gamepro-lobby-web` (público, produto `lobby`), redirect `https://lobby.gamepro.gg/auth/callback`, pós-logout `https://lobby.gamepro.gg/`, back-channel `https://lobby.gamepro.gg/auth/backchannel-logout`. Enquanto o produto estiver `reserved`, só entram contas com exceção individual e o super admin.
+App OAuth `gamepro-lobby-web` (público, produto `lobby`), redirect `https://lobby.gamepro.gg/auth/callback`, pós-logout `https://lobby.gamepro.gg/`, back-channel `https://lobby.gamepro.gg/auth/backchannel-logout`. Produto `reserved`: só entram contas com exceção individual e o super admin.
 
-## Abrir ao público
+## Aberto e fechado
 
-1. Mesclar o PR de abertura: `INDEXABLE` em `"true"` e `X-Robots-Tag` fora de `apps/web/public/_headers`. Publicar.
-2. Admin do GamePro ID › Produtos › GamePro Lobby: **Ligado**, com acesso padrão.
-3. Conferir login de uma conta comum, do super admin e `https://lobby.gamepro.gg/discussions` sem `X-Robots-Tag`.
+Aberto em 25/12/2026: `INDEXABLE` em `"true"`, `apps/web/public/_headers` sem `X-Robots-Tag` e produto **Ligado** com acesso padrão no Admin do GamePro ID.
 
-Para fechar de novo na hora: voltar o produto para **Reservado**. Quem já está dentro continua até a sessão vencer (7 dias) ou ser encerrada.
+Para fechar de novo na hora: voltar o produto para **Reservado**. Quem já está dentro continua até a sessão vencer (7 dias) ou ser encerrada. Para sair dos buscadores: `INDEXABLE` em `"false"`, `X-Robots-Tag: noindex, nofollow` de volta em `_headers`, e publicar.
 
 ## Troca de versão
 
