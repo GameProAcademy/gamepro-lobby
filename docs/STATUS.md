@@ -13,7 +13,7 @@ O que falta para abrir está em [Antes de abrir](#antes-de-abrir).
 | Parte                                                     | Auto                   | Produção                                     | Pessoa                    |
 | --------------------------------------------------------- | ---------------------- | -------------------------------------------- | ------------------------- |
 | Login, saída e saída global com chat aberto               | sim                    | sim                                          | sim                       |
-| Perfis, amigos, bloqueios, presença, privacidade          | sim                    | amizade, presença, bloqueio                  | não                       |
+| Perfis, amigos, bloqueios, presença, privacidade          | sim                    | amizade inteira, presença, bloqueio          | não                       |
 | Comunidades, cargos, convites, moderação, recurso         | sim                    | sim                                          | em parte                  |
 | Disponibilidade, equipe do zero, convite e chat da equipe | sim                    | sim, duas contas                             | não                       |
 | Vaga publicada por equipe                                 | sim                    | sim                                          | não                       |
@@ -51,6 +51,8 @@ Não houve teste de intrusão independente.
 Não impedem a abertura: chave de produção do KLIPY (até lá, só a equipe busca GIFs; [o que falta](OPERATIONS.md#chave-de-produção-do-klipy)), CodeQL obrigatório ([caminho](OPERATIONS.md#proteção-da-main)). Recomendados antes: [roteiro manual](reviews/ROTEIRO_MANUAL.md) com leitor de tela e iPhone, e auditoria externa.
 
 ## Validado em produção, com duas contas reais
+
+Amizade ao vivo, em 24/12, 22:35 de Brasília, versão `ef35b25`, com `thiago` e `testeci` no perfil um do outro, em navegadores diferentes e sem recarregar: remover, pedir e aceitar mudaram os botões das duas telas, a da outra pessoa entre 1,2 e 2,1 s depois do clique; a nova amizade gerou um aviso para cada lado, sem repetição. Terminou como começou: amigos. No período, 35 pedidos ao Worker e nenhum erro.
 
 Versão 2, em 24/12, com `thiago` e `testeci` em navegadores diferentes: `testeci` ficou disponível e apareceu para `thiago`, que montou uma equipe sem ter nenhuma e o chamou; o convite e o aceite apareceram nas telas abertas, sem recarregar; os dois conversaram no chat da equipe. A frase "alguém de CS2, competitivo, com microfone, para jogar agora" virou os filtros certos com o modelo real. Sala privada: 404 e fora da lista para quem não tem o código, 403 para quem tentou trocar o vídeo; com o código, os dois viram o mesmo quadro do vídeo do YouTube; encerrar fechou para ambos. Endereço antigo `/messages/…` levou à conversa certa. 24 telas sem rolagem lateral a 390 e 1024 px.
 

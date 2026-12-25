@@ -126,6 +126,8 @@ Medido em produção em 24/12: pedidos da API usam de 9 a 62 ms de CPU, acima do
 
 No mesmo dia, na página inicial, num computador no Brasil: primeiro conteúdo e LCP em 0,75 s, CLS 0,016 (uma medição, não uma média).
 
+Celular simulado (Lighthouse, rede lenta e processador reduzido, Worker local, 24/12): primeiro conteúdo em 1,0 s e conteúdo principal em 4,8 s no Início, 4,3 s em Discussões e 3,8 s em Regras; acessibilidade 100. O arquivo principal tem 230 KB e leva os textos dos 5 idiomas; carregar só o idioma da pessoa pouparia perto de 0,5 s. É a primeira melhoria a fazer se o público for de celular em rede ruim.
+
 O login depende do banco do GamePro Core, com a mesma cota de 100 CU-h.
 
 ## Teste de carga
