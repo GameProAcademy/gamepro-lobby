@@ -79,7 +79,7 @@ export function listTopics(
         ? 't.reaction_count + t.reply_count desc, t.id desc'
         : 't.last_activity_at desc, t.id desc';
   return db.q(
-    `select t.id, t.title, left(t.body, 220) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked, t.solution_id is not null as solved,
+    `select t.id, t.title, left(t.body, 400) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked, t.solution_id is not null as solved,
             t.reply_count, t.reaction_count, t.created_at, t.last_activity_at,
             (select i.id from images i where i.topic_id = t.id order by i.position limit 1) as image, c.slug, c.name as community, ${USER_CARD('u')} as author
        from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id

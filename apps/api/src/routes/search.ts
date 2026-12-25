@@ -21,7 +21,7 @@ const QUERIES: Record<SearchType, string> = {
        and (${HAS(`c.name || ' ' || c.description`)} or ${GAME})
      order by ${STARTS('c.name')} desc, ${HAS('c.name')} desc, c.member_count desc, c.id`,
   topics: `
-    select t.id, t.title, left(t.body, 220) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked,
+    select t.id, t.title, left(t.body, 400) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked,
            t.solution_id is not null as solved, t.reply_count, t.reaction_count, t.last_activity_at,
            (select i.id from images i where i.topic_id = t.id order by i.position limit 1) as image,
            c.slug, c.name as community, ${USER_CARD('u')} as author
@@ -29,7 +29,7 @@ const QUERIES: Record<SearchType, string> = {
      where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')} and t.search @@ find_words($3)
      order by ${HAS('t.title')} desc, ts_rank(t.search, find_words($3)) desc, t.last_activity_at desc, t.id desc`,
   replies: `
-    select r.id, r.topic_id, t.title, t.game_id, left(r.body, 220) as excerpt, r.created_at, r.id = t.solution_id as solution,
+    select r.id, r.topic_id, t.title, t.game_id, left(r.body, 400) as excerpt, r.created_at, r.id = t.solution_id as solution,
            c.name as community, ${USER_CARD('u')} as author
       from replies r join topics t on t.id = r.topic_id join communities c on c.id = t.community_id join users u on u.id = r.author_id
      where r.deleted_at is null and t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('r.author_id')}

@@ -95,7 +95,7 @@ function ReplyRow({ r }: { r: ReplyHit }) {
           <Avatar user={r.author} size={42} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="line-clamp-2 block">{r.excerpt}</span>
+          <span className="line-clamp-2">{r.excerpt}</span>
           <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
             <span className="font-medium text-text">{r.title}</span>
             <span>{r.author.name}</span>

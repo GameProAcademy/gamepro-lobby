@@ -51,7 +51,11 @@ export function TopicRow({ t: x }: { t: TopicCard }) {
   const g = useGame(x.game_id);
   return (
     <li>
-      <Link to={`/t/${x.id}`} style={spine(g?.accent)} className="spine row-link flex gap-4 py-4 pr-4 pl-4">
+      <Link
+        to={`/t/${x.id}`}
+        style={spine(g?.accent)}
+        className="spine row-link flex gap-x-4 gap-y-3 py-4 pr-4 pl-4 max-sm:flex-wrap"
+      >
         <span className="max-sm:hidden">
           <Avatar user={x.author} size={42} />
         </span>
@@ -61,7 +65,7 @@ export function TopicRow({ t: x }: { t: TopicCard }) {
             {x.locked && <Lock size={16} className="mt-1 shrink-0 text-dim" aria-label={t('locked')} />}
             <span className="font-display text-lg leading-snug font-medium">{x.title}</span>
           </span>
-          <span className="mt-1 line-clamp-2 block text-dim">{x.excerpt}</span>
+          <span className="mt-1 line-clamp-2 text-dim">{x.excerpt}</span>
           <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
             <GameTag id={x.game_id} />
             <span>{x.community}</span>
@@ -83,7 +87,8 @@ export function TopicRow({ t: x }: { t: TopicCard }) {
             className="h-20 w-28 shrink-0 self-center rounded-lg border border-line object-cover max-sm:size-16"
           />
         )}
-        <span className="grid shrink-0 content-center gap-1.5 text-sm text-dim tabular-nums">
+        {/* No celular, embaixo do texto; em telas maiores, ao lado. */}
+        <span className="flex shrink-0 gap-x-5 gap-y-1.5 text-sm text-dim tabular-nums max-sm:basis-full sm:flex-col sm:justify-center">
           <span className="flex items-center gap-1.5">
             <MessageSquare size={16} aria-label={t('replies')} />
             {x.reply_count}
