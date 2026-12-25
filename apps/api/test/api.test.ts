@@ -166,6 +166,44 @@ describe('identidade', () => {
     );
     expect(csrf.headers.get('location')).toBe('/?auth_error=expired');
   });
+  it('com o GamePro ID fora do ar, quem está dentro fica, a saída vale e a entrada explica', async () => {
+    const { cookie } = await login('alice');
+    const pending = await app.request(`${ORIGIN}/auth/login?to=/games`, {}, env, ctx);
+    const loginCookie = cookieOf(pending, '__Host-lobby_login');
+    const state = new URL(pending.headers.get('location') ?? '').searchParams.get('state');
+    const real = globalThis.fetch;
+    const online = env;
+    const back = (e: Env) =>
+      app.request(
+        `${ORIGIN}/auth/callback?code=x&state=${state}`,
+        { headers: { cookie: loginCookie } },
+        e,
+        ctx,
+      );
+    try {
+      for (const down of [
+        () => Promise.reject(new TypeError('fetch failed')),
+        () => Promise.resolve(new Response('indisponível', { status: 503 })),
+      ]) {
+        globalThis.fetch = down as typeof fetch;
+        // Endereços já conhecidos: a troca do código falha com aviso, sem erro cru.
+        expect((await back(online)).headers.get('location')).toBe('/?auth_error=unavailable');
+        // Emissor nunca visto por este processo: nem os endereços existem.
+        env = { ...online, OIDC_ISSUER: 'https://fora.invalid' };
+        const start = await app.request(`${ORIGIN}/auth/login?to=/games`, {}, env, ctx);
+        expect([start.status, start.headers.get('location')]).toEqual([302, '/?auth_error=unavailable']);
+        expect((await back(env)).headers.get('location')).toBe('/?auth_error=unavailable');
+        expect((await call(cookie, 'GET', '/api/me')).body.user.handle).toBe('alice');
+      }
+      const out = await call(cookie, 'POST', '/auth/logout', {});
+      expect([out.status, out.body.url]).toEqual([200, `${ORIGIN}/`]);
+      expect(reauths.splice(0)).toEqual([A.id]);
+      expect((await call(cookie, 'GET', '/api/me')).body.user).toBeNull();
+    } finally {
+      globalThis.fetch = real;
+      env = online;
+    }
+  });
   it('não redireciona para fora', () => {
     for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com', '/auth/logout', undefined])
       expect(safeReturn(bad)).toBe('/');
@@ -543,6 +581,77 @@ describe('amigos, LFG e eventos', () => {
     expect((await call(alice, 'POST', `/api/friends/${B.id}`, {})).body.status).toBe('pending');
     expect((await call(alice, 'POST', `/api/friends/${B.id}`, {})).body.status).toBe('pending');
     expect((await call(bruno, 'POST', `/api/friends/${A.id}`, {})).body.status).toBe('accepted');
+  });
+  it('amizade: cada passo avisa as telas dos dois, sem duplicar aviso nem amizade', async () => {
+    const told = () => [
+      ...new Set(
+        events
+          .splice(0)
+          .filter((e) => e.event.t === 'notify')
+          .map((e) => e.room),
+      ),
+    ];
+    const both = [A.id, B.id].sort();
+    const relation = async (who: string, handle: string) =>
+      (await call(who, 'GET', `/api/users/${handle}`)).body.user.relation;
+    const notices = async (id: string) =>
+      (
+        await sql.query(
+          `select count(*)::int as n from notifications where user_id = $1 and category = 'friend'`,
+          [id],
+        )
+      ).rows[0].n;
+    told();
+    expect((await call(alice, 'DELETE', `/api/friends/${B.id}`)).status).toBe(200);
+    expect(told().sort()).toEqual(both);
+    expect([await relation(alice, 'bruno'), await relation(bruno, 'alice')]).toEqual(['none', 'none']);
+    // Desfazer de novo não acorda ninguém.
+    expect((await call(bruno, 'DELETE', `/api/friends/${A.id}`)).status).toBe(200);
+    expect(told()).toEqual([]);
+    // Quem já foi amigo pode pedir outra vez, e o outro recebe aviso novo.
+    expect((await call(alice, 'POST', `/api/friends/${B.id}`, {})).body.status).toBe('pending');
+    expect([told().sort(), await notices(B.id)]).toEqual([both, 1]);
+    expect([await relation(alice, 'bruno'), await relation(bruno, 'alice')]).toEqual(['sent', 'received']);
+    // Cancelar e repetir o pedido atualiza as telas, mas não enche a caixa de avisos.
+    await call(alice, 'DELETE', `/api/friends/${B.id}`);
+    expect(told().sort()).toEqual(both);
+    await call(alice, 'POST', `/api/friends/${B.id}`, {});
+    expect([told().sort(), await notices(B.id)]).toEqual([both, 1]);
+    // Pedidos cruzados ao mesmo tempo: uma linha só, já aceita.
+    await call(alice, 'DELETE', `/api/friends/${B.id}`);
+    await Promise.all([
+      call(alice, 'POST', `/api/friends/${B.id}`, {}),
+      call(bruno, 'POST', `/api/friends/${A.id}`, {}),
+    ]);
+    const rows = await sql.query(
+      'select status from friendships where $1 in (user_a, user_b) and $2 in (user_a, user_b)',
+      [A.id, B.id],
+    );
+    expect(rows.rows).toEqual([{ status: 'accepted' }]);
+    expect([await relation(alice, 'bruno'), await relation(bruno, 'alice')]).toEqual(['friend', 'friend']);
+    told();
+  });
+  it('pedidos de amizade sem resposta têm teto, que não impede aceitar', async () => {
+    const made = await sql.query(
+      `insert into users (iss, sub, handle, display_name) select 'lote', 'lote-' || n, 'lote_' || n, 'Lote ' || n
+         from generate_series(1, 51) n returning id`,
+    );
+    const ids = made.rows.map((r) => r.id as string);
+    try {
+      await sql.query(
+        `insert into friendships (user_a, user_b, requested_by) select least(x, $1::uuid), greatest(x, $1::uuid), $1 from unnest($2::uuid[]) x`,
+        [C.id, ids.slice(0, 50)],
+      );
+      const over = await call(carla, 'POST', `/api/friends/${ids[50]}`, {});
+      expect([over.status, over.body.error]).toEqual([429, 'limit_reached']);
+      await sql.query(
+        `insert into friendships (user_a, user_b, requested_by) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $2)`,
+        [C.id, ids[50]],
+      );
+      expect((await call(carla, 'POST', `/api/friends/${ids[50]}`, {})).body.status).toBe('accepted');
+    } finally {
+      await sql.query(`delete from users where iss = 'lote'`);
+    }
   });
   it('LFG valida por jogo, respeita vagas e conclui com XP', async () => {
     const base = {
@@ -2382,5 +2491,145 @@ describe('administração e privacidade', () => {
     expect(u.rows[0]).toMatchObject({ iss: 'deleted', gamepro_id: null, display_name: 'Deleted player' });
     const left = await sql.query('select 1 from images where owner_id = $1 and topic_id is not null', [B.id]);
     expect(left.rowCount).toBe(0);
+  });
+  it('conta descartável: depois da exclusão, só fica o que tem motivo para ficar', async () => {
+    const zeca = (await login('zeca')).cookie;
+    const Z = (await call(zeca, 'GET', '/api/me')).body.user as Json;
+    const one = async (text: string, values: unknown[]) => (await sql.query(text, values)).rows[0]?.id;
+    const topic = await one(
+      `insert into topics (community_id, author_id, title, body) select id, $1, 'Dúvida do Zeca', 'texto' from communities limit 1 returning id`,
+      [Z.id],
+    );
+    const reply = await one(
+      `insert into replies (topic_id, author_id, body) values ($1, $2, 'resposta do Zeca') returning id`,
+      [topic, Z.id],
+    );
+    const dm = await one(
+      `insert into conversations (kind, dm_key) values ('dm', 'zeca:alice') returning id`,
+      [],
+    );
+    const secret = await one(
+      `insert into messages (conversation_id, author_id, client_id, body) values ($1, $2, gen_random_uuid(), 'segredo atual') returning id`,
+      [dm, Z.id],
+    );
+    const event = await one(
+      `insert into events (host_id, kind, title, starts_at, ends_at) values ($1, 'watch_party', 'Evento do Zeca', now() + interval '1 day', now() + interval '2 days') returning id`,
+      [Z.id],
+    );
+    const lfg = await one(
+      `insert into lfg_sessions (host_id, game_id, language, slots, starts_at, title) values ($1, 'valorant', 'pt-BR', 2, now() + interval '1 hour', 'Vaga do Zeca') returning id`,
+      [Z.id],
+    );
+    const session = (await sql.query('select token_hash from sessions where user_id = $1', [Z.id])).rows[0]
+      .token_hash;
+    const team = await one(
+      `insert into teams (conversation_id, owner_id, game_id, size) select $1, $2, 'valorant', 3 returning id`,
+      [dm, A.id],
+    );
+    for (const [text, ...values] of [
+      [`insert into conversation_members (conversation_id, user_id) values ($1,$2),($1,$3)`, dm, Z.id, A.id],
+      [
+        `insert into edit_history (target_type, target_id, previous) values ('message',$1,'segredo antigo')`,
+        secret,
+      ],
+      [
+        `insert into edit_history (target_type, target_id, previous) values ('topic',$1,'segredo antigo'),('reply',$2,'segredo antigo')`,
+        topic,
+        reply,
+      ],
+      [
+        `insert into push_devices (endpoint, user_id, session, p256dh, auth) values ('https://fcm.googleapis.com/fcm/send/zeca', $1, $2, repeat('a',87), repeat('b',22))`,
+        Z.id,
+        session,
+      ],
+      [`insert into availability (user_id, until) values ($1, now() + interval '1 hour')`, Z.id],
+      [`insert into availability_games (user_id, game_id) values ($1, 'valorant')`, Z.id],
+      [`insert into user_games (user_id, game_id) values ($1, 'valorant')`, Z.id],
+      [
+        `insert into friendships (user_a, user_b, requested_by) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $1)`,
+        Z.id,
+        A.id,
+      ],
+      [`insert into blocks (blocker_id, blocked_id) values ($1,$2)`, Z.id, C.id],
+      [`insert into team_invites (team_id, user_id, invited_by) values ($1,$2,$3)`, team, C.id, Z.id],
+      [`insert into favorites (user_id, topic_id) values ($1,$2)`, Z.id, topic],
+      [
+        `insert into reactions (target_type, target_id, user_id, emoji) values ('topic',$2,$1,'🔥')`,
+        Z.id,
+        topic,
+      ],
+      [
+        `insert into notifications (user_id, category, actor_id, link) values ($1,'friend',$2,$3),($2,'friend',$1,'/friends')`,
+        A.id,
+        Z.id,
+        `/u/${Z.handle}`,
+      ],
+      [`insert into notification_prefs values ($1,'friend',false)`, Z.id],
+      [`insert into lfg_applications (session_id, user_id, note) values ($1,$2,'nota')`, lfg, Z.id],
+      [`insert into event_participants (event_id, user_id) values ($1,$2)`, event, Z.id],
+      [
+        `insert into images (owner_id, mime, width, height, bytes, topic_id) values ($1,'image/webp',1,1,9,$2)`,
+        Z.id,
+        topic,
+      ],
+    ] as [string, ...unknown[]][])
+      await sql.query(text, values);
+    await sql.query(
+      `update users set bio = 'bio do Zeca', gamepro_id = 'ZECA01', country = 'BR' where id = $1`,
+      [Z.id],
+    );
+
+    expect((await call(zeca, 'DELETE', '/api/me', { confirm: Z.handle })).status).toBe(200);
+    expect((await call(zeca, 'GET', '/api/me')).body.user).toBeNull();
+
+    // Toda coluna do banco que aponta para uma pessoa, inclusive as que forem criadas depois deste teste.
+    const columns = await sql.query(
+      `select c.conrelid::regclass::text as t, a.attname as col from pg_constraint c
+         join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+        where c.contype = 'f' and c.confrelid = 'users'::regclass`,
+    );
+    expect(columns.rows.length).toBeGreaterThan(35);
+    const left: string[] = [];
+    for (const { t, col } of columns.rows)
+      if ((await sql.query(`select 1 from ${t} where ${col} = $1 limit 1`, [Z.id])).rowCount)
+        left.push(`${t}.${col}`);
+    // Autoria pública sem nome, mensagem já vazia, imagem à espera da limpeza diária, vaga e evento encerrados.
+    expect(left.sort()).toEqual([
+      'events.host_id',
+      'images.owner_id',
+      'lfg_sessions.host_id',
+      'messages.author_id',
+      'replies.author_id',
+      'topics.author_id',
+    ]);
+    const after = (
+      await sql.query(
+        `select (select body from messages where id = $1) as dm, (select status from lfg_sessions where id = $2) as lfg,
+                (select canceled_at is not null from events where id = $3) as canceled,
+                (select count(*)::int from edit_history where previous = 'segredo antigo') as history,
+                (select count(*)::int from push_devices where endpoint like '%/zeca') as devices,
+                (select count(*)::int from notifications where link = $4) as links,
+                (select row_to_json(u) from (select bio, links, gamepro_id, country, avatar_url from users where id = $5) u) as person`,
+        [secret, lfg, event, `/u/${Z.handle}`, Z.id],
+      )
+    ).rows[0];
+    expect(after).toEqual({
+      dm: '[deleted]',
+      lfg: 'closed',
+      canceled: true,
+      history: 0,
+      devices: 0,
+      links: 0,
+      person: { bio: '', links: {}, gamepro_id: null, country: null, avatar_url: null },
+    });
+    // O nome e o texto antigo não sobram em lugar nenhum que outra pessoa leia.
+    expect((await call(alice, 'GET', `/api/users/${Z.handle}`)).status).toBe(404);
+    expect(JSON.stringify((await call(alice, 'GET', `/api/topics/${topic}`)).body)).not.toMatch(
+      /zeca01|"handle":"zeca"/i,
+    );
+    // Entrar de novo cria outra pessoa, sem nada da anterior.
+    const again = (await call((await login('zeca')).cookie, 'GET', '/api/me')).body.user as Json;
+    expect(again.id).not.toBe(Z.id);
+    expect(again.games).toEqual([]);
   });
 });
