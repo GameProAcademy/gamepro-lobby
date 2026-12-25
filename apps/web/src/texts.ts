@@ -502,6 +502,13 @@ export const TEXTS = {
   ],
   roleAdmin: ['Admin', 'Admin', 'Admin', 'Admin', 'Admin'],
   roleMember: ['Membro', 'Membro', 'Member', 'Miembro', 'Membre'],
+  auth_unavailable: [
+    'O GamePro ID não respondeu. Quem já está no Lobby continua usando; para entrar, tente de novo em instantes.',
+    'O GamePro ID não respondeu. Quem já está no Lobby continua a usar; para entrar, tenta de novo daqui a pouco.',
+    'GamePro ID didn’t respond. People already in the Lobby can keep going; to sign in, try again in a moment.',
+    'GamePro ID no respondió. Quien ya está en el Lobby sigue usándolo; para entrar, inténtalo de nuevo en un momento.',
+    'GamePro ID n’a pas répondu. Les personnes déjà connectées peuvent continuer ; pour entrer, réessayez dans un instant.',
+  ],
   // Assistir Juntos
   watchText: [
     'Abra uma sala, cole o link do vídeo e chame a galera. Sem marcar data nem criar evento.',

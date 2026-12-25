@@ -10,7 +10,7 @@
 | Leitura de DMs                      | só participantes; nem a equipe lê. Moderação vê apenas a mensagem que um participante denunciou                                    | › chat e DMs                 |
 | WebSocket de outro site             | `Origin` exata + cookie; reautorização a cada 30 min; saída, suspensão, banimento, expulsão e exclusão da conta derrubam a conexão | › chat e DMs, E2E            |
 | XSS                                 | React escapa tudo; HTML do servidor escapado; CSP `script-src 'self'`                                                              | E2E                          |
-| Flood                               | limite por pessoa no Worker, modo lento, antispam de tópico e resposta                                                             | › fórum                      |
+| Flood                               | limite por pessoa no Worker, modo lento, antispam de tópico e resposta, teto de 50 pedidos de amizade sem resposta                 | › fórum, amigos              |
 | Visitas em massa                    | teto por endereço para quem não tem sessão válida; corpo medido mesmo sem tamanho declarado                                        | › administração              |
 | Sala privada descoberta ou invadida | 404 para quem não está nela nem tem o código; o código só aparece para quem entrou                                                 | › Assistir Juntos sem evento |
 | Assédio por convite de equipe       | só amigos ou quem se pôs disponível; bloqueio, teto de pendentes e um dia de espera após recusa                                    | › Jogar Junto                |
@@ -18,9 +18,9 @@
 | SQL injection                       | somente consultas parametrizadas                                                                                                   | revisão                      |
 
 Os limites por minuto usam o binding `ratelimits` da Cloudflare e **não são exercitados pelos testes automatizados**.
-Não houve teste de intrusão externo.
+Não houve teste de intrusão externo. Revisão mais recente, com achados, gravidade e riscos que continuam: [reviews/2026-12-24-seguranca.md](reviews/2026-12-24-seguranca.md).
 
-Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais e as DMs saem; tópicos e respostas públicos ficam anônimos. Logs não registram corpo, cookie nem parâmetros (`redact_query_string`). Regras de convivência e resumo de privacidade para as pessoas: `/rules`. GIFs: só depois de a pessoa permitir, por aparelho, o navegador dela fala com o KLIPY, que recebe o endereço IP e o termo buscado, sem identificação da conta.
+Privacidade: exportação (`GET /api/me/export`) e exclusão (`DELETE /api/me`) feitas pela própria pessoa. Na exclusão, os dados pessoais, as DMs, as versões antigas de textos editados e os convites enviados saem; vagas e eventos avulsos fecham; tópicos, respostas e mensagens de canal ficam anônimos. Um teste percorre toda coluna do banco que aponta para uma pessoa e falha se sobrar algo fora da lista permitida. Logs não registram corpo, cookie nem parâmetros (`redact_query_string`). Regras de convivência e resumo de privacidade para as pessoas: `/rules`. GIFs: só depois de a pessoa permitir, por aparelho, o navegador dela fala com o KLIPY, que recebe o endereço IP e o termo buscado, sem identificação da conta.
 
 ## Repositório
 

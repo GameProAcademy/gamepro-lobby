@@ -1,7 +1,7 @@
 import { input, LOCALES, NOTICES, NOTIFICATION_CATEGORIES, xpForLevel } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify } from '../access';
+import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify, push } from '../access';
 import { disconnect, sessionHash } from '../auth';
 import { deliver, publicKey, pushService } from '../push';
 import { publisher } from '../human';
@@ -17,9 +17,34 @@ import {
   uuid,
   writer,
   type App,
+  type Ctx,
 } from '../http';
 import { achievements, award, metrics, rules } from '../xp';
+import type { Db } from '../db';
 import { handOver } from './teams';
+
+/** Pedidos de amizade que uma pessoa pode ter à espera de resposta. */
+const FRIEND_REQUESTS = 50;
+/** As telas abertas dos dois lados se refazem, mesmo quando não há aviso a mostrar (pedido desfeito, repetido). */
+const refreshPair = (c: Ctx, a: string, b: string) =>
+  after(c, async () => {
+    await Promise.allSettled([a, b].map((id) => push(c, id, { t: 'notify' })));
+  });
+
+/** Desfaz a amizade ou o pedido. Quem já foi amigo pode pedir de novo com aviso; cancelar e repetir o pedido, não. */
+async function unfriend(c: Ctx, db: Db, a: string, b: string): Promise<void> {
+  const gone = await db.one<{ status: string }>(
+    'delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid) returning status',
+    [a, b],
+  );
+  if (!gone) return;
+  if (gone.status === 'accepted')
+    await db.q(
+      `delete from notifications where category = 'friend' and ((user_id = $1 and actor_id = $2) or (user_id = $2 and actor_id = $1))`,
+      [a, b],
+    );
+  refreshPair(c, a, b);
+}
 
 export function peopleRoutes(app: Hono<App>) {
   app.get('/api/me', async (c) => {
@@ -168,6 +193,31 @@ export function peopleRoutes(app: Hono<App>) {
       await db.q(
         `update messages set body = '[deleted]', gif = null, deleted_at = now() where author_id = $1
            and conversation_id in (select id from conversations where kind <> 'channel')`,
+        [user.id],
+      );
+      // Convites que ela mandou e avisos que ainda apontam para o perfil dela.
+      await db.q('delete from team_invites where invited_by = $1', [user.id]);
+      await db.q('update invites set revoked_at = coalesce(revoked_at, now()) where created_by = $1', [
+        user.id,
+      ]);
+      await db.q('delete from notifications where actor_id = $1 and link = $2', [
+        user.id,
+        `/u/${user.handle}`,
+      ]);
+      // Versões antigas do que a pessoa editou, inclusive em conversa privada.
+      await db.q(
+        `delete from edit_history h where (h.target_type = 'message' and exists (select 1 from messages where id = h.target_id and author_id = $1))
+            or (h.target_type = 'topic' and exists (select 1 from topics where id = h.target_id and author_id = $1))
+            or (h.target_type = 'reply' and exists (select 1 from replies where id = h.target_id and author_id = $1))`,
+        [user.id],
+      );
+      // Ninguém mais responde por uma busca de jogadores ou por um evento avulso: saem do ar.
+      await db.q(
+        `update lfg_sessions set status = 'closed' where host_id = $1 and status in ('open','full')`,
+        [user.id],
+      );
+      await db.q(
+        `update events set canceled_at = now() where host_id = $1 and community_id is null and canceled_at is null and ends_at > now()`,
         [user.id],
       );
       await db.q(
@@ -393,6 +443,14 @@ export function peopleRoutes(app: Hono<App>) {
       if (!(await db.one(`select 1 as ok from users where id = $1 and iss <> 'deleted'`, [other])))
         throw notFound();
       if (await blockedBetween(db, user.id, other)) throw forbidden('blocked');
+      // Teto de pedidos sem resposta: ninguém dispara convites para o Lobby inteiro. Aceitar não conta.
+      const open = await db.one<{ n: number; known: boolean }>(
+        `select count(*) filter (where status = 'pending' and requested_by = $1)::int as n,
+                coalesce(bool_or($2 in (user_a, user_b)), false) as known
+           from friendships where $1 in (user_a, user_b)`,
+        [user.id, other],
+      );
+      if (!open?.known && (open?.n ?? 0) >= FRIEND_REQUESTS) throw new ApiError(429, 'limit_reached');
       // Pedir a quem já me pediu = aceitar.
       const row = await db.one<{ status: string; requested_by: string }>(
         `insert into friendships (user_a, user_b, requested_by) values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), $1)
@@ -413,16 +471,13 @@ export function peopleRoutes(app: Hono<App>) {
       );
       return row?.status;
     });
+    refreshPair(c, user.id, other);
     return c.json({ status });
   });
   app.delete('/api/friends/:id', async (c) => {
     const user = await writer(c);
-    await c
-      .get('db')
-      .q(
-        'delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid)',
-        [user.id, uuid(c.req.param('id'))],
-      );
+    const other = uuid(c.req.param('id'));
+    await c.get('db').tx((db) => unfriend(c, db, user.id, other));
     return c.json({ ok: true });
   });
   app.put('/api/blocks/:id', async (c) => {
@@ -434,10 +489,7 @@ export function peopleRoutes(app: Hono<App>) {
         user.id,
         other,
       ]);
-      await db.q(
-        'delete from friendships where user_a = least($1::uuid,$2::uuid) and user_b = greatest($1::uuid,$2::uuid)',
-        [user.id, other],
-      );
+      await unfriend(c, db, user.id, other);
     });
     return c.json({ ok: true });
   });

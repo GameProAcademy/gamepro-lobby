@@ -221,6 +221,7 @@ function Shell() {
           refresh('/api/users/');
           refresh('/api/lfg');
           refresh('/api/teams');
+          refresh('/api/home');
           refresh('/api/events');
           refresh('/api/appeals');
           refresh('/api/reports');

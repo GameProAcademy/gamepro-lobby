@@ -63,7 +63,9 @@ export function Home() {
               ? 'auth_expired'
               : err === 'access_denied'
                 ? 'auth_access_denied'
-                : 'auth_failed',
+                : err === 'unavailable'
+                  ? 'auth_unavailable'
+                  : 'auth_failed',
           )}
         </p>
       )}
