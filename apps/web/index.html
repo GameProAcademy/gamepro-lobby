@@ -4,16 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101412" />
+    <!-- App GamePro (um só app do ecossistema). No iPhone, boot.js devolve o manifesto do Lobby: lá os avisos exigem o Lobby na tela de início. -->
+    <link rel="manifest" href="/gamepro-app.webmanifest" />
     <script src="/boot.js"></script>
     <title>GamePro Lobby</title>
     <meta name="description" content="Communities, teams and conversations for every game you play." />
     <link rel="icon" href="/favicon.ico" />
-    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
     <!-- O Lobby já fala 5 idiomas. Tradutor automático troca os nós de texto e deixa a tela presa em texto velho. -->
     <div id="root" translate="no"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script async src="https://id.gamepro.gg/assets/app.js" data-skip="/chat,/auth,/invite"></script>
   </body>
 </html>

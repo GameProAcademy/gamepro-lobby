@@ -1,0 +1,13 @@
+{
+  "id": "/gamepro-app-link",
+  "name": "GamePro",
+  "display": "browser",
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://id.gamepro.gg/app.webmanifest",
+      "id": "https://id.gamepro.gg/app"
+    }
+  ]
+}

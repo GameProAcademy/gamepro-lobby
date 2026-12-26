@@ -66,16 +66,16 @@ export function createApp() {
     await next();
     if (c.res.status === 101) return;
     const ws = c.env.APP_ORIGIN.replace(/^http/, 'ws');
-    // Só a sala de vídeo carrega os players oficiais; o resto do site continua sem nenhum script de terceiros.
+    // App GamePro (convite e botão de instalar), do próprio GamePro ID. Só a sala de vídeo carrega os players
+    // oficiais; o resto do site continua sem nenhum script de terceiros.
+    const app = 'https://id.gamepro.gg';
     const room = c.req.path.startsWith('/watch/');
     // Verificação contra robôs: página à parte, que só o próprio Lobby pode embutir.
     const human = c.req.path === '/human';
     const cloudflare = 'https://challenges.cloudflare.com';
     const scripts = room
-      ? ' https://www.youtube.com https://player.twitch.tv'
-      : human
-        ? ` ${cloudflare}`
-        : '';
+      ? ` ${app} https://www.youtube.com https://player.twitch.tv`
+      : ` ${human ? cloudflare : app}`;
     const frames = room
       ? "frame-src 'self' https://www.youtube.com https://player.twitch.tv https://player.kick.com; "
       : human

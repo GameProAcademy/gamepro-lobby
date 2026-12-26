@@ -88,6 +88,8 @@ async function person(name, viewport, reducedMotion = 'no-preference') {
     reducedMotion,
     permissions: ['clipboard-read', 'clipboard-write'],
   });
+  // O App GamePro vem do GamePro ID: fora deste teste, e o convite não pode cobrir botões no meio de um passo.
+  await ctx.route('https://id.gamepro.gg/**', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
   const page = await ctx.newPage();
   page.setDefaultTimeout(12_000);
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
@@ -161,7 +163,7 @@ try {
   });
   await it('cria comunidade e tópico; outra pessoa entra e responde pelo celular', async () => {
     await alice.goto(`${ORIGIN}/communities`);
-    await alice.getByRole('button', { name: 'Criar comunidade' }).click();
+    await alice.locator('main header').getByRole('button', { name: 'Criar comunidade' }).click();
     const dlg = alice.getByRole('dialog');
     await alice.keyboard.type('Arena Tática'); // digitar logo ao abrir precisa cair no primeiro campo
     assert.equal(await field(dlg, 'Nome').inputValue(), 'Arena Tática');

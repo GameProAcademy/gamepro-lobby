@@ -421,3 +421,9 @@ dialog[open]::backdrop {
     animation: none !important;
   }
 }
+/* Convite do App GamePro: acima da barra de baixo no celular. */
+@media (width < 64rem) {
+  [data-gp-app-invite] {
+    --gp-app-bottom: 4.5rem;
+  }
+}
