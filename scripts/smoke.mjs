@@ -20,7 +20,8 @@ const home = await get('/');
 assert.equal(home.status, 200);
 const html = await home.text();
 assert.match(html, /id="root"/);
-const files = html.match(/\/assets\/[\w.-]+/g) ?? [];
+// Só os arquivos do Lobby: o script do App GamePro também fica em /assets/, mas no GamePro ID.
+const files = [...html.matchAll(/["'](\/assets\/[\w.-]+)/g)].map((m) => m[1]);
 assert.ok(files.length >= 2, 'JS e CSS no HTML');
 for (const file of files) {
   // O /health já responde a versão nova antes de os arquivos chegarem a toda a rede: até 1 min de tolerância.
@@ -37,6 +38,11 @@ const missing = await get('/assets/nao-existe.css');
 assert.equal(missing.status, 404);
 assert.equal(missing.headers.get('cache-control'), 'no-store');
 assert.match(await (await get('/c/qualquer')).text(), /id="root"/);
+assert.deepEqual(
+  JSON.parse(await (await get('/.well-known/web-app-origin-association')).text()),
+  { 'https://id.gamepro.gg/app': { scope: '/' } },
+  'associação com o App GamePro',
+);
 assert.match(home.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
 assert.deepEqual(await (await get('/api/me')).json(), { user: null });
 assert.ok((await (await get('/api/games')).json()).games.length >= 4, 'jogos');
