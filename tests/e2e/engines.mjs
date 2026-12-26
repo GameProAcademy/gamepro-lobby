@@ -122,7 +122,7 @@ export async function engines(names, { sql, origin, routes, room, shots, it }) {
       });
       await it(`${name}: janela prende o foco e fecha com Esc`, async () => {
         await alice.goto(`${HOST}/communities`);
-        await alice.getByRole('button', { name: 'Criar comunidade' }).click();
+        await alice.locator('main header').getByRole('button', { name: 'Criar comunidade' }).click();
         const dialog = alice.getByRole('dialog');
         await dialog.waitFor();
         for (let i = 0; i < 12; i++) await alice.keyboard.press('Tab');

@@ -163,7 +163,7 @@ try {
   });
   await it('cria comunidade e tópico; outra pessoa entra e responde pelo celular', async () => {
     await alice.goto(`${ORIGIN}/communities`);
-    await alice.getByRole('button', { name: 'Criar comunidade' }).click();
+    await alice.locator('main header').getByRole('button', { name: 'Criar comunidade' }).click();
     const dlg = alice.getByRole('dialog');
     await alice.keyboard.type('Arena Tática'); // digitar logo ao abrir precisa cair no primeiro campo
     assert.equal(await field(dlg, 'Nome').inputValue(), 'Arena Tática');
