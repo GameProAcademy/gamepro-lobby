@@ -71,6 +71,7 @@ function secure(origin, dir) {
 export async function engines(names, { sql, origin, routes, room, shots, it }) {
   if (!names.length) return;
   const server = await secure(origin, shots);
+  let browser;
   try {
     const cookie = async (handle) => {
       const value = randomBytes(32).toString('base64url');
@@ -88,8 +89,14 @@ export async function engines(names, { sql, origin, routes, room, shots, it }) {
       };
     };
     for (const name of names) {
-      const browser = await playwright[name].launch(
-        name === 'chromium' ? { executablePath: process.env.E2E_CHROME } : {},
+      browser = await playwright[name].launch(
+        name === 'chromium'
+          ? { executablePath: process.env.E2E_CHROME }
+          : // Trocar de página com o WebSocket ainda abrindo conta como falha no Firefox, que passa a atrasar cada nova
+            // conexão ao mesmo endereço em até 60 s. O teste troca dezenas de páginas em segundos; uma pessoa, não.
+            name === 'firefox'
+            ? { firefoxUserPrefs: { 'network.websocket.delay-failed-reconnects': false } }
+            : {},
       );
       const problems = [];
       const open = async (handle, viewport) => {
@@ -151,6 +158,8 @@ export async function engines(names, { sql, origin, routes, room, shots, it }) {
       await browser.close();
     }
   } finally {
+    // Numa falha o navegador ainda está aberto; ele também segura o processo.
+    await browser?.close().catch(() => {});
     // Porta aberta segura o processo: sem isto, uma falha virava CI travado em vez de CI vermelho.
     server.close();
     server.closeAllConnections();
