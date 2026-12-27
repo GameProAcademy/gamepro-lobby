@@ -323,7 +323,7 @@ try {
   });
   await it('evento criado aparece para outra pessoa', async () => {
     await alice.goto(`${ORIGIN}/events`);
-    await alice.getByRole('button', { name: 'Criar evento' }).click();
+    await alice.locator('main header').getByRole('button', { name: 'Criar evento' }).click();
     const dlg = alice.getByRole('dialog');
     await field(dlg, 'Título').fill('Treino aberto de execuções');
     await dlg.getByRole('button', { name: 'Criar evento' }).click();
