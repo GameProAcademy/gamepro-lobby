@@ -269,11 +269,15 @@ export function peopleRoutes(app: Hono<App>) {
   app.get('/api/games', async (c) =>
     c.json({
       games: await c.get('db').q(
-        `select g.id, g.name, g.accent, g.genre, g.modes, g.ranks, g.roles, g.regions, g.max_party,
-           (select count(*) from communities where game_id = g.id and deleted_at is null and visibility = 'public') as communities,
-           (select count(*) from user_games where game_id = g.id) as players,
-           (select count(*) from lfg_sessions where game_id = g.id and status = 'open' and starts_at > now() - interval '1 hour') as lfg
-         from games g where active order by sort_order`,
+        // Uma leitura por tabela, qualquer que seja o número de jogos.
+        `select g.id, g.name, g.accent, g.genre, g.aliases, g.modes, g.ranks, g.roles, g.regions, g.max_party, i.id as cover,
+           coalesce(c.n, 0) as communities, coalesce(u.n, 0) as players, coalesce(l.n, 0) as lfg
+         from games g
+         left join images i on i.game_id = g.id
+         left join (select game_id, count(*) as n from communities where deleted_at is null and visibility = 'public' group by 1) c on c.game_id = g.id
+         left join (select game_id, count(*) as n from user_games group by 1) u on u.game_id = g.id
+         left join (select game_id, count(*) as n from lfg_sessions where status = 'open' and starts_at > now() - interval '1 hour' group by 1) l on l.game_id = g.id
+         where g.active order by g.sort_order, g.name`,
       ),
     }),
   );

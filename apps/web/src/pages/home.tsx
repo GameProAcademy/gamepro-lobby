@@ -47,7 +47,10 @@ export function Home() {
   const [params] = useSearchParams();
   const err = params.get('auth_error');
   const q = useApi<HomeData>('/api/home');
-  const games = useGames();
+  const all = useGames();
+  // Os jogos da pessoa primeiro; o resto na ordem do cadastro.
+  const own = new Set(me?.games.map((g) => g.gameId));
+  const games = [...all.filter((g) => own.has(g.id)), ...all.filter((g) => !own.has(g.id))];
   const d = q.data;
   useEffect(() => {
     document.title = 'GamePro Lobby';
@@ -179,7 +182,7 @@ export function Home() {
               <section>
                 <Head title={t('discoverGames')} to="/games" />
                 <ul className="rail rail-half stagger sm:grid-cols-4">
-                  {games.slice(0, 4).map((g) => (
+                  {games.slice(0, 8).map((g) => (
                     <GameTile key={g.id} g={g} />
                   ))}
                 </ul>

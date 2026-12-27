@@ -61,6 +61,10 @@ export interface Game {
   name: string;
   accent: string;
   genre: string;
+  /** Como as pessoas chamam o jogo; só para a busca. */
+  aliases: string;
+  /** Capa enviada pela administração; sem ela, vale o cenário do Lobby. */
+  cover: string | null;
   modes: string[];
   ranks: string[];
   roles: string[];

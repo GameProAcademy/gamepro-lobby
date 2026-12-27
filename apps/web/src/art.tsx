@@ -1,52 +1,12 @@
 import { useId, type ReactNode } from 'react';
+import { useGames } from './api';
+import { dark, mix, pines, ridge, seeded, type Paint, type Scene } from './art-kit';
+import { GAME_SCENES } from './scenes';
 
 /**
  * Cenários desenhados para o Lobby, em SVG: nenhum arquivo externo, nenhuma arte, marca ou personagem dos jogos.
  * Cada jogo do cadastro tem o seu clima; jogo novo ganha um sozinho, a partir da cor e do nome.
  */
-function seeded(text: string) {
-  let h = 2166136261;
-  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    h ^= h >>> 16;
-    return (h >>> 0) / 4294967296;
-  };
-}
-const mix = (hex: string, to: string, k: number) => {
-  const at = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
-  return `#${[1, 3, 5]
-    .map((i) =>
-      Math.round(at(hex, i) + (at(to, i) - at(hex, i)) * k)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`;
-};
-const dark = (c: string, k: number) => mix(c, '#080b09', k);
-type Paint = (id: string) => string;
-interface Scene {
-  c: string;
-  url: Paint;
-  rnd: () => number;
-}
-
-/** Linha de relevo: do horizonte até a base do quadro. */
-const ridge = (rnd: () => number, y: number, rough: number, step: number) => {
-  let d = `M0 675V${y}`;
-  for (let x = step; x <= 1200 + step; x += step) d += `L${x} ${(y + (rnd() - 0.5) * rough).toFixed(0)}`;
-  return `${d}V675Z`;
-};
-const pines = (rnd: () => number, y: number, size: number, n: number) =>
-  Array.from({ length: n }, (_, i) => {
-    const x = (1200 / n) * (i + rnd() * 0.8);
-    const h = size * (0.7 + rnd() * 0.7);
-    const w = h * 0.3;
-    const b = y + rnd() * 14;
-    return `M${x} ${b - h}l${w * 0.6} ${h * 0.4}h${-w * 0.25}l${w * 0.7} ${h * 0.6}h${-w * 2.1}l${w * 0.7} ${-h * 0.6}h${-w * 0.25}Z`;
-  }).join('');
-
 const Desert = ({ c, url }: Scene) => (
   <>
     <circle cx="830" cy="350" r="250" fill={url('glow')} />
@@ -178,6 +138,7 @@ const Arena = ({ c, url }: Scene) => (
   </>
 );
 const SCENES: Record<string, (s: Scene) => ReactNode> = {
+  ...GAME_SCENES,
   arena: Arena,
   cs2: Desert,
   valorant: Shards,
@@ -198,10 +159,24 @@ export function Art({
   className?: string;
 }) {
   const key = useId();
+  const cover = useGames().find((g) => g.id === id)?.cover;
+  // Capa posta pela administração vale em todo lugar onde o jogo aparece.
+  if (cover)
+    return (
+      <img
+        src={`/media/${cover}`}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className={`object-cover object-[50%_25%] ${className ?? ''}`}
+      />
+    );
   const url: Paint = (n) => `url(#${key}${n})`;
   const Draw = SCENES[id] ?? Ridges;
   return (
+    // Nova cena, novo desenho: o Chrome às vezes guardava o degradê da cor anterior.
     <svg
+      key={`${id}${accent}`}
       viewBox={tall ? `${id === 'cs2' ? 480 : 310} 0 600 675` : '0 0 1200 675'}
       preserveAspectRatio="xMidYMid slice"
       aria-hidden
@@ -210,8 +185,8 @@ export function Art({
     >
       <defs>
         <linearGradient id={`${key}sky`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={dark(accent, 0.86)} />
-          <stop offset=".62" stopColor={dark(accent, 0.6)} />
+          <stop offset="0" stopColor={dark(accent, tall ? 0.7 : 0.86)} />
+          <stop offset=".62" stopColor={dark(accent, tall ? 0.34 : 0.6)} />
           <stop offset="1" stopColor={dark(accent, 0.8)} />
         </linearGradient>
         <radialGradient id={`${key}glow`}>

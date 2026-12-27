@@ -251,10 +251,19 @@ export function aiRoutes(app: Hono<App>) {
   app.post('/api/ai/players', async (c) => {
     const user = await aiUser(c);
     const { want } = await body(c, input.aiPlayers);
+    // Só entram no pedido os jogos citados e os da própria pessoa: o cadastro inteiro custaria caro a cada busca.
     const games = await c
       .get('db')
       .q<{ id: string; name: string; ranks: string[]; roles: string[]; regions: string[]; modes: string[] }>(
-        'select id, name, ranks, roles, regions, modes from games where active order by sort_order limit 30',
+        `select g.id, g.name, g.ranks, g.roles, g.regions, g.modes from games g,
+           lateral (select ' ' || regexp_replace(fold($2), '[^[:alnum:]]+', ' ', 'g') || ' ' as text) w,
+           lateral (select exists (
+             select 1 from unnest(string_to_array(g.aliases, ' ') || g.name || g.id) a,
+               lateral (select trim(regexp_replace(fold(a), '[^[:alnum:]]+', ' ', 'g')) as word) x
+              where x.word <> '' and w.text like '% ' || x.word || ' %') as hit) h
+          where g.active and (h.hit or exists (select 1 from user_games u where u.game_id = g.id and u.user_id = $1))
+          order by h.hit desc, g.sort_order limit 12`,
+        [user.id, want],
       );
     const r = await generate(
       c,

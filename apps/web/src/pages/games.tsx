@@ -12,6 +12,7 @@ import {
   type TopicCard,
 } from '../api';
 import { Art } from '../art';
+import { useGameSearch, useGenre } from '../game-picker';
 import { useDates, useT } from '../i18n';
 import { Areas, Banner, Empty, Head, Load, spine } from '../ui';
 import { CommunityTile } from './community';
@@ -36,20 +37,21 @@ export function Explore() {
 
 /** Capa em pé, com o nome sempre legível sobre a arte. */
 export function GameTile({ g, wide }: { g: Pick<Game, 'id' | 'name' | 'accent' | 'genre'>; wide?: boolean }) {
+  const genre = useGenre();
   return (
     <li style={spine(g.accent)} className="panel lift relative isolate overflow-hidden">
       <Link
         to={`/games/${g.id}`}
-        className={`flex flex-col justify-end p-4 ${wide ? 'aspect-video sm:p-6' : 'aspect-4/5'}`}
+        className={`flex flex-col justify-end p-4 ${wide ? 'aspect-video sm:p-6' : 'aspect-3/4'}`}
       >
         <Art id={g.id} accent={g.accent} className="scene -z-20" tall />
-        <span className="veil -z-10" />
+        <span className="veil-cover -z-10" />
         <span
-          className={`font-display leading-tight font-semibold ${wide ? 'text-2xl sm:text-3xl' : 'text-lg'}`}
+          className={`font-display leading-tight font-semibold wrap-anywhere ${wide ? 'text-2xl sm:text-3xl' : 'text-lg'}`}
         >
           {g.name}
         </span>
-        <span className="mt-0.5 text-sm text-text/75">{g.genre}</span>
+        <span className="mt-0.5 text-sm text-text/75">{genre(g.genre)}</span>
       </Link>
     </li>
   );
@@ -61,11 +63,9 @@ export function Games() {
   const games = useGames();
   const [text, setText] = useState('');
   const [genre, setGenre] = useState('');
-  const genres = [...new Set(games.map((g) => g.genre))].sort();
-  const list = games.filter(
-    (g) =>
-      (!genre || g.genre === genre) && `${g.name} ${g.id}`.toLowerCase().includes(text.trim().toLowerCase()),
-  );
+  const word = useGenre();
+  const genres = [...new Set(games.map((g) => g.genre))].sort((a, b) => word(a).localeCompare(word(b)));
+  const list = useGameSearch(text).filter((g) => !genre || g.genre === genre);
   // Destaque: onde há mais gente jogando junto agora; empatou, vale a ordem do cadastro.
   const busy = (g: Game) => g.lfg * 3 + g.communities + g.players;
   const top = [...games].sort((a, b) => busy(b) - busy(a)).slice(0, 2);
@@ -106,25 +106,37 @@ export function Games() {
         >
           <option value="">{t('genre')}</option>
           {genres.map((g) => (
-            <option key={g}>{g}</option>
+            <option key={g} value={g}>
+              {word(g)}
+            </option>
           ))}
         </select>
       </div>
       {list.length ? (
-        <ul className="stagger grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
           {list.map((g) => (
-            <li key={g.id} className="grid content-start gap-2">
+            // Fora da tela, o navegador não desenha a capa: a lista tem cem.
+            <li
+              key={g.id}
+              className="grid content-start gap-2 [contain-intrinsic-size:auto_18rem] [content-visibility:auto]"
+            >
               <ul>
                 <GameTile g={g} />
               </ul>
-              <p className="flex flex-wrap gap-x-3 px-1 text-sm text-dim">
-                <span>
-                  {t('communities')}: {num(g.communities)}
-                </span>
-                <span>
-                  {t('playersArea')}: {num(g.players)}
-                </span>
-              </p>
+              {g.communities + g.players > 0 && (
+                <p className="flex flex-wrap gap-x-3 px-1 text-sm text-dim">
+                  {g.communities > 0 && (
+                    <span>
+                      {t('communities')}: {num(g.communities)}
+                    </span>
+                  )}
+                  {g.players > 0 && (
+                    <span>
+                      {t('playersArea')}: {num(g.players)}
+                    </span>
+                  )}
+                </p>
+              )}
             </li>
           ))}
         </ul>
@@ -140,6 +152,7 @@ export function GamePage() {
   const { id = '' } = useParams();
   const t = useT();
   const me = useMe();
+  const genre = useGenre();
   const g = useGames().find((x) => x.id === id);
   const q = useApi<{
     players: PlayerCard[];
@@ -154,7 +167,12 @@ export function GamePage() {
       <Load q={q}>
         {(d) => (
           <>
-            <Banner art={id} {...(g ? { accent: g.accent } : {})} title={g?.name ?? id} text={g?.genre ?? ''}>
+            <Banner
+              art={id}
+              {...(g ? { accent: g.accent } : {})}
+              title={g?.name ?? id}
+              text={g ? genre(g.genre) : ''}
+            >
               <Link to={`/play?game=${id}`} className="btn-main">
                 {t('findPlayersHere')}
               </Link>
