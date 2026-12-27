@@ -940,8 +940,17 @@ try {
     await carla.getByRole('main').getByRole('searchbox', { name: 'Buscar jogo' }).fill('tibia');
     const tibia = carla.getByRole('listitem').filter({ hasText: 'Tibia' });
     await tibia.getByRole('button', { name: 'Editar' }).click();
+    // Conexão lenta: salvar espera a imagem terminar de subir, em vez de salvar sem ela.
+    await carla.route('**/api/images', async (r) => {
+      await new Promise((go) => setTimeout(go, 1500));
+      await r.continue();
+    });
     await dlg.getByTestId('pick').setInputFiles(`${SHOTS}/foto.jpg`);
-    await dlg.getByRole('img').waitFor();
+    await dlg.getByLabel('Enviando').waitFor();
+    assert.ok(
+      await dlg.getByRole('button', { name: 'Salvar' }).isDisabled(),
+      'salva antes de a imagem subir',
+    );
     await dlg.getByRole('button', { name: 'Salvar' }).click();
     await dlg.waitFor({ state: 'detached' });
     const guest = await person('visitante', { width: 1280, height: 800 }, 'reduce');
@@ -1344,8 +1353,17 @@ try {
     await alice.waitForTimeout(600);
     await alice.screenshot({ path: `${SHOTS}/gif-busca-1440.png` });
     assert.deepEqual(await audit(alice), [], 'acessibilidade: GIFs');
+    // Conexão lenta: pausa enquanto a mensagem ainda está saindo, e a pausa continua depois da confirmação.
+    const slow = async (r) => {
+      if (r.request().method() === 'POST') await new Promise((go) => setTimeout(go, 1500));
+      await r.continue();
+    };
+    await alice.route('**/api/conversations/*/messages', slow);
     await dlg.getByRole('button', { name: 'gol 2' }).click();
+    await alice.getByText('Enviando…').waitFor();
     await alice.getByRole('button', { name: 'Pausar GIF. GIF: gol 2' }).click();
+    await alice.getByText('Enviando…').waitFor({ state: 'detached' });
+    await alice.unroute('**/api/conversations/*/messages', slow);
     await alice.getByRole('button', { name: 'Animar GIF. GIF: gol 2' }).waitFor();
     // Quem recebe também decide antes de o aparelho dele falar com o provedor.
     const card = bruno.getByRole('listitem').filter({ hasText: 'GIF: gol 2' }).last();

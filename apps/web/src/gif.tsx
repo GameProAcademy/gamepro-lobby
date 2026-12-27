@@ -235,12 +235,22 @@ const useCalm = () =>
     () => calmly().matches,
   );
 
+/** A mensagem é redesenhada quando o servidor confirma o envio; quem já pausou não pode ver o GIF voltar a animar. */
+const choices = new Map<string, boolean>();
 /** GIF numa mensagem. Tocar pausa ou volta a animar; quem pediu menos movimento no aparelho começa pausado. */
-export function GifView({ gif, by }: { gif: Gif; by: string }) {
+export function GifView({
+  gif,
+  by,
+  of,
+}: {
+  gif: Gif;
+  by: string;
+  /** Código da mensagem no aparelho de quem envia. */ of: string;
+}) {
   const t = useT();
   const on = useAllowed();
   const calm = useCalm();
-  const [choice, setChoice] = useState<boolean | null>(null);
+  const [choice, setChoice] = useState(choices.get(of));
   const [broken, setBroken] = useState(false);
   const playing = choice ?? !calm;
   const name = `GIF: ${gif.title || by}`;
@@ -260,7 +270,10 @@ export function GifView({ gif, by }: { gif: Gif; by: string }) {
         type="button"
         className="group/gif relative block w-full overflow-hidden rounded-lg border border-line bg-raise"
         aria-label={`${t(playing ? 'gifPause' : 'gifPlay')}. ${name}`}
-        onClick={() => setChoice(!playing)}
+        onClick={() => {
+          choices.set(of, !playing);
+          setChoice(!playing);
+        }}
       >
         <img
           src={playing ? gif.url : gif.still}

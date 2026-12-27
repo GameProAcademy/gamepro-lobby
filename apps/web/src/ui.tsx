@@ -410,10 +410,13 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Form({
   onSubmit,
   action,
+  wait,
   children,
 }: {
   onSubmit: (f: FormData) => Promise<unknown>;
   action: string;
+  /** Há imagem subindo: enviar agora publicaria sem ela, sem avisar. */
+  wait?: boolean;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -426,8 +429,8 @@ export function Form({
   return (
     <form onSubmit={(e) => void submit(e)} className="grid gap-4">
       {children}
-      <button className="btn-main justify-self-end" disabled={busy}>
-        {busy && <LoaderCircle size={18} className="animate-spin" />}
+      <button className="btn-main justify-self-end" disabled={busy || wait}>
+        {(busy || wait) && <LoaderCircle size={18} className="animate-spin" />}
         {action}
       </button>
     </form>

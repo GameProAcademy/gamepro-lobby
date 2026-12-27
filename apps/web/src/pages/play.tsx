@@ -523,6 +523,7 @@ function NewEvent({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={title} onClose={onClose}>
       <Form
+        wait={cover.busy > 0}
         action={title}
         onSubmit={async (f) => {
           const first = [new Date(str(f, 'starts')), new Date(str(f, 'ends'))];
@@ -854,6 +855,7 @@ function EditEvent({ e, onClose }: { e: EventCard; onClose: () => void }) {
   return (
     <Modal title={t('editEvent')} onClose={onClose}>
       <Form
+        wait={cover.busy > 0}
         action={t('save')}
         onSubmit={async (f) => {
           // Só vai o horário que mudou: o campo não tem segundos e "salvar" mexeria no início à toa.
