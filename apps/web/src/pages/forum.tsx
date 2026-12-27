@@ -276,6 +276,7 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
   return (
     <Modal title={t('newTopic')} onClose={onClose}>
       <Form
+        wait={images.busy > 0}
         action={t('publish')}
         onSubmit={async (f) => {
           const poll = str(f, 'poll')

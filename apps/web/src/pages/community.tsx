@@ -143,6 +143,7 @@ export function Communities() {
       {open && (
         <Modal title={t('newCommunity')} onClose={() => setOpen(false)}>
           <Form
+            wait={cover.busy > 0}
             action={t('newCommunity')}
             onSubmit={async (f) => {
               let slug = '';
@@ -299,6 +300,7 @@ function EditCommunity({
   return (
     <Modal title={t('editCommunity')} onClose={onClose}>
       <Form
+        wait={cover.busy > 0}
         action={t('save')}
         onSubmit={async (f) => {
           const ok = await onSave({
@@ -758,7 +760,7 @@ export function Moderation({ slug }: { slug?: string }) {
                     </blockquote>
                   )}
                   <Gallery images={r.images} by={t('reports')} />
-                  {r.gif && <GifView gif={r.gif} by={t('reports')} />}
+                  {r.gif && <GifView of={`report:${r.id}`} gif={r.gif} by={t('reports')} />}
                   {r.details && <p className="mt-2">{r.details}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button className="btn-soft" onClick={() => setOpen({ id: r.id, status: 'actioned' })}>

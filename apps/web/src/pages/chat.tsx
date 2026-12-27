@@ -724,7 +724,7 @@ export function Room({
                           <>
                             {m.body && <Prose text={m.body} />}
                             <Gallery images={m.images} by={m.author.name} />
-                            {m.gif && <GifView gif={m.gif} by={m.author.name} />}
+                            {m.gif && <GifView of={m.client_id} gif={m.gif} by={m.author.name} />}
                             {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
                           </>
                         )}
@@ -839,7 +839,7 @@ export function Room({
                         <div>
                           {p.body && <Prose text={p.body} />}
                           <Gallery images={p.images} by={me?.name ?? ''} />
-                          {p.gif && <GifView gif={p.gif} by={me?.name ?? ''} />}
+                          {p.gif && <GifView of={p.clientId} gif={p.gif} by={me?.name ?? ''} />}
                           {p.failed ? (
                             <button className="text-sm text-danger underline" onClick={() => void deliver(p)}>
                               {t('notSent')}
@@ -1058,7 +1058,7 @@ function Thread({
                     <>
                       {m.body && <Prose text={m.body} />}
                       <Gallery images={m.images} by={m.author.name} />
-                      {m.gif && <GifView gif={m.gif} by={m.author.name} />}
+                      {m.gif && <GifView of={m.client_id} gif={m.gif} by={m.author.name} />}
                     </>
                   )}
                 </div>

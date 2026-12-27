@@ -374,6 +374,7 @@ function GamesAdmin() {
       {open && (
         <Modal title={g?.name ?? t('newGame')} onClose={() => setOpen(null)}>
           <Form
+            wait={cover.busy > 0}
             action={t('save')}
             onSubmit={async (f) => {
               const lists = Object.fromEntries(
