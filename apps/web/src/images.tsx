@@ -140,7 +140,15 @@ export function Picked({ images }: { images: Images }) {
 }
 
 /** Trocar ou tirar a capa que já existe. */
-export function CoverPick({ images, current }: { images: Images; current: string | null }) {
+export function CoverPick({
+  images,
+  current,
+  tall,
+}: {
+  images: Images;
+  current: string | null;
+  tall?: boolean;
+}) {
   const t = useT();
   const old = images.dropped || images.list.length ? null : current;
   return (
@@ -149,7 +157,7 @@ export function CoverPick({ images, current }: { images: Images; current: string
         <img
           src={mediaUrl(old)}
           alt={t('imagePreview')}
-          className="h-28 w-full rounded-lg border border-line object-cover"
+          className={`rounded-lg border border-line object-cover ${tall ? 'aspect-3/4 w-32' : 'h-28 w-full'}`}
         />
       )}
       <Picked images={images} />

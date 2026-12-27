@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useApi, type Card } from './api';
 import { useDates, useT } from './i18n';
 import { Link } from 'react-router';
-import { Empty, GameSelect, GameTag, Load, Person } from './ui';
+import { GameSelect } from './game-picker';
+import { Empty, GameTag, Load, Person } from './ui';
 
 export function RankList({ community }: { community?: string }) {
   const t = useT();

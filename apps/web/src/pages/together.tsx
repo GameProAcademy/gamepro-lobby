@@ -33,6 +33,7 @@ import {
 } from '../api';
 import { Art } from '../art';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
+import { GameList, GameSelect } from '../game-picker';
 import {
   SignIn,
   Areas,
@@ -42,7 +43,6 @@ import {
   Empty,
   Field,
   Form,
-  GameSelect,
   GameTag,
   Head,
   Load,
@@ -106,30 +106,29 @@ const Choice = ({
   list: readonly string[];
   onChange: (v: string) => void;
   names?: (v: string) => string;
-}) => (
-  <select className="field" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-    <option value="">{label}</option>
-    {list.map((x) => (
-      <option key={x} value={x}>
-        {names ? names(x) : x}
-      </option>
-    ))}
-  </select>
-);
+}) =>
+  // Jogo sem patentes ou funções cadastradas: o campo não aparece.
+  list.length ? (
+    <select className="field" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{label}</option>
+      {list.map((x) => (
+        <option key={x} value={x}>
+          {names ? names(x) : x}
+        </option>
+      ))}
+    </select>
+  ) : null;
 
 export function ReadyForm({ mine, onClose }: { mine: MyReady | null; onClose: () => void }) {
   const t = useT();
   const me = useMe();
   const act = useAct();
   const { locale } = use(LocaleContext);
-  const all = useGames();
   const [games, setGames] = useState<PlayGame[]>(
     () => mine?.games ?? (me?.games ?? []).map((g) => ({ ...g, mode: null, region: null })),
   );
   const [later, setLater] = useState(Boolean(mine && !mine.now));
   const save = useSend((v: object) => api('/api/play/availability', 'PUT', v), FRESH);
-  const patch = (id: string, v: Partial<PlayGame>) =>
-    setGames((l) => l.map((g) => (g.gameId === id ? { ...g, ...v } : g)));
   const local = (iso: string | number) => {
     const d = new Date(iso);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -160,56 +159,41 @@ export function ReadyForm({ mine, onClose }: { mine: MyReady | null; onClose: ()
       >
         <fieldset className="grid gap-2">
           <legend className="label">{t('readyGames')}</legend>
-          {all.map((g) => {
-            const on = games.find((x) => x.gameId === g.id);
-            return (
-              <div key={g.id} style={spine(g.accent)} className="spine rounded-lg bg-coal px-3 py-1">
-                <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                  <input
-                    type="checkbox"
-                    className="size-5 accent-lime"
-                    checked={Boolean(on)}
-                    onChange={(e) =>
-                      setGames((l) =>
-                        e.target.checked
-                          ? [...l, { gameId: g.id, rank: null, role: null, mode: null, region: null }]
-                          : l.filter((x) => x.gameId !== g.id),
-                      )
-                    }
-                  />
-                  {g.name}
-                </label>
-                {on && (
-                  <div className="grid grid-cols-2 gap-2 pb-2">
-                    <Choice
-                      label={t('rank')}
-                      list={g.ranks}
-                      value={on.rank ?? ''}
-                      onChange={(v) => patch(g.id, { rank: v || null })}
-                    />
-                    <Choice
-                      label={t('role')}
-                      list={g.roles}
-                      value={on.role ?? ''}
-                      onChange={(v) => patch(g.id, { role: v || null })}
-                    />
-                    <Choice
-                      label={t('mode')}
-                      list={g.modes}
-                      value={on.mode ?? ''}
-                      onChange={(v) => patch(g.id, { mode: v || null })}
-                    />
-                    <Choice
-                      label={t('region')}
-                      list={g.regions}
-                      value={on.region ?? ''}
-                      onChange={(v) => patch(g.id, { region: v || null })}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          <GameList
+            value={games}
+            onChange={setGames}
+            blank={(gameId) => ({ gameId, rank: null, role: null, mode: null, region: null })}
+            max={10}
+          >
+            {(g, on, patch) => (
+              <>
+                <Choice
+                  label={t('rank')}
+                  list={g.ranks}
+                  value={on.rank ?? ''}
+                  onChange={(v) => patch({ rank: v || null })}
+                />
+                <Choice
+                  label={t('role')}
+                  list={g.roles}
+                  value={on.role ?? ''}
+                  onChange={(v) => patch({ role: v || null })}
+                />
+                <Choice
+                  label={t('mode')}
+                  list={g.modes}
+                  value={on.mode ?? ''}
+                  onChange={(v) => patch({ mode: v || null })}
+                />
+                <Choice
+                  label={t('region')}
+                  list={g.regions}
+                  value={on.region ?? ''}
+                  onChange={(v) => patch({ region: v || null })}
+                />
+              </>
+            )}
+          </GameList>
           {!games.length && <p className="text-sm text-dim">{t('readyPickGame')}</p>}
         </fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -741,13 +725,7 @@ function TeamArea({ pick, setPick }: { pick: Card[]; setPick: (l: Card[]) => voi
             </Field>
             <div className="grid grid-cols-[2fr_1fr] gap-4">
               <Field label={t('game')}>
-                <select className="field" value={g.id} onChange={(e) => setChosen(e.target.value)}>
-                  {all.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
+                <GameSelect value={g.id} onChange={setChosen} any={false} />
               </Field>
               <Field label={t('teamSize')}>
                 <select name="size" className="field" defaultValue={max}>
@@ -800,6 +778,7 @@ function TeamArea({ pick, setPick }: { pick: Card[]; setPick: (l: Card[]) => voi
 }
 const Roles = ({ game, on = [] }: { game: Game; on?: string[] }) => {
   const t = useT();
+  if (!game.roles.length) return null;
   return (
     <fieldset>
       <legend className="label">{t('teamRoles')}</legend>

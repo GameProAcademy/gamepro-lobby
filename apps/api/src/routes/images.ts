@@ -7,7 +7,7 @@ import { publisher } from '../human';
 import { ApiError, me, notFound, uuid, type App, type User } from '../http';
 import { cleanImage } from '../image';
 
-type Target = 'message' | 'topic' | 'reply' | 'community' | 'event';
+type Target = 'message' | 'topic' | 'reply' | 'community' | 'event' | 'game';
 /** Imagens de um conteúdo, na ordem escolhida. `ref` é uma expressão SQL nossa, nunca texto de usuário. */
 export const IMAGES_OF = (target: Target, ref: string) =>
   `(select coalesce(json_agg(json_build_object('id', i.id, 'width', i.width, 'height', i.height) order by i.position), '[]')
@@ -20,7 +20,7 @@ export async function attach(db: Db, user: User, ids: string[], target: Target, 
   const done = await db.q(
     `update images set ${target}_id = $3, position = array_position($1::uuid[], id)
       where id = any($1::uuid[]) and owner_id = $2
-        and num_nonnulls(message_id, topic_id, reply_id, community_id, event_id) = 0 returning id`,
+        and num_nonnulls(message_id, topic_id, reply_id, community_id, event_id, game_id) = 0 returning id`,
     [unique, user.id, id],
   );
   if (done.length !== unique.length) throw new ApiError(422, 'image_gone');
@@ -35,6 +35,7 @@ interface ImageRow {
   reply_id: number | null;
   community_id: string | null;
   event_id: string | null;
+  game_id: string | null;
 }
 /** Quem pode ver a imagem é quem pode ver o conteúdo onde ela está. */
 async function mustSee(db: Db, i: ImageRow, user: User | null) {
@@ -74,7 +75,8 @@ async function mustSee(db: Db, i: ImageRow, user: User | null) {
     ]);
     if (!e) throw notFound();
     if (e.community_id) mustRead(await communityAccess(db, { id: e.community_id }, user), user);
-  } else if (i.owner_id !== user?.id) throw notFound();
+    // A capa de um jogo é pública, como a página dele.
+  } else if (!i.game_id && i.owner_id !== user?.id) throw notFound();
 }
 
 export function imageRoutes(app: Hono<App>) {
@@ -98,7 +100,11 @@ export function imageRoutes(app: Hono<App>) {
         [user.id],
       );
       if (!use || use.total + img.data.length > IMAGES.totalBytes) throw new ApiError(507, 'images_full');
-      if (use.today >= IMAGES.perDay || use.mine + img.data.length > IMAGES.perUserBytes)
+      // A administração cadastra as capas dos jogos em lote; o teto total continua valendo.
+      if (
+        use.today >= IMAGES.perDay * (user.staff_role && user.staff_role !== 'moderator' ? 5 : 1) ||
+        use.mine + img.data.length > IMAGES.perUserBytes
+      )
         throw new ApiError(429, 'image_quota');
       return db.one<{ id: string }>(
         'insert into images (owner_id, mime, width, height, bytes) values ($1,$2,$3,$4,$5) returning id',
@@ -120,7 +126,7 @@ export function imageRoutes(app: Hono<App>) {
     const user = me(c);
     await c.get('db').q(
       `update images set created_at = 'epoch' where id = $1 and owner_id = $2
-           and num_nonnulls(message_id, topic_id, reply_id, community_id, event_id) = 0`,
+           and num_nonnulls(message_id, topic_id, reply_id, community_id, event_id, game_id) = 0`,
       [uuid(c.req.param('id')), user.id],
     );
     return c.json({ ok: true });
@@ -129,7 +135,7 @@ export function imageRoutes(app: Hono<App>) {
   app.get('/media/:id', async (c) => {
     const db = c.get('db');
     const row = await db.one<ImageRow>(
-      'select id, owner_id, mime, message_id, topic_id, reply_id, community_id, event_id from images where id = $1',
+      'select id, owner_id, mime, message_id, topic_id, reply_id, community_id, event_id, game_id from images where id = $1',
       [uuid(c.req.param('id'))],
     );
     if (!row) throw notFound();
@@ -163,7 +169,7 @@ export async function purgeImages(env: Env) {
          left join topics t on t.id = coalesce(i.topic_id, r.topic_id)
          left join conversations v on v.id = m.conversation_id
          left join communities c on c.id = coalesce(i.community_id, t.community_id, v.community_id)
-        where (num_nonnulls(i.message_id, i.topic_id, i.reply_id, i.community_id, i.event_id) = 0 and i.created_at < now() - interval '1 day')
+        where (num_nonnulls(i.message_id, i.topic_id, i.reply_id, i.community_id, i.event_id, i.game_id) = 0 and i.created_at < now() - interval '1 day')
            or least(m.deleted_at, r.deleted_at, t.deleted_at, c.deleted_at) < now() - interval '30 days'
            -- Capa: enquanto alguma data da série estiver por vir ou for recente, fica.
            or (i.event_id is not null and not exists (select 1 from events e left join communities ec on ec.id = e.community_id

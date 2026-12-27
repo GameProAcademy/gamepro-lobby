@@ -380,7 +380,8 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={id}
-      onClose={onClose}
+      // Uma janela aberta por cima desta também avisa aqui quando fecha.
+      onClose={(e) => e.target === ref.current && onClose()}
       onClick={(e) => e.target === ref.current && ref.current?.close()}
       className="m-auto max-h-[92dvh] w-[min(36rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-text shadow-2xl shadow-black backdrop:bg-black/70 backdrop:backdrop-blur-sm max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
     >
@@ -469,36 +470,6 @@ export const str = (f: FormData, k: string) => {
   return typeof v === 'string' ? v.trim() : '';
 };
 export const orNull = (f: FormData, k: string) => str(f, k) || null;
-export function GameSelect({
-  value,
-  onChange,
-  name = 'game',
-  any = true,
-}: {
-  value?: string;
-  onChange?: (id: string) => void;
-  name?: string;
-  any?: boolean;
-}) {
-  const t = useT();
-  return (
-    <select
-      className="field"
-      name={name}
-      aria-label={t('game')}
-      {...(onChange
-        ? { value: value ?? '', onChange: (e) => onChange(e.target.value) }
-        : { defaultValue: value })}
-    >
-      {any && <option value="">{t(onChange ? 'allGames' : 'any')}</option>}
-      {useGames().map((g) => (
-        <option key={g.id} value={g.id}>
-          {g.name}
-        </option>
-      ))}
-    </select>
-  );
-}
 export function Confirm({
   title,
   text,

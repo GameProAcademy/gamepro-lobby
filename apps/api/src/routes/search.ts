@@ -9,7 +9,7 @@ const NO_BLOCKS = (other: string) =>
 /** `like` do texto buscado ($2, já sem curingas) em qualquer posição. */
 const HAS = (text: string) => `fold(${text}) like '%' || fold($2) || '%'`;
 const STARTS = (text: string) => `fold(${text}) like fold($2) || '%'`;
-const GAME = `(g.id is not null and ${HAS(`g.name || ' ' || g.id`)})`;
+const GAME = `(g.id is not null and ${HAS(`g.name || ' ' || g.id || ' ' || g.aliases`)})`;
 
 /** Cada consulta só devolve o que a pessoa já poderia abrir. Mensagens de chat e DMs não entram aqui, de propósito. */
 const QUERIES: Record<SearchType, string> = {
@@ -58,7 +58,7 @@ const QUERIES: Record<SearchType, string> = {
      order by ${HAS('e.title')} desc, e.starts_at, e.id`,
   games: `
     select g.id, g.name, g.accent, g.genre from games g
-     where g.active and ${HAS(`g.name || ' ' || g.id || ' ' || g.genre`)} order by g.sort_order, g.id`,
+     where g.active and ${HAS(`g.name || ' ' || g.id || ' ' || g.aliases || ' ' || g.genre`)} order by g.sort_order, g.id`,
 };
 
 export function searchRoutes(app: Hono<App>) {

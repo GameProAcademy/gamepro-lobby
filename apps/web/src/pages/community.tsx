@@ -18,6 +18,7 @@ import { GifView } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { CoverPick, Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { RankList } from '../rank';
+import { GameSelect } from '../game-picker';
 import {
   SignIn,
   AuditList,
@@ -25,7 +26,6 @@ import {
   Empty,
   Field,
   Form,
-  GameSelect,
   GameTag,
   Head,
   Load,

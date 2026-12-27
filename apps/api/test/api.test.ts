@@ -1515,6 +1515,41 @@ describe('imagens', () => {
     expect(files.has(next)).toBe(false);
     for (const id of ids) await call(alice, 'DELETE', `/api/events/${id}`, {});
   });
+  it('capa de jogo: só a administração troca, todos veem, a antiga some e a limpeza não apaga a atual', async () => {
+    const row = async () =>
+      (await call(carla, 'GET', '/api/admin/games')).body.games.find((g: Json) => g.id === 'tibia') as Json;
+    const shown = async () =>
+      (await call('', 'GET', '/api/games')).body.games.find((g: Json) => g.id === 'tibia').cover as
+        string | null;
+    const { max_party: maxParty, cover: none, ...game } = await row();
+    expect(none).toBeNull();
+    const save = (cookie: string, cover?: string | null) =>
+      call(cookie, 'PUT', '/api/admin/games/tibia', {
+        ...game,
+        maxParty,
+        ...(cover === undefined ? {} : { cover }),
+      });
+    const [mine, theirs, next] = [await put(carla), await put(alice), await put(carla)];
+    expect((await save(alice, theirs)).status).toBe(404);
+    // Imagem de outra pessoa não vira capa, e a tentativa não deixa nada pela metade.
+    expect((await save(carla, theirs)).body.error).toBe('image_gone');
+    expect(await shown()).toBeNull();
+    expect((await save(carla, mine)).status).toBe(200);
+    expect(await shown()).toBe(mine);
+    expect(await see('', mine)).toBe(200);
+    // Salvar sem mexer na capa a mantém, e os apelidos continuam.
+    expect((await save(carla)).status).toBe(200);
+    expect(await row()).toMatchObject({ cover: mine, aliases: game.aliases });
+    expect((await save(carla, next)).status).toBe(200);
+    expect(await see('', mine)).toBe(404);
+    await sql.query(`update images set created_at = now() - interval '90 days' where id = any($1::uuid[])`, [
+      [mine, next],
+    ]);
+    await purgeImages(env);
+    expect([files.has(mine), files.has(next)]).toEqual([false, true]);
+    expect((await save(carla, null)).status).toBe(200);
+    expect(await shown()).toBeNull();
+  });
   it('limites por pessoa e total valem mesmo com envios simultâneos; falha do R2 não deixa sobra', async () => {
     const count = async () => (await sql.query('select count(*)::int as n from images')).rows[0].n as number;
     const fill = (owner: string, n: number, bytes: number) =>
@@ -1876,6 +1911,15 @@ describe('GamePro AI', () => {
       mic: false,
     });
     expect(asks[0]?.content + (asks[0]?.system ?? '')).not.toMatch(/bruno|carla/i);
+    // Com 100 jogos no cadastro, só os citados (também pelo apelido) e os da pessoa vão no pedido.
+    const sent = async (want: string) => {
+      asks = [];
+      await call(alice, 'POST', '/api/ai/players', { want });
+      return JSON.stringify(asks[0]);
+    };
+    expect(await sent('alguém para um FIFA hoje')).toContain('EA SPORTS FC');
+    expect(await sent('alguém para um FIFA hoje')).not.toContain('Stardew Valley');
+    expect(await sent('quero gente calma')).not.toContain('EA SPORTS FC');
     asks = [];
     reply = () => say({ summary: 'Nível 2.', tips: ['a'] });
     const p = await call(alice, 'POST', '/api/ai/progress', {});
@@ -2286,6 +2330,23 @@ describe('administração e privacidade', () => {
       );
     await set({ action: 'role', role: null });
     expect((await call(bruno, 'GET', '/api/admin/users')).status).toBe(404);
+  });
+  it('cadastro: 100 jogos, sem repetição, achados pelo nome que as pessoas usam', async () => {
+    const { games } = (await call('', 'GET', '/api/games')).body as { games: Json[] };
+    expect(games).toHaveLength(100);
+    expect(new Set(games.map((g) => g.name)).size).toBe(100);
+    expect(games.slice(0, 4).map((g) => g.id)).toEqual(['cs2', 'valorant', 'lol', 'fortnite']);
+    for (const g of games) {
+      expect(g.regions.length, g.id).toBeGreaterThan(0);
+      for (const l of [g.modes, g.ranks, g.roles]) expect(new Set(l).size, g.id).toBe(l.length);
+    }
+    const find = async (q: string) =>
+      (
+        await call('', 'GET', `/api/search?type=games&q=${encodeURIComponent(q)}`)
+      ).body.results.games.items.map((g: Json) => g.id);
+    expect(await find('fifa')).toEqual(['ea-fc']);
+    expect(await find('xadrez')).toEqual(['chess']);
+    expect(await find('codm')).toEqual(['cod-mobile']);
   });
   it('jogo oculto some do Lobby e continua no painel', async () => {
     const list = async (path: string) =>

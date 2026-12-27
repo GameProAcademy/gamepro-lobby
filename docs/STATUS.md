@@ -2,7 +2,7 @@
 
 No ar em https://lobby.gamepro.gg, **aberto em 25/12/2026** por decisão do dono. O commit publicado aparece em `/health` › `version`.
 
-**Quem entra:** toda conta GamePro ID ativa; não é preciso ter o Passe. **Quem não tem conta não consegue criar uma de graça** enquanto o Pagamento Global estiver ligado no GamePro ID: o cadastro leva à página de planos. Vale para todos os produtos e é decisão do dono.
+**Quem entra:** toda conta GamePro ID ativa; não é preciso ter o Passe. Quem chega pelo Lobby cria a conta de graça desde 26/12, mesmo com o Pagamento Global ligado: a opção grátis ou paga de cada produto fica em Admin › Produtos, no GamePro ID. Um cadastro novo de verdade em produção ainda não foi conferido.
 
 **Buscadores:** só as telas públicas (`PUBLIC_PAGE` em `apps/api/src/app.ts`). Perfis, conversas, painel e API, nunca.
 
@@ -111,6 +111,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - Verificação contra robôs (Turnstile) na primeira publicação, válida por 90 dias
 - 5 idiomas; sem rolagem lateral em 9 larguras, de 360 a 1920 px
 - Regras e privacidade em `/rules`
+- Jogos: 100 no cadastro, com capa vertical própria, busca por nome, apelido ou gênero, e capa trocável no painel
 - Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, respostas, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
 - GIFs no chat pelo KLIPY (busca só para a equipe enquanto a chave for de teste): permissão por aparelho antes de falar com o provedor, filtro no nível mais alto, pausa, denúncia com o GIF. Só no chat; a conversa em janela mostra, mas não envia. No E2E o provedor é simulado; busca, envio e animação confirmados em produção num Android em 23/12
 - Conversa a partir de uma mensagem do chat (threads), com contagem ao vivo e aviso a quem foi respondido

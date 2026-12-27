@@ -13,13 +13,13 @@ import { api, useApi, useGames, useMe, useSend, type Card, type Me, type Notice 
 import { Badge, RARITY, useAchievementText } from '../celebrate';
 import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
+import { GameList, GameSelect } from '../game-picker';
 import {
   Avatar,
   Confirm,
   Empty,
   Field,
   Form,
-  GameSelect,
   Load,
   PageHead,
   Person,
@@ -547,15 +547,12 @@ export function SettingsPage() {
 function SettingsForm({ me }: { me: Me }) {
   const t = useT();
   const act = useAct();
-  const games = useGames();
   const [mine, setMine] = useState(me.games);
   const [del, setDel] = useState(false);
   const save = useSend(
     (v: object) => api('/api/me', 'PATCH', v),
     ['/api/me', '/api/users', '/api/celebrations', '/api/ai'],
   );
-  const patch = (id: string, v: object) =>
-    setMine((l) => l.map((g) => (g.gameId === id ? { ...g, ...v } : g)));
   return (
     <div className="max-w-3xl">
       <PageHead title={t('settings')} />
@@ -621,60 +618,43 @@ function SettingsForm({ me }: { me: Me }) {
         </fieldset>
         <fieldset>
           <legend className="label">{t('myGames')}</legend>
-          <div className="grid gap-2">
-            {games.map((g) => {
-              const on = mine.find((x) => x.gameId === g.id);
-              return (
-                <div
-                  key={g.id}
-                  className="panel spine flex flex-wrap items-center gap-3 px-4 py-2"
-                  style={{ '--game': g.accent } as React.CSSProperties}
-                >
-                  <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-3">
-                    <input
-                      type="checkbox"
-                      className="size-5 accent-lime"
-                      checked={Boolean(on)}
-                      onChange={(e) =>
-                        setMine((l) =>
-                          e.target.checked
-                            ? [...l, { gameId: g.id, rank: null, role: null }]
-                            : l.filter((x) => x.gameId !== g.id),
-                        )
-                      }
-                    />
-                    {g.name}
-                  </label>
-                  {on && (
-                    <>
-                      <select
-                        className="field w-auto"
-                        aria-label="Rank"
-                        value={on.rank ?? ''}
-                        onChange={(e) => patch(g.id, { rank: e.target.value || null })}
-                      >
-                        <option value="">Rank</option>
-                        {g.ranks.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                      <select
-                        className="field w-auto"
-                        aria-label={t('role')}
-                        value={on.role ?? ''}
-                        onChange={(e) => patch(g.id, { role: e.target.value || null })}
-                      >
-                        <option value="">{t('role')}</option>
-                        {g.roles.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <GameList
+            value={mine}
+            onChange={setMine}
+            blank={(gameId) => ({ gameId, rank: null, role: null })}
+            max={20}
+          >
+            {(g, on, patch) => (
+              <>
+                {g.ranks.length > 0 && (
+                  <select
+                    className="field"
+                    aria-label={t('rank')}
+                    value={on.rank ?? ''}
+                    onChange={(e) => patch({ rank: e.target.value || null })}
+                  >
+                    <option value="">{t('rank')}</option>
+                    {g.ranks.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                )}
+                {g.roles.length > 0 && (
+                  <select
+                    className="field"
+                    aria-label={t('role')}
+                    value={on.role ?? ''}
+                    onChange={(e) => patch({ role: e.target.value || null })}
+                  >
+                    <option value="">{t('role')}</option>
+                    {g.roles.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
+          </GameList>
         </fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('status')}>

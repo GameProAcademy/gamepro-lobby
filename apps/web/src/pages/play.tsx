@@ -17,12 +17,12 @@ import {
 } from '../api';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { CoverPick, mediaUrl, Picked, PickButton, useImages } from '../images';
+import { GameSelect } from '../game-picker';
 import {
   Confirm,
   Empty,
   Field,
   Form,
-  GameSelect,
   GameTag,
   Load,
   Modal,
@@ -92,10 +92,12 @@ export function LfgRow({ s }: { s: Lfg }) {
 }
 export function NewLfg({
   team,
+  game,
   onClose,
 }: {
   /** Vaga de uma equipe já montada: quem for aceito entra nela. */
   team?: { id: string; name: string; gameId: string; roles: string[]; free: number };
+  game?: string;
   onClose: () => void;
 }) {
   const t = useT();
@@ -103,18 +105,21 @@ export function NewLfg({
   const act = useAct();
   const go = useNavigate();
   const games = useGames();
-  const [pick, setPick] = useState(team?.gameId ?? '');
+  const me = useMe();
+  // Começa no jogo do filtro ou no primeiro da pessoa.
+  const [pick, setPick] = useState(team?.gameId ?? (game || me?.games[0]?.gameId) ?? '');
   const g = games.find((x) => x.id === (pick || games[0]?.id));
-  const Opt = ({ name, label, list }: { name: string; label: Key; list: string[] }) => (
-    <Field label={t(label)}>
-      <select name={name} className="field">
-        <option value="">{t('any')}</option>
-        {list.map((x) => (
-          <option key={x}>{x}</option>
-        ))}
-      </select>
-    </Field>
-  );
+  const Opt = ({ name, label, list }: { name: string; label: Key; list: string[] }) =>
+    list.length ? (
+      <Field label={t(label)}>
+        <select name={name} className="field">
+          <option value="">{t('any')}</option>
+          {list.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </Field>
+    ) : null;
   if (!g) return null;
   return (
     <Modal title={t('newLfg')} onClose={onClose}>
@@ -147,18 +152,7 @@ export function NewLfg({
         }}
       >
         <Field label={t('game')}>
-          <select
-            className="field"
-            value={g.id}
-            disabled={Boolean(team)}
-            onChange={(e) => setPick(e.target.value)}
-          >
-            {games.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
+          <GameSelect value={g.id} onChange={setPick} any={false} disabled={Boolean(team)} />
         </Field>
         <DraftHelp
           kind="lfg"
@@ -205,7 +199,7 @@ export function NewLfg({
             <input name="starts" type="datetime-local" className="field" defaultValue={soon(1)} required />
           </Field>
         </div>
-        <fieldset>
+        <fieldset hidden={!g.roles.length}>
           <legend className="label">{t('rolesWanted')}</legend>
           <div className="flex flex-wrap gap-2">
             {g.roles.map((r) => (
@@ -316,7 +310,7 @@ export function Matches() {
           )
         }
       </Load>
-      {open && <NewLfg onClose={() => setOpen(false)} />}
+      {open && <NewLfg game={f.game} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -393,14 +387,16 @@ export function LfgDetail() {
                           run('/apply', { role: orNull(f, 'role'), note: str(f, 'note') }, 'applied')
                         }
                       >
-                        <Field label={t('role')}>
-                          <select name="role" className="field">
-                            <option value="">{t('any')}</option>
-                            {game?.roles.map((r) => (
-                              <option key={r}>{r}</option>
-                            ))}
-                          </select>
-                        </Field>
+                        {Boolean(game?.roles.length) && (
+                          <Field label={t('role')}>
+                            <select name="role" className="field">
+                              <option value="">{t('any')}</option>
+                              {game?.roles.map((r) => (
+                                <option key={r}>{r}</option>
+                              ))}
+                            </select>
+                          </Field>
+                        )}
                         <Field label={t('message')}>
                           <input name="note" className="field" maxLength={300} />
                         </Field>

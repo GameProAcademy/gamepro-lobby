@@ -12,7 +12,7 @@ import {
   mustStaff,
   notify,
 } from '../access';
-import { IMAGES_OF } from './images';
+import { attach, IMAGES_OF } from './images';
 import { roomFor } from './rooms';
 import { limits } from '../health';
 import { achievements, adjust, rules } from '../xp';
@@ -383,11 +383,10 @@ export function moderationRoutes(app: Hono<App>) {
   app.get('/api/admin/games', async (c) => {
     mustStaff(me(c), 'admin');
     return c.json({
-      games: await c
-        .get('db')
-        .q(
-          'select id, name, genre, accent, modes, ranks, roles, regions, max_party, active from games order by sort_order, name',
-        ),
+      games: await c.get('db').q(
+        `select id, name, genre, accent, aliases, modes, ranks, roles, regions, max_party, active,
+             (select i.id from images i where i.game_id = games.id) as cover from games order by sort_order, name`,
+      ),
     });
   });
   app.put('/api/admin/games/:id', async (c) => {
@@ -406,16 +405,41 @@ export function moderationRoutes(app: Hono<App>) {
         regions: list,
         maxParty: z.number().int().min(2).max(100),
         active: z.boolean(),
+        aliases: z.string().trim().max(200).optional(),
+        cover: z.uuid().nullish(),
       }),
     );
     const id = c.req.param('id');
     if (!/^[a-z0-9-]{2,40}$/.test(id)) throw notFound();
     await c.get('db').tx(async (db) => {
       await db.q(
-        `insert into games (id, name, genre, accent, modes, ranks, roles, regions, max_party, active) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         on conflict (id) do update set name = $2, genre = $3, accent = $4, modes = $5, ranks = $6, roles = $7, regions = $8, max_party = $9, active = $10`,
-        [id, p.name, p.genre, p.accent, p.modes, p.ranks, p.roles, p.regions, p.maxParty, p.active],
+        `insert into games (id, name, genre, accent, modes, ranks, roles, regions, max_party, active, aliases)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''))
+         on conflict (id) do update set name = $2, genre = $3, accent = $4, modes = $5, ranks = $6, roles = $7, regions = $8, max_party = $9, active = $10,
+           aliases = coalesce($11, games.aliases)`,
+        [
+          id,
+          p.name,
+          p.genre,
+          p.accent,
+          p.modes,
+          p.ranks,
+          p.roles,
+          p.regions,
+          p.maxParty,
+          p.active,
+          p.aliases,
+        ],
       );
+      if (p.cover !== undefined) {
+        // A capa anterior fica solta e a limpeza diária a apaga.
+        await db.q('update images set game_id = null where game_id = $1 and id is distinct from $2', [
+          id,
+          p.cover,
+        ]);
+        const same = await db.one('select 1 as ok from images where game_id = $1', [id]);
+        if (p.cover && !same) await attach(db, user, [p.cover], 'game', id);
+      }
       await audit(db, user, 'game.save', id);
     });
     return c.json({ ok: true });

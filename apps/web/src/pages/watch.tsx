@@ -6,6 +6,7 @@ import { api, queryClient, useApi, useMe, type Card, type EventCard, type RoomCa
 import { Art } from '../art';
 import { useDates, useT } from '../i18n';
 import { mountPlayer, type Player, type Source } from '../player';
+import { GameSelect } from '../game-picker';
 import {
   SignIn,
   Banner,
@@ -13,7 +14,6 @@ import {
   Empty,
   Field,
   Form,
-  GameSelect,
   GameTag,
   Head,
   Load,

@@ -13,10 +13,13 @@ import {
   type TopicCard,
 } from '../api';
 import { useDates, useT } from '../i18n';
+import { useGenre } from '../game-picker';
 import { Avatar, Empty, Load, useGame, PageHead, Person, spine, Tabs } from '../ui';
 import { CommunityTile } from './community';
 import { TopicRow } from './forum';
 import { EventRow, LfgRow } from './play';
+
+const Genre = ({ name }: { name: string }) => <span className="text-sm text-dim">{useGenre()(name)}</span>;
 
 interface ReplyHit {
   id: number;
@@ -74,7 +77,7 @@ const SHOW: { [K in SearchType]: (items: Found[K][]) => ReactNode } = {
             className="spine row-link flex items-baseline gap-3 p-4"
           >
             <span className="font-medium">{g.name}</span>
-            <span className="text-sm text-dim">{g.genre}</span>
+            <Genre name={g.genre} />
           </Link>
         </li>
       )),

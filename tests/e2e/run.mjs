@@ -112,6 +112,16 @@ async function person(name, viewport, reducedMotion = 'no-preference') {
   return page;
 }
 const field = (page, label) => page.getByLabel(label, { exact: true });
+/** Abre a janela de jogos, busca pelo apelido e escolhe. */
+const pickGame = async (page, open, search, name) => {
+  await open.click();
+  const win = page.getByRole('dialog', { name: 'Escolher jogo' });
+  await win.getByRole('searchbox', { name: 'Buscar jogo' }).fill(search);
+  await win.getByRole('button', { name }).click();
+  const done = win.getByRole('button', { name: 'Pronto' });
+  if (await done.count()) await done.click();
+  await win.waitFor({ state: 'detached' });
+};
 const overflow = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -138,7 +148,7 @@ try {
     await alice.goto(`${ORIGIN}/settings`);
     await alice.getByLabel('Steam', { exact: true }).fill('@alice_cs');
     await alice.locator('textarea[name=bio]').fill('Suporte de coração, sempre com a smoke na mão.');
-    await alice.getByLabel('Counter-Strike 2').check();
+    await pickGame(alice, alice.getByRole('button', { name: 'Adicionar jogo' }), 'cs', 'Counter-Strike 2');
     await alice.getByRole('button', { name: 'Salvar alterações' }).click();
     const pop = alice.getByTestId('celebration');
     await pop.first().waitFor();
@@ -168,7 +178,8 @@ try {
     await alice.keyboard.type('Arena Tática'); // digitar logo ao abrir precisa cair no primeiro campo
     assert.equal(await field(dlg, 'Nome').inputValue(), 'Arena Tática');
     await field(dlg, 'Descrição').fill('Treinos, estratégias e partidas toda noite.');
-    await dlg.locator('select[name=game]').selectOption('cs2');
+    await pickGame(alice, dlg.getByRole('button', { name: 'Jogo: Qualquer' }), 'counter', 'Counter-Strike 2');
+    assert.equal(await dlg.locator('input[name=game]').inputValue(), 'cs2');
     await dlg.getByRole('button', { name: 'Criar comunidade' }).click();
     await alice.waitForURL(`**/c/${slug}`);
     await alice.getByRole('button', { name: 'Abrir discussão' }).click();
@@ -312,7 +323,7 @@ try {
   });
   await it('evento criado aparece para outra pessoa', async () => {
     await alice.goto(`${ORIGIN}/events`);
-    await alice.getByRole('button', { name: 'Criar evento' }).click();
+    await alice.locator('main header').getByRole('button', { name: 'Criar evento' }).click();
     const dlg = alice.getByRole('dialog');
     await field(dlg, 'Título').fill('Treino aberto de execuções');
     await dlg.getByRole('button', { name: 'Criar evento' }).click();
@@ -521,8 +532,8 @@ try {
   await it('jogar junto: fica disponível, é encontrado, monta equipe do zero, convida, conversa e publica vaga', async () => {
     await bruno.goto(`${ORIGIN}/play`);
     await bruno.getByRole('main').getByRole('button', { name: 'Ficar disponível' }).first().click();
-    const form = bruno.getByRole('dialog');
-    await form.getByLabel('Counter-Strike 2').check();
+    const form = bruno.getByRole('dialog', { name: 'Ficar disponível' });
+    await pickGame(bruno, form.getByRole('button', { name: 'Adicionar jogo' }), 'csgo', 'Counter-Strike 2');
     await field(form, 'Recado (opcional)').fill('Só partida séria hoje');
     await form.getByText('Tenho microfone').click();
     assert.ok((await overflow(bruno)) <= 0, 'rolagem lateral na disponibilidade');
@@ -924,6 +935,35 @@ try {
     await field(dlg, 'Motivo (a pessoa vê)').fill('fim do teste');
     await dlg.getByRole('button', { name: 'Trazer de volta' }).click();
     await com.getByRole('button', { name: 'Remover' }).waitFor();
+    // Capa de jogo: a administração envia pela tela e o visitante já vê; tirar devolve o cenário do Lobby.
+    await carla.getByRole('tab', { name: 'Jogos', exact: true }).click();
+    await carla.getByRole('main').getByRole('searchbox', { name: 'Buscar jogo' }).fill('tibia');
+    const tibia = carla.getByRole('listitem').filter({ hasText: 'Tibia' });
+    await tibia.getByRole('button', { name: 'Editar' }).click();
+    await dlg.getByTestId('pick').setInputFiles(`${SHOTS}/foto.jpg`);
+    await dlg.getByRole('img').waitFor();
+    await dlg.getByRole('button', { name: 'Salvar' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    const guest = await person('visitante', { width: 1280, height: 800 }, 'reduce');
+    await guest.goto(`${ORIGIN}/games`);
+    await guest.getByRole('main').locator('a[href="/games/roblox"]').first().waitFor();
+    assert.equal(
+      await guest.getByRole('main').locator('a[href^="/games/"]').count(),
+      102,
+      '100 jogos e 2 destaques',
+    );
+    await guest.getByRole('main').getByRole('searchbox', { name: 'Buscar jogo' }).fill('tíbia');
+    const cover = guest.getByRole('main').locator('a[href="/games/tibia"] img');
+    await cover.waitFor();
+    await guest.waitForFunction(() => document.querySelector('a[href="/games/tibia"] img')?.naturalWidth > 0);
+    await tibia.getByRole('button', { name: 'Editar' }).click();
+    await dlg.getByRole('button', { name: 'Tirar capa' }).click();
+    await dlg.getByRole('button', { name: 'Salvar' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    await guest.reload();
+    await guest.getByRole('main').getByRole('searchbox', { name: 'Buscar jogo' }).fill('tíbia');
+    await guest.getByRole('main').locator('a[href="/games/tibia"] svg').first().waitFor();
+    assert.equal(await cover.count(), 0, 'capa retirada continuou na lista');
     await carla.getByRole('tab', { name: 'Auditoria' }).click();
     await carla.getByText('Suspendeu uma conta').first().waitFor();
     for (const width of [360, 768, 1440]) {

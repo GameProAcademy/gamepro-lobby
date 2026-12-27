@@ -21,6 +21,7 @@ import { DraftHelp, fill, TopicSummary } from '../ai';
 import { api, useApi, useMe, useSend, type CommunityCard, type TopicCard, type TopicPage } from '../api';
 import { useDates, useT, type Key } from '../i18n';
 import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
+import { GameSelect } from '../game-picker';
 import {
   SignIn,
   Avatar,
@@ -28,7 +29,6 @@ import {
   Empty,
   Field,
   Form,
-  GameSelect,
   GameTag,
   Load,
   Modal,

@@ -40,7 +40,11 @@ Discussões `/discussions` e Jogos `/games` ficam junto de Comunidades: um tópi
 
 ## Imagens dos jogos
 
-As cenas de `apps/web/src/art.tsx` são desenhos vetoriais próprios. Nenhum material de editora é usado; jogo novo recebe uma cena gerada a partir do nome e da cor cadastrados.
+O cadastro tem 100 jogos (`0013_games_100.sql`), com apelidos para a busca. As capas são desenhos vetoriais próprios: `art.tsx` e `scenes.tsx` têm um cenário por tipo de jogo, e a cor e a composição mudam pelo código de cada um. Nenhum logotipo, personagem ou arte de editora é usado; jogo novo recebe uma cena gerada a partir do nome e da cor.
+
+A administração pode enviar a capa de um jogo em Administração › Jogos (`images.game_id`). Ela substitui o cenário em todo o Lobby e é pública, como a página do jogo. Quem envia responde pelo direito de publicar a arte.
+
+Todo campo de jogo usa a janela com busca de `game-picker.tsx`. Patentes, funções e modos só existem onde foram cadastrados; sem eles, o campo não aparece. A GamePro AI recebe só os jogos citados e os da própria pessoa, não os 100.
 
 ## Limites conhecidos do desenho
 

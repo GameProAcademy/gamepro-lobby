@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import { AiAdmin } from '../ai';
 import { api, useApi, useSend, type Card, type AchievementRow, type Me } from '../api';
 import { Badge, useAchievementText } from '../celebrate';
+import { Art } from '../art';
+import { CoverPick, useImages } from '../images';
 import { hasKey, useDates, useT, type Key } from '../i18n';
 import {
   AuditList,
@@ -40,6 +42,8 @@ interface GameRow {
   name: string;
   genre: string;
   accent: string;
+  aliases: string;
+  cover: string | null;
   modes: string[];
   ranks: string[];
   roles: string[];
@@ -319,29 +323,51 @@ function GamesAdmin() {
     ['/api/admin', '/api/games'],
   );
   const g = open === 'new' ? null : open;
+  const cover = useImages(1, 1200);
+  const [text, setText] = useState('');
+  const edit = (x: GameRow | 'new') => {
+    cover.setList([]);
+    cover.setDropped(false);
+    setOpen(x);
+  };
   return (
     <>
-      <div className="mb-4 flex justify-end">
-        <button className="btn-main" onClick={() => setOpen('new')}>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          className="field flex-1 basis-56"
+          aria-label={t('searchGames')}
+          placeholder={t('searchGames')}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button className="btn-main" onClick={() => edit('new')}>
           <Plus size={18} />
           {t('newGame')}
         </button>
       </div>
       <Load q={q}>
         {(d) => (
-          <ul className="grid gap-3 md:grid-cols-2">
-            {d.games.map((x) => (
-              <li key={x.id} className="panel spine flex items-center gap-4 p-4" style={spine(x.accent)}>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-lg font-semibold">{x.name}</p>
-                  <p className="truncate text-sm text-dim">{x.genre}</p>
-                </div>
-                {!x.active && <span className="text-sm text-gold">{t('gameHidden')}</span>}
-                <button className="btn-soft" onClick={() => setOpen(x)}>
-                  {t('edit')}
-                </button>
-              </li>
-            ))}
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {d.games
+              .filter((x) =>
+                `${x.name} ${x.id} ${x.aliases} ${x.genre}`.toLowerCase().includes(text.trim().toLowerCase()),
+              )
+              .map((x) => (
+                <li key={x.id} className="panel spine flex items-center gap-4 p-4" style={spine(x.accent)}>
+                  <span className="relative h-16 w-12 shrink-0 overflow-hidden rounded-md border border-line">
+                    <Art id={x.id} accent={x.accent} className="absolute inset-0 size-full" tall />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-display text-lg font-semibold">{x.name}</p>
+                    <p className="truncate text-sm text-dim">{x.genre}</p>
+                  </div>
+                  {!x.active && <span className="text-sm text-gold">{t('gameHidden')}</span>}
+                  <button className="btn-soft" onClick={() => edit(x)}>
+                    {t('edit')}
+                  </button>
+                </li>
+              ))}
           </ul>
         )}
       </Load>
@@ -363,6 +389,8 @@ function GamesAdmin() {
                 ...lists,
                 name: str(f, 'name'),
                 genre: str(f, 'genre'),
+                aliases: str(f, 'aliases'),
+                ...cover.change(g?.cover ?? null),
                 accent: str(f, 'accent'),
                 maxParty: Number(str(f, 'maxParty')),
                 active: f.has('active'),
@@ -412,6 +440,16 @@ function GamesAdmin() {
                 <input name="accent" type="color" className="field" defaultValue={g?.accent ?? '#a4ee65'} />
               </Field>
             </div>
+            <fieldset>
+              <legend className="label">{t('gameCover')}</legend>
+              <p className="mb-3 text-sm text-dim">{t('gameCoverHelp')}</p>
+              <div className="grid gap-3">
+                <CoverPick images={cover} current={g?.cover ?? null} tall />
+              </div>
+            </fieldset>
+            <Field label={t('gameAliases')}>
+              <input name="aliases" className="field" maxLength={200} defaultValue={g?.aliases} />
+            </Field>
             {LISTS.map((k) => (
               <Field key={k} label={t(`${k}List`)}>
                 <input name={k} className="field" defaultValue={g?.[k].join(', ')} />

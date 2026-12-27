@@ -126,6 +126,11 @@
     @apply pointer-events-none absolute inset-0;
     background: linear-gradient(0deg, #0b0e0cf2 6%, #0b0e0cb8 42%, #0b0e0c26 78%);
   }
+  /* Capa de jogo: escurece só onde fica o nome, e deixa a arte livre em cima. */
+  .veil-cover {
+    @apply pointer-events-none absolute inset-0;
+    background: linear-gradient(0deg, #0b0e0cf5 4%, #0b0e0cc4 26%, #0b0e0c59 44%, transparent 62%);
+  }
   .veil-side {
     @apply pointer-events-none absolute inset-0;
     background:
