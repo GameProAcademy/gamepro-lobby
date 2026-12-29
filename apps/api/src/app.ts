@@ -20,6 +20,7 @@ import { roomRoutes } from './routes/rooms';
 import { teamRoutes } from './routes/teams';
 import { searchRoutes } from './routes/search';
 import { publicPage } from './seo';
+import { video } from './video';
 
 /** GIFs: o provedor exige que o navegador fale direto com ele (os mesmos endereços em apps/web/public/_headers). */
 const GIF_MEDIA = 'https://static.klipy.com https://static1.klipy.com https://static2.klipy.com';
@@ -190,6 +191,7 @@ export function createApp() {
 
   app.use('/t/:id', withDb);
   app.get('/t/:id', (c) => publicPage(c));
+  app.get('/video/:file', video);
   // Só chega aqui o que não é arquivo desta versão: rota do app recebe o index.html; arquivo ausente, 404 sem cache.
   app.get('*', async (c) => {
     if (!c.env.ASSETS || /^\/assets\/|\.\w+$/.test(c.req.path))

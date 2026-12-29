@@ -13,7 +13,17 @@
     // que separa rota do app (index.html) de arquivo de outra versão (404). Com o modo SPA automático, um CSS pedido
     // durante a propagação de um deploy voltava como HTML com cache de um ano.
     "not_found_handling": "none",
-    "run_worker_first": ["/api/*", "/auth/*", "/media/*", "/ws/*", "/t/*", "/health", "/ready", "/human"],
+    "run_worker_first": [
+      "/api/*",
+      "/auth/*",
+      "/media/*",
+      "/video/*",
+      "/ws/*",
+      "/t/*",
+      "/health",
+      "/ready",
+      "/human",
+    ],
   },
   // Ao lado do Neon: cada requisição faz várias consultas; de São Paulo, cada uma custava ~120 ms.
   "placement": { "region": "aws:us-east-1" },

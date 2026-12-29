@@ -1554,9 +1554,30 @@ try {
       ))
     )
       throw new Error('o convite do App não espera a página inicial');
+    // Fundo em vídeo: toca sozinho, sai em trechos (o Safari exige) e para com a demonstração.
+    const film = () => guest.evaluate(() => document.querySelector('.backdrop video').currentTime);
+    await guest.waitForFunction(() => document.querySelector('.backdrop video[data-ready="true"]'));
+    const parts = await guest.evaluate(async () => {
+      const ask = async (range) => {
+        const r = await fetch('/video/jogar-1.mp4', range ? { headers: { range } } : {});
+        return [r.status, r.headers.get('content-range'), (await r.arrayBuffer()).byteLength];
+      };
+      return [await ask(), await ask('bytes=0-1'), await ask('bytes=-5'), await ask('bytes=99999999-')];
+    });
+    const total = parts[0][2];
+    assert.deepEqual(parts, [
+      [200, null, total],
+      [206, `bytes 0-1/${total}`, 2],
+      [206, `bytes ${total - 5}-${total - 1}/${total}`, 5],
+      [416, `bytes */${total}`, 0],
+    ]);
     // Escolher outro jogo recomeça, e chamar preenche a vaga.
     await part('play').getByRole('button', { name: 'Fortnite' }).click();
     await part('play').getByRole('button', { name: 'Pausar demonstração' }).click();
+    await guest.waitForFunction(() => document.querySelector('.backdrop video').paused);
+    const still = await film();
+    await guest.waitForTimeout(400);
+    assert.equal(await film(), still);
     const missing = part('play').getByRole('button', { name: /^Chamar: / });
     while (await missing.count()) await missing.first().click();
     await part('play').getByText('4/4').waitFor();
@@ -1595,6 +1616,7 @@ try {
     await guest.reload();
     // Quem pediu menos movimento já vê tudo montado e parado.
     await part('play').getByText('Fechado. Depois a gente revisa aqui.').waitFor();
+    assert.equal(await guest.locator('.backdrop video').count(), 0, 'vídeo para quem pediu menos movimento');
     assert.deepEqual(await audit(guest), [], 'acessibilidade: página inicial');
     await guest.waitForTimeout(2500);
     assert.equal(loads, 2, 'a página recarregou sozinha');
