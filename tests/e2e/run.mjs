@@ -1557,13 +1557,11 @@ try {
     // Fundo em vídeo: toca sozinho, sai em trechos (o Safari exige) e para com a demonstração.
     const film = () => guest.evaluate(() => document.querySelector('.backdrop video').currentTime);
     await guest.waitForFunction(() => document.querySelector('.backdrop video[data-ready="true"]'));
-    const parts = await guest.evaluate(async () => {
-      const ask = async (range) => {
-        const r = await fetch('/video/jogar-1.mp4', range ? { headers: { range } } : {});
-        return [r.status, r.headers.get('content-range'), (await r.arrayBuffer()).byteLength];
-      };
-      return [await ask(), await ask('bytes=0-1'), await ask('bytes=-5'), await ask('bytes=99999999-')];
-    });
+    const ask = async (range) => {
+      const r = await fetch(`${ORIGIN}/video/jogar-1.mp4`, range ? { headers: { range } } : {});
+      return [r.status, r.headers.get('content-range'), (await r.arrayBuffer()).byteLength];
+    };
+    const parts = [await ask(), await ask('bytes=0-1'), await ask('bytes=-5'), await ask('bytes=99999999-')];
     const total = parts[0][2];
     assert.deepEqual(parts, [
       [200, null, total],
