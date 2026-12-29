@@ -111,6 +111,76 @@ const PICKS = [
 type Pick = (typeof PICKS)[number];
 const lines = ['say1', 'say2', 'say3'] as const;
 
+const EMBERS = Array.from({ length: 16 }, (_, i) => ({
+  left: `${(i * 37 + 5) % 100}%`,
+  width: `${6 + ((i * 7) % 5) * 4}px`,
+  animationDuration: `${9 + ((i * 5) % 9)}s`,
+  animationDelay: `${-((i * 3.7) % 17)}s`,
+}));
+
+/**
+ * Fundo do topo: jogadores lado a lado (Pexels 7914780, RDNE Stock project), na cor do jogo escolhido, com feixes de
+ * luz e hexágonos subindo. O vídeo só é pedido por quem aceita movimento e não economiza dados; os outros ficam com a
+ * imagem parada. Pausar a demonstração para tudo, e fora da tela nada roda.
+ */
+function Backdrop({ accent, on }: { accent: string; on: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const film = useRef<HTMLVideoElement>(null);
+  const [seen, setSeen] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [moving] = useState(
+    () => !calm() && !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
+  );
+  const live = on && seen;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const o = new IntersectionObserver(([e]) => setSeen(Boolean(e?.isIntersecting)));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  useEffect(() => {
+    const v = film.current;
+    if (!v) return;
+    // O React não escreve o atributo `muted`, e sem ele o navegador recusa tocar sozinho.
+    v.muted = true;
+    if (live) void v.play().catch(() => {});
+    else v.pause();
+  }, [live]);
+  return (
+    <div
+      ref={box}
+      aria-hidden="true"
+      data-live={live}
+      className="backdrop"
+      style={{ '--game': accent } as CSSProperties}
+    >
+      <img src={new URL('../assets/jogar.webp', import.meta.url).href} alt="" />
+      {moving && (
+        <video
+          ref={film}
+          muted
+          loop
+          playsInline
+          preload="auto"
+          data-ready={ready}
+          onPlaying={() => setReady(true)}
+        >
+          <source src="/video/jogar-1.webm" type='video/webm; codecs="av01.0.05M.08"' />
+          <source src="/video/jogar-1.mp4" type="video/mp4" />
+        </video>
+      )}
+      <div className="tint" />
+      <div className="beam" />
+      <div className="beam" />
+      <div className="veil-hero" />
+      {EMBERS.map((style) => (
+        <i key={style.left + style.width} style={style} />
+      ))}
+    </div>
+  );
+}
+
 function Hero() {
   const l = useL();
   const [game, setGame] = useState<Pick>(PICKS[0]);
@@ -133,8 +203,7 @@ function Hero() {
   });
   return (
     <section id="play" className="relative isolate overflow-hidden border-b border-line/60">
-      <Art key={game.id} id={game.id} accent={game.accent} className="scene fade-in -z-20" />
-      <div className="veil-hero -z-10" />
+      <Backdrop accent={game.accent} on={on} />
       <div className="wrap grid items-center gap-10 py-10 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-14 lg:py-14">
         <div>
           <h1 className="text-[clamp(2.1rem,4.7vw,4.7rem)] leading-[1.02] font-bold">

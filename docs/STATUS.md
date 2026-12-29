@@ -112,6 +112,7 @@ Latência (navegador no Brasil, 2ª menor de 4 chamadas) antes e depois de mover
 - 5 idiomas; sem rolagem lateral em 9 larguras, de 360 a 1920 px
 - Regras e privacidade em `/rules`
 - Página inicial de quem não entrou (`pages/landing.tsx`): demonstrações interativas de equipe, chat, assistir junto, XP e busca de jogos, identificadas como demonstração, sem número de uso inventado e sem enviar nada
+- Fundo da página inicial: vídeo do Pexels 7914780 (RDNE Stock project, licença Pexels), em `apps/web/public/video` (AV1 300 kB, H.264 450 kB), servido em trechos por `apps/api/src/video.ts`; imagem parada para quem pede menos movimento ou economiza dados
 - Jogos: 100 no cadastro, com capa vertical própria, busca por nome, apelido ou gênero, e capa trocável no painel
 - Busca geral (campo no topo, Ctrl+K, lupa no celular): comunidades, tópicos, respostas, jogadores, times, eventos e jogos; ignora acento e aceita o começo da palavra. Mensagens de chat e DMs ficam de fora; cada canal tem a própria busca
 - GIFs no chat pelo KLIPY (busca só para a equipe enquanto a chave for de teste): permissão por aparelho antes de falar com o provedor, filtro no nível mais alto, pausa, denúncia com o GIF. Só no chat; a conversa em janela mostra, mas não envia. No E2E o provedor é simulado; busca, envio e animação confirmados em produção num Android em 23/12

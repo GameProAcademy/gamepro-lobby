@@ -83,13 +83,69 @@
   .veil-hero {
     @apply pointer-events-none absolute inset-0;
     background:
-      linear-gradient(90deg, #0b0e0ce6 0%, #0b0e0ca6 46%, #0b0e0c33),
-      linear-gradient(0deg, #0b0e0c, transparent 35%);
+      linear-gradient(90deg, #0b0e0cd9 0%, #0b0e0cbf 42%, #0b0e0c40 75%),
+      linear-gradient(0deg, #0b0e0c, transparent 40%);
+  }
+  @media (width < 64rem) {
+    .veil-hero {
+      background: linear-gradient(180deg, #0b0e0c99, #0b0e0cb3 20rem, #0b0e0c 34rem);
+    }
+  }
+  .backdrop {
+    @apply pointer-events-none absolute inset-0 -z-10 overflow-hidden;
+  }
+  .backdrop > img,
+  .backdrop > video {
+    @apply absolute inset-x-0 top-0 h-full max-h-[max(100svh,60rem)] w-full object-cover max-lg:h-[34rem] max-lg:object-[38%_50%];
+  }
+  .backdrop > video {
+    opacity: 0;
+    transition: opacity 1.2s var(--ease-glide);
+  }
+  .backdrop > video[data-ready='true'] {
+    opacity: 1;
+  }
+  /* A luz da sala muda para a cor do jogo escolhido. */
+  .tint {
+    @apply absolute inset-0;
+    background: var(--game);
+    opacity: 0.17;
+    transition: background 1.2s;
+  }
+  .beam {
+    @apply absolute;
+    top: -8%;
+    left: 58%;
+    width: 24vmax;
+    height: 115%;
+    background: conic-gradient(from 170deg at 50% 0, transparent, var(--game) 10deg, transparent 20deg);
+    will-change: transform;
+    transform-origin: 50% 0;
+    opacity: 0.38;
+    animation: sweep 11s ease-in-out infinite alternate;
+  }
+  .beam + .beam {
+    left: 22%;
+    opacity: 0.26;
+    animation-duration: 15s;
+    animation-direction: alternate-reverse;
+  }
+  .backdrop > i {
+    @apply absolute;
+    bottom: -2rem;
+    aspect-ratio: 0.88;
+    background: var(--game);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    opacity: 0;
+    animation: ember linear infinite;
+  }
+  .backdrop[data-live='false'] * {
+    animation-play-state: paused;
   }
   /* Uma frase do título por etapa da demonstração ao lado. */
   .hero-line {
     display: block;
-    color: #8f9c90;
+    color: #a3b0a4;
     transition: color 0.7s var(--ease-glide);
   }
   .hero-line[data-on='true'] {
@@ -298,6 +354,26 @@ html[data-saving]::before {
   to {
     opacity: 0;
     transform: translateY(-3rem);
+  }
+}
+@keyframes sweep {
+  from {
+    transform: rotate(-26deg);
+  }
+  to {
+    transform: rotate(24deg);
+  }
+}
+@keyframes ember {
+  12% {
+    opacity: 0.55;
+  }
+  70% {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0;
+    transform: translate(3rem, -105svh) rotate(200deg);
   }
 }
 @keyframes pop-in {
