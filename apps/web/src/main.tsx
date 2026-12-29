@@ -54,6 +54,8 @@ const together = () => import('./pages/together');
 const games = () => import('./pages/games');
 const watch = () => import('./pages/watch');
 const Home = lazy(() => import('./pages/home').then((m) => ({ default: m.Home })));
+const landing = () => import('./pages/landing');
+const Landing = lazy(() => landing().then((m) => ({ default: m.Landing })));
 const Forum = lazy(() => forum().then((m) => ({ default: m.Forum })));
 const Topic = lazy(() => forum().then((m) => ({ default: m.Topic })));
 const Communities = lazy(() => community().then((m) => ({ default: m.Communities })));
@@ -173,7 +175,7 @@ function Shell() {
   const t = useT();
   const me = useMe();
   const [menu, setMenu] = useState(false);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const go = useNavigate();
   const qc = useQueryClient();
   const act = useAct();
@@ -244,6 +246,23 @@ function Shell() {
       {t('signOut')}
     </button>
   );
+  // Início de quem ainda não entrou: página inteira, sem menu lateral. O aparelho lembra quem já entrou, para a
+  // resposta de /api/me não trocar uma tela pela outra.
+  const { isPending } = useApi('/api/me');
+  useEffect(() => {
+    if (!isPending) keepSeen(Boolean(id));
+  }, [isPending, id]);
+  if (pathname === '/' && !me && !(isPending && hasSeen()) && !search.includes('auth_error'))
+    return (
+      <>
+        <a href="#main" className="btn-main fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">
+          {t('skip')}
+        </a>
+        <Suspense fallback={<Loading />}>
+          <Landing />
+        </Suspense>
+      </>
+    );
   return (
     <div className="mx-auto min-h-dvh max-w-[1840px] lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
       <a href="#main" className="btn-main fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">
@@ -388,6 +407,22 @@ function Shell() {
       {me && <HumanCheck />}
     </div>
   );
+}
+const SEEN = 'lobby.in';
+function hasSeen() {
+  try {
+    return localStorage.getItem(SEEN) === '1';
+  } catch {
+    return false;
+  }
+}
+function keepSeen(yes: boolean) {
+  try {
+    if (yes) localStorage.setItem(SEEN, '1');
+    else localStorage.removeItem(SEEN);
+  } catch {
+    /* armazenamento bloqueado */
+  }
 }
 /** Guardado no aparelho para a próxima abertura já começar no idioma certo. */
 function keepLocale(l: Locale) {

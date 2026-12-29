@@ -584,7 +584,7 @@ export function Prose({ text }: { text: string }) {
 }
 
 /** Login. Fica guardado o lugar, sem aparecer, até sabermos se a pessoa já entrou: nunca pisca para quem entrou. */
-export function SignIn({ className = '' }: { className?: string }) {
+export function SignIn({ className = '', label }: { className?: string; label?: string }) {
   const t = useT();
   const { locale } = use(LocaleContext);
   const { isPending } = useApi('/api/me');
@@ -593,7 +593,7 @@ export function SignIn({ className = '' }: { className?: string }) {
       className={`btn-main ${className} ${isPending ? 'invisible' : ''}`}
       onClick={() => signIn(locale)}
     >
-      {t('signIn')}
+      {label ?? t('signIn')}
     </button>
   );
 }

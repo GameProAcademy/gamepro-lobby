@@ -1534,6 +1534,65 @@ try {
     await page.locator('.lang-trigger').click();
     await page.locator(`.lang-item[lang="${l}"]`).click();
   };
+  await it('página inicial de quem não entrou: demonstrações andam, obedecem ao toque e param', async () => {
+    const guest = await person('visitante', { width: 1440, height: 900 });
+    // O arquivo do App GamePro vem de outro endereço: se faltar, o Lobby não pode recarregar.
+    await guest.route('https://id.gamepro.gg/**', (r) => r.fulfill({ status: 404, body: '' }));
+    let loads = 0;
+    guest.on('load', () => loads++);
+    await guest.goto(ORIGIN);
+    await language(guest, 'pt-BR');
+    const part = (id) => guest.locator(`#${id}`);
+    await part('play').getByText('Equipe completa. Bora!').waitFor();
+    await part('play').getByText('Fechado. Depois a gente revisa aqui.').waitFor();
+    // Escolher outro jogo recomeça, e chamar preenche a vaga.
+    await part('play').getByRole('button', { name: 'Fortnite' }).click();
+    await part('play').getByRole('button', { name: 'Pausar demonstração' }).click();
+    const missing = part('play').getByRole('button', { name: /^Chamar: / });
+    while (await missing.count()) await missing.first().click();
+    await part('play').getByText('4/4').waitFor();
+    // O que o visitante escreve fica na tela dele.
+    const sent = [];
+    guest.on('request', (r) => r.method() !== 'GET' && sent.push(r.url()));
+    await field(part('talk'), 'Escreva uma mensagem').fill('Oi, cheguei agora');
+    await part('talk').getByRole('button', { name: 'Enviar' }).click();
+    await part('talk').getByText('Oi, cheguei agora').waitFor();
+    await part('talk').getByText('Fica só na sua tela.').waitFor();
+    assert.deepEqual(sent, [], 'a demonstração enviou algo');
+    // Pausar vale para as duas telas.
+    await part('watch').getByRole('button', { name: 'Pausar para todos' }).click();
+    await part('watch').getByText('Pausado para todos').waitFor();
+    await field(part('watch'), 'Ponto do vídeo').fill('60');
+    assert.equal(await part('watch').getByText('1:00', { exact: true }).count(), 2);
+    await part('level').getByRole('button', { name: 'Pausar demonstração' }).click();
+    for (let i = 0; i < 3; i++)
+      await part('level')
+        .getByRole('button', { name: /Concluir uma partida/ })
+        .click();
+    await field(part('games'), 'Buscar jogo').fill('xadrez');
+    await part('games')
+      .getByRole('link', { name: /Chess\.com/ })
+      .waitFor();
+    for (const w of [320, 390, 768, 1024, 1920]) {
+      await guest.setViewportSize({ width: w, height: 900 });
+      for (const l of ['pt-BR', 'fr']) {
+        await language(guest, l);
+        assert.ok((await overflow(guest)) <= 0, `rolagem lateral em ${w} (${l})`);
+      }
+    }
+    await language(guest, 'pt-BR');
+    await guest.setViewportSize({ width: 390, height: 844 });
+    await guest.emulateMedia({ reducedMotion: 'reduce' });
+    await guest.reload();
+    // Quem pediu menos movimento já vê tudo montado e parado.
+    await part('play').getByText('Fechado. Depois a gente revisa aqui.').waitFor();
+    assert.deepEqual(await audit(guest), [], 'acessibilidade: página inicial');
+    await guest.waitForTimeout(2500);
+    assert.equal(loads, 2, 'a página recarregou sozinha');
+    await guest.getByRole('button', { name: 'Criar conta grátis' }).first().click();
+    await guest.waitForURL((u) => u.pathname !== '/');
+    await guest.context().close();
+  });
   await it('seletor de idiomas: teclado, marca do atual, fecha com Esc e ao clicar fora', async () => {
     const guest = await person('visitante', { width: 390, height: 844 }, 'reduce');
     await guest.goto(ORIGIN);
