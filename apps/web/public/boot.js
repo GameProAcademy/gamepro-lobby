@@ -24,7 +24,8 @@ addEventListener(
   'error',
   (e) => {
     const url = e.target && (e.target.src || e.target.href);
-    if (url && String(url).includes('/assets/')) retry();
+    // Só arquivo do próprio Lobby: o do App GamePro vem de outro endereço, e sem ele o Lobby funciona.
+    if (url && String(url).startsWith(`${location.origin}/assets/`)) retry();
   },
   true,
 );

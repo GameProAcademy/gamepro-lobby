@@ -70,6 +70,89 @@
 }
 
 @layer components {
+  /* Início de quem ainda não entrou (pages/landing.tsx). */
+  .wrap {
+    @apply mx-auto w-full max-w-[1480px] px-4 sm:px-8;
+  }
+  section[id] {
+    scroll-margin-top: 6rem;
+  }
+  html:has(section[id]) {
+    scroll-behavior: smooth;
+  }
+  .veil-hero {
+    @apply pointer-events-none absolute inset-0;
+    background:
+      linear-gradient(90deg, #0b0e0ce6 0%, #0b0e0ca6 46%, #0b0e0c33),
+      linear-gradient(0deg, #0b0e0c, transparent 35%);
+  }
+  /* Uma frase do título por etapa da demonstração ao lado. */
+  .hero-line {
+    display: block;
+    color: #8f9c90;
+    transition: color 0.7s var(--ease-glide);
+  }
+  .hero-line[data-on='true'] {
+    color: var(--color-text);
+  }
+  .pick {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    opacity: 0.6;
+    transition:
+      opacity 0.4s,
+      outline-color 0.4s,
+      transform 0.4s var(--ease-glide);
+  }
+  .pick:hover,
+  .pick[aria-pressed='true'] {
+    opacity: 1;
+  }
+  .pick[aria-pressed='true'] {
+    outline-color: var(--game);
+    transform: translateY(-3px);
+  }
+  .pick:focus-visible {
+    outline-color: var(--color-lime);
+    opacity: 1;
+  }
+  .seat {
+    width: 52px;
+    height: 56px;
+    color: var(--game);
+    background: color-mix(in srgb, var(--game) 20%, var(--color-ink));
+    animation: pulse-soft 2.4s ease-in-out infinite;
+  }
+  .seat:hover,
+  .seat:focus-visible {
+    background: var(--game);
+    color: var(--color-ink);
+    animation: none;
+  }
+  .scan {
+    @apply size-3 rounded-full;
+    background: var(--game);
+    animation: pulse-soft 1.2s ease-in-out infinite;
+  }
+  .pop-in {
+    animation: pop-in 0.55s var(--ease-glide) both;
+  }
+  .msg-in {
+    animation: rise 0.5s var(--ease-glide) both;
+  }
+  .fade-in {
+    animation: fade-to 1.2s ease-out both;
+  }
+  .gain {
+    position: absolute;
+    animation: gain 1.6s ease-out both;
+  }
+  .clip-ball {
+    transition: transform 0.26s linear;
+  }
+  .faq summary::-webkit-details-marker {
+    display: none;
+  }
   .panel {
     @apply rounded-xl border border-line;
     background: linear-gradient(180deg, #1e251f, #171c18);
@@ -215,6 +298,34 @@ html[data-saving]::before {
   to {
     opacity: 0;
     transform: translateY(-3rem);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+}
+@keyframes fade-to {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes gain {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+  25%,
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-1rem);
   }
 }
 @keyframes rise {
