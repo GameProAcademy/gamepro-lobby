@@ -1545,6 +1545,15 @@ try {
     const part = (id) => guest.locator(`#${id}`);
     await part('play').getByText('Equipe completa. Bora!').waitFor();
     await part('play').getByText('Fechado. Depois a gente revisa aqui.').waitFor();
+    // O convite do App GamePro espera: o alvo de data-after precisa existir na tela, senão ele cobre a demonstração.
+    if (
+      !(await guest.evaluate(
+        () =>
+          document.querySelector(document.querySelector('script[data-after]').dataset.after)?.getClientRects()
+            .length,
+      ))
+    )
+      throw new Error('o convite do App não espera a página inicial');
     // Escolher outro jogo recomeça, e chamar preenche a vaga.
     await part('play').getByRole('button', { name: 'Fortnite' }).click();
     await part('play').getByRole('button', { name: 'Pausar demonstração' }).click();
