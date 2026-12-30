@@ -1,5 +1,6 @@
 import { api, useApi, useSend } from '../api';
 import { useDates, useT } from '../i18n';
+import { Lang } from '../language';
 import { Empty, Load, useAct } from '../ui';
 
 interface Run {
@@ -10,7 +11,7 @@ interface Run {
   actions: number;
   failures: number;
   cost: number;
-  detail: { errors?: { where: string; code: string; n: number }[]; stopped?: string };
+  detail: { locale?: string; errors?: { where: string; code: string; n: number }[]; stopped?: string };
 }
 interface Panel {
   on: boolean;
@@ -69,7 +70,10 @@ export function AgentsAdmin() {
                 {d.runs.map((r) => (
                   <li key={r.id} className="panel grid gap-1 p-3 tabular-nums">
                     <p className="flex flex-wrap justify-between gap-x-4">
-                      <span>{ago(r.started_at)}</span>
+                      <span className="flex flex-wrap gap-x-3">
+                        {ago(r.started_at)}
+                        {r.detail.locale && <Lang code={r.detail.locale} />}
+                      </span>
                       <span>
                         {num(r.actions)} {t('agentsActions')},{' '}
                         <span className={r.failures ? 'text-danger' : ''}>

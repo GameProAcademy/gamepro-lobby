@@ -34,6 +34,7 @@ import {
 import { Art } from '../art';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
+import { Lang, LangSelect } from '../language';
 import {
   SignIn,
   Areas,
@@ -265,7 +266,7 @@ export function ReadyForm({ mine, onClose }: { mine: MyReady | null; onClose: ()
                   className="accent-lime"
                   defaultChecked={mine ? mine.languages.includes(l) : l === locale}
                 />
-                {l}
+                <Lang code={l} />
               </label>
             ))}
           </div>
@@ -378,7 +379,7 @@ export function PlayerTile({ p, picked, onPick }: { p: PlayerCard; picked?: bool
         {p.party !== 'any' && <span className="chip">{t(`party_${p.party}`)}</span>}
         {p.languages.slice(0, 3).map((l) => (
           <span key={l} className="chip">
-            {l}
+            <Lang code={l} />
           </span>
         ))}
       </p>
@@ -488,12 +489,7 @@ function PlayersArea({ pick, setPick }: { pick: Card[]; setPick: (l: Card[]) => 
             />
           </>
         )}
-        <Choice
-          label={t('language')}
-          list={LOCALES}
-          value={get('language')}
-          onChange={(language) => put({ language })}
-        />
+        <LangSelect any={t('language')} value={get('language')} onChange={(language) => put({ language })} />
         <Choice
           label={t('playStyle')}
           list={['casual', 'competitive']}

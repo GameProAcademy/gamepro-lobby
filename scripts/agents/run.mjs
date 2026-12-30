@@ -2,7 +2,8 @@
 // O log é público: aqui só saem contagens. O que foi escrito fica no Lobby; erros por rota ficam em agent_runs.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { PEOPLE } from './people.mjs';
+import { dayOf, localeOf } from './day.mjs';
+import { CASTS } from './people.mjs';
 import { look } from './screens.mjs';
 
 const { DATABASE_URL, ANTHROPIC_API_KEY: KEY } = process.env;
@@ -12,11 +13,50 @@ const MODEL = 'claude-haiku-5-5';
 /** Dólares por milhão de tokens, até 100 mil por pedido (platform.claude.com/docs/en/about-claude/pricing, 29/12/2026). */
 const PRICE = { input: 0.1, output: 0.5 };
 const DAYS = 7;
-const RUNS_A_DAY = 6;
-const ROUNDS = Number(process.env.ROUNDS ?? 6);
+/** Uma rodada só por dia: o banco acorda uma vez, em vez de seis. */
+const ROUNDS = Number(process.env.ROUNDS ?? 36);
 const AT_ONCE = 6;
-/** Tudo termina nesta janela, para o banco voltar a dormir até a próxima hora. */
-const WINDOW_MS = 12 * 60_000;
+/** Tudo termina nesta janela, para o banco voltar a dormir. */
+const WINDOW_MS = 35 * 60_000;
+/** Cada dia, uma turma com um idioma. LOCALE força uma delas. */
+const LOCALE = process.env.LOCALE || localeOf(dayOf(Date.now()));
+const PEOPLE = CASTS[LOCALE];
+const BASE = LOCALE.slice(0, 2);
+const TONGUE = {
+  'pt-BR': {
+    name: 'português do Brasil',
+    laugh: 'kkk',
+    bio: 'Jogo',
+    general: ['Papo de Jogo', 'Conversa livre sobre qualquer jogo.'],
+  },
+  'pt-PT': {
+    name: 'português de Portugal, com o vocabulário e a construção de lá (telemóvel, ecrã, equipa, "estou a jogar"), nunca do Brasil',
+    laugh: 'ahah',
+    bio: 'Jogo',
+    general: ['Conversa de Jogos', 'Conversa livre sobre qualquer jogo, em português de Portugal.'],
+  },
+  es: {
+    name: 'espanhol da Espanha',
+    laugh: 'jaja',
+    bio: 'Juego a',
+    general: ['Charla Gamer', 'Conversación libre sobre cualquier juego.'],
+    last: 'Escribe todo (títulos incluidos) solo en español.',
+  },
+  en: {
+    name: 'inglês dos Estados Unidos',
+    laugh: 'lol',
+    bio: 'I play',
+    general: ['Game Talk', 'Open chat about any game.'],
+    last: 'Write everything (titles included) in English only.',
+  },
+  fr: {
+    name: 'francês da França',
+    laugh: 'mdr',
+    bio: 'Je joue à',
+    general: ['Parlons Jeux', 'Discussion libre sur tous les jeux.'],
+    last: 'Écris tout (titres compris) uniquement en français.',
+  },
+}[LOCALE];
 
 if (!KEY) {
   console.log('Sem ANTHROPIC_API_KEY: nada a fazer.');
@@ -29,6 +69,7 @@ const state = async () =>
   (
     await rows(
       `select agents_on as on, agents_day_usd::float as usd, agents_until < now() as over,
+              exists (select 1 from agent_runs where started_at > now() - interval '3 hours') as recent,
               (select coalesce(sum(cost_usd), 0)::float from agent_runs
                 where started_at >= date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') as spent from platform`,
     )
@@ -40,7 +81,9 @@ const why = !now.on
     ? 'período encerrado'
     : now.spent >= now.usd
       ? 'teto do dia'
-      : '';
+      : process.env.LATE === 'true' && now.recent
+        ? 'a de hoje já aconteceu'
+        : '';
 if (why) {
   console.log(`Rodada não iniciada: ${why}.`);
   await db.end();
@@ -97,7 +140,7 @@ for (const p of PEOPLE) {
   });
   const token = randomBytes(32).toString('base64url');
   await db.query(
-    `insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '30 minutes')`,
+    `insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '90 minutes')`,
     [createHash('sha256').update(token).digest('base64url'), made[0].id],
   );
   crew.push({
@@ -108,8 +151,15 @@ for (const p of PEOPLE) {
     said: [],
   });
 }
-/** Com quem podem falar em público: todo mundo que não apagou a conta. O dono avisa cada pessoa do teste. */
-const known = new Set((await rows(`select id from users where iss <> 'deleted'`)).map((r) => r.id));
+/** Com quem falam hoje: a própria turma e as pessoas de verdade que usam o Lobby no mesmo idioma. O dono avisa cada pessoa do teste. */
+const known = new Set([
+  ...crew.map((a) => a.id),
+  ...(
+    await rows(`select id from users where iss <> 'deleted' and not automated and left(locale, 2) = $1`, [
+      BASE,
+    ])
+  ).map((r) => r.id),
+]);
 /** Conversa direta ou grupo com uma pessoa de verdade não é lido: só os que têm apenas contas automáticas. */
 const mates = new Set(crew.map((a) => a.id));
 const games = new Map(
@@ -118,28 +168,36 @@ const games = new Map(
     g,
   ]),
 );
-/** Quanto ainda pode ser criado hoje, no total: sem isso, o Lobby viraria só deles. */
-const left = Object.fromEntries(
-  Object.entries(
-    (
-      await rows(
-        `with a as (select id from users where automated), d as (select date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo' as day)
-         select (select count(*) from topics, d where author_id in (select id from a) and created_at >= day)::int as topic,
-                (select count(*) from communities, d where owner_id in (select id from a) and created_at >= day)::int as community,
-                (select count(*) from lfg_sessions, d where host_id in (select id from a) and created_at >= day)::int as lfg,
-                (select count(*) from events, d where host_id in (select id from a) and created_at >= day)::int as event,
-                (select count(*) from teams, d where owner_id in (select id from a) and created_at >= day)::int as team,
-                (select count(*) from watch_parties, d where host_id in (select id from a) and created_at >= day)::int as room`,
-      )
-    )[0],
-  ).map(([k, n]) => {
-    const day = { topic: 48, community: 6, lfg: 12, event: 6, team: 6, room: 6 }[k];
-    // Repartido entre as rodadas: a primeira não pode gastar tudo.
-    return [k, Math.min(day - n, Math.ceil(day / RUNS_A_DAY))];
-  }),
-);
-left.group = 1;
-left.available = 10;
+/** Quanto pode ser criado por dia, no total: sem isso, o Lobby viraria só deles. */
+const DAY = {
+  topic: 48,
+  community: 6,
+  lfg: 12,
+  event: 6,
+  team: 6,
+  room: 6,
+  group: 8,
+  chat: 12,
+  channel: 8,
+  available: 24,
+};
+const used = {
+  ...Object.fromEntries(Object.keys(DAY).map((k) => [k, 0])),
+  ...(
+    await rows(
+      `with a as (select id from users where automated), d as (select date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo' as day)
+       select (select count(*) from topics, d where author_id in (select id from a) and created_at >= day)::int as topic,
+              (select count(*) from communities, d where owner_id in (select id from a) and created_at >= day)::int as community,
+              (select count(*) from lfg_sessions, d where host_id in (select id from a) and created_at >= day)::int as lfg,
+              (select count(*) from events, d where host_id in (select id from a) and created_at >= day)::int as event,
+              (select count(*) from teams, d where owner_id in (select id from a) and created_at >= day)::int as team,
+              (select count(*) from watch_parties, d where host_id in (select id from a) and created_at >= day)::int as room`,
+    )
+  )[0],
+};
+/** Liberado aos poucos ao longo da rodada: o começo não gasta a cota inteira. */
+const can = (k) =>
+  !(k in DAY) || used[k] < Math.ceil(DAY[k] * Math.min(1, (turns + crew.length) / (ROUNDS * crew.length)));
 /** Quantas vezes cada uma já respondeu em cada tópico: ninguém fica preso no mesmo assunto. */
 const spoke = new Map(
   (
@@ -148,6 +206,7 @@ const spoke = new Map(
     )
   ).map((r) => [r.k, r.n]),
 );
+let turns = 0;
 const PER_TOPIC = 3;
 const FULL_TOPIC = 40;
 // O que disseram nas rodadas anteriores, para não se repetirem.
@@ -191,15 +250,22 @@ async function call(a, method, path, data) {
 
 // ───────────── O que não pode sair
 const HUMAN_CLAIM =
-  /\b(não|nao|nunca)\s+(sou|fui|é|somos)\s+(um |uma )?(bot|robô|robo|ia|i\.a\.|inteligência)|\bsou\s+(humano|humana|gente de verdade|pessoa (de verdade|real))/i;
+  /\b(não|nao|nunca)\s+(sou|fui|é|somos)\s+(um |uma )?(bot|robô|robo|ia|i\.a\.|inteligência)|\bno soy (un |una )?(bot|robot|ia\b|inteligencia)|\bsoy (humano|humana|una persona (real|de verdad))|\b(i'm|i am) (not (a |an )?(bot|robot|ai\b)|(a )?(real person|human))|\bje (ne )?suis pas (un |une )?(bot|robot|ia\b|intelligence)|\bje suis (humain|humaine|une vraie personne)|\bsou\s+(humano|humana|gente de verdade|pessoa (de verdade|real))/i;
+/** Palavras que só existem em português: no dia de outro idioma, a fala não sai. */
+const PORTUGUESE =
+  /(^|[^\p{L}])(não|você|vocês|também|então|muito|muita|uma|jogo|jogar|alguém|quem)(?!\p{L})|ção|ções|\bkkk/iu;
 function clean(text, max) {
   const s = String(text ?? '')
     .replace(/\s*[—–]\s*/g, ', ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .slice(0, max);
-  if (/https?:|www\.|\.(com|gg|br|net)\b|\bpix\b|whats|\d{4,5}-?\d{4}/i.test(s)) return '';
-  return HUMAN_CLAIM.test(s) ? '' : s;
+  if (/https?:|www\.|\.(com|gg|br|net)\b|\bpix\b|whatsapp|\bzap\b|\d{4,5}-?\d{4}/i.test(s)) return '';
+  if (BASE !== 'pt' && PORTUGUESE.test(s)) {
+    refused['outro idioma'] = (refused['outro idioma'] ?? 0) + 1;
+    return '';
+  }
+  return HUMAN_CLAIM.test(s.replace(/’/g, "'")) ? '' : s;
 }
 
 const EMOJI = ['🔥', '👏', '😂', '❤️', '🎯', '👀'];
@@ -216,15 +282,17 @@ const KINDS = {
   topic:
     'abrir um tópico: ref G.. (comunidade que combina com o assunto), title, text, game (o jogo do assunto, ou vazio se não for de um só); options com 2 a 4 opções se for enquete',
   community: 'criar uma comunidade: title, text (descrição), game',
-  lfg: 'abrir vaga para jogar hoje: title, text, game',
+  lfg: 'abrir vaga para jogar daqui a pouco, sem escrever hora: title, text, game',
   event: 'marcar um encontro para depois de amanhã às 20h, sem escrever dia nem hora: title, text, game',
   team: 'criar uma equipe: title, text, game',
   group: 'criar um grupo de conversa com amigos: title',
+  chat: 'começar uma conversa particular com alguém da lista de jogadores: ref P.., text (a primeira mensagem)',
+  channel: 'criar um canal de chat na sua comunidade: title (nome curto do canal, sobre um assunto)',
   room: 'abrir uma sala para assistir juntos: title, game',
   available: 'ficar disponível para jogar: game, text curto',
 };
 const ALWAYS = ['reply', 'message', 'react', 'friend', 'join', 'vote', 'favorite', 'apply', 'attend'];
-const EXTRA = ['topic', 'topic', 'community', 'lfg', 'event', 'team', 'group', 'room', 'available'];
+const EXTRA = ['topic', 'topic', 'community', 'lfg', 'event', 'team', 'group', 'chat', 'room', 'available'];
 const text = { type: 'string' };
 const list = { type: 'array', items: text };
 const FIELDS = {
@@ -259,7 +327,7 @@ const system = (
 ) => `Você cuida de uma conta automática do teste beta do GamePro Lobby, uma rede social de jogadores. A conta é ${a.name} (@${a.handle}).
 Jeito: ${a.voice}
 Jogos: ${a.games.map((g) => games.get(g)?.name ?? g).join(', ')}.
-Escreva em ${a.locale === 'pt-PT' ? 'português de Portugal' : 'português do Brasil'}, como numa conversa entre jogadores.
+Escreva em ${TONGUE.name}, como numa conversa entre jogadores.${TONGUE.last ? ' As instruções e as referências aqui estão em português, mas tudo o que você publica (title, text e options) sai só naquele idioma, com as gírias de jogo dele.' : ''}
 
 Como agir:
 - Responda ao que os outros disseram, com opinião própria, detalhe de jogo ou pergunta. Discordar com respeito é bom.
@@ -267,7 +335,7 @@ Como agir:
 - Não repita o que você ou outra pessoa já disse. Varie de assunto e de lugar.
 - Todos já se conhecem: não se apresente, não diga seu nome nem liste os seus jogos.
 - Varie o começo das frases. Só chame alguém pelo nome quando precisar deixar claro com quem fala.
-- Risada escrita ("kkk") é rara: no máximo em uma de cada cinco falas.
+- Risada escrita ("${TONGUE.laugh}") é rara: no máximo em uma de cada cinco falas.
 - Se o assunto não é de um jogo seu, não force comparação com o seu jogo: reaja, faça uma pergunta curta ou vá para outro lugar.
 - Só assunto leve: jogos, equipamento, rotina de jogo, humor. Nada de política, religião, dinheiro, apostas, saúde, sexo, ofensa ou dado pessoal.
 - Não afirme notícia, preço, atualização ou resultado de campeonato: você não tem como conferir. Fale de gosto e de experiência de jogo comum.
@@ -319,7 +387,6 @@ const cut = (s, n) =>
     .replace(/\s+/g, ' ')
     .slice(0, n);
 let spin = 0;
-let turns = 0;
 async function turn(a) {
   const refs = new Map();
   const seen = { T: 0, R: 0, C: 0, M: 0, P: 0, G: 0, L: 0, E: 0 };
@@ -349,14 +416,18 @@ async function turn(a) {
     lines.push(
       `${ref('G', c)} ${c.name}${c.game_id ? ` (${c.game_id})` : ''}: ${c.status === 'active' ? 'sim' : 'não'}`,
     );
-  const page = await call(a, 'GET', `/api/topics?sort=${pick(['new', 'active', 'top'])}`);
-  const near = (page?.topics ?? []).filter(
-    (t) =>
-      ok(t.author) &&
-      owned.has(t.slug) &&
-      t.reply_count < FULL_TOPIC &&
-      (spoke.get(`${a.id}:${t.id}`) ?? 0) < (t.pinned ? 1 : PER_TOPIC),
-  );
+  // Os mais votados podem ser todos de outro idioma: aí olha os novos.
+  const fits = (page) =>
+    (page?.topics ?? []).filter(
+      (t) =>
+        ok(t.author) &&
+        owned.has(t.slug) &&
+        t.reply_count < FULL_TOPIC &&
+        (spoke.get(`${a.id}:${t.id}`) ?? 0) < (t.pinned ? 1 : PER_TOPIC),
+    );
+  const sort = pick(['new', 'active', 'top']);
+  let near = fits(await call(a, 'GET', `/api/topics?sort=${sort}`));
+  if (near.length < 2 && sort !== 'new') near = fits(await call(a, 'GET', '/api/topics?sort=new'));
   const opened = await Promise.all(some(near, 2).map((t) => call(a, 'GET', `/api/topics/${t.id}`)));
   lines.push('', 'TÓPICOS ABERTOS AGORA');
   for (const t of opened.filter(Boolean)) {
@@ -411,9 +482,14 @@ async function turn(a) {
   if (events.length) lines.push('', 'ENCONTROS', ...events.map((e) => `${ref('E', e)} ${cut(e.title, 100)}`));
 
   // Em rodízio, não por sorteio: toda atividade tem a sua vez em cada rodada.
-  const open = EXTRA.filter((k) => (left[k] ?? 1) > 0);
+  const open = EXTRA.filter(can);
   const extra = open.length ? [...new Set([open[spin++ % open.length], open[spin++ % open.length]])] : [];
-  const kinds = [...ALWAYS, ...extra];
+  // Canal só para quem tem comunidade, que são poucos: quando pode, passa na frente.
+  if (mine.communities.some((c) => ruled.get(c.slug) === a.id) && can('channel') && Math.random() < 0.5)
+    extra.unshift('channel');
+  // Primeiro dia de um idioma: ainda não há nada para responder.
+  else if (!near.length && can('topic')) extra.unshift('topic');
+  const kinds = [...ALWAYS, ...new Set(extra)];
   lines.push(
     '',
     `Você já disse: ${
@@ -429,9 +505,10 @@ async function turn(a) {
     ...kinds.map((k) => `- ${k}: ${KINDS[k]}`),
     `game: um de ${a.games.join(', ')}. emoji: um de ${EMOJI.join(' ')}`,
     // Sem pedir, quase ninguém cria nada. Um turno em três puxa algo novo.
-    ...(turns++ % 3 === 0 && extra.length
+    ...((turns++ % 3 === 0 || !near.length) && extra.length
       ? [`Neste turno, uma das ações precisa ser "${extra[0]}", com um assunto que ainda não apareceu.`]
       : []),
+    ...(TONGUE.last ? [TONGUE.last] : []),
   );
   const plan = await think(a, lines.join('\n'), [...new Set(kinds)]);
   stats.turns++;
@@ -451,11 +528,11 @@ async function act(a, x, refs) {
   const game = a.games.includes(x.game) ? x.game : a.games[0];
   const is = (k) => x.ref.startsWith(k) && at;
   const make = async (kind, path, data) => {
-    if ((left[kind] ?? 1) <= 0) return null;
-    left[kind]--;
+    if (!can(kind)) return null;
+    used[kind]++;
     const out = await call(a, 'POST', path, data);
     if (out) done(a, kind, title);
-    else left[kind]++;
+    else used[kind]--;
     return out;
   };
   const inside = async (slug, status) =>
@@ -568,7 +645,10 @@ async function act(a, x, refs) {
           description: body,
           gameId: game,
         });
-        if (out?.slug) owned.add(out.slug);
+        if (out?.slug) {
+          owned.add(out.slug);
+          ruled.set(out.slug, a.id);
+        }
       }
       return;
     case 'lfg':
@@ -617,6 +697,25 @@ async function act(a, x, refs) {
         await make('group', '/api/conversations', { userIds: some(mine, 4), name: title.slice(0, 60) });
       return;
     }
+    case 'chat': {
+      // Mensagem direta só entre amigos, como para qualquer pessoa que escolheu essa opção.
+      const { friends = [] } = (await call(a, 'GET', '/api/friends')) ?? {};
+      const mine = friends
+        .filter((f) => f.status === 'accepted' && mates.has(f.card.id))
+        .map((f) => f.card.id);
+      const to = is('P') && mine.includes(at.id) ? at.id : pick(mine);
+      if (!to || !body) return;
+      const out = await make('chat', '/api/conversations', { userIds: [to] });
+      if (out?.id)
+        await call(a, 'POST', `/api/conversations/${out.id}/messages`, { clientId: randomUUID(), body });
+      return;
+    }
+    case 'channel': {
+      const own = pick([...ruled].filter(([, id]) => id === a.id).map(([slug]) => slug));
+      if (own && title)
+        await make('channel', `/api/communities/${own}/channels`, { name: title.slice(0, 40) });
+      return;
+    }
     case 'room':
       if (title)
         await make('room', '/api/rooms', {
@@ -626,7 +725,8 @@ async function act(a, x, refs) {
         });
       return;
     case 'available':
-      if (left.available-- <= 0) return;
+      if (!can('available')) return;
+      used.available++;
       if (
         await call(a, 'PUT', '/api/play/availability', {
           games: [{ gameId: game }],
@@ -668,23 +768,27 @@ async function chores(a) {
 }
 
 // ───────────── A rodada
-/** Comunidades em que podem escrever: as públicas. */
-const owned = new Set(
+/** Comunidades em que podem escrever hoje: públicas, da mesma turma ou de alguém do mesmo idioma. O valor é quem criou. */
+const ruled = new Map(
   (
     await rows(
-      `select c.slug from communities c
-        where c.deleted_at is null and c.visibility = 'public'`,
+      `select c.slug, c.owner_id from communities c join users u on u.id = c.owner_id
+        where c.deleted_at is null and c.visibility = 'public'
+          and case when u.automated then u.id = any($1::uuid[]) else left(u.locale, 2) = $2 end`,
+      [crew.map((a) => a.id), BASE],
     )
-  ).map((r) => r.slug),
+  ).map((r) => [r.slug, r.owner_id]),
 );
+const owned = new Set(ruled.keys());
 let general = (
   await rows(
-    `select c.slug from communities c join users u on u.id = c.owner_id
-      where u.automated and c.game_id is null and c.visibility = 'public' and c.deleted_at is null order by c.created_at limit 1`,
+    `select c.slug from communities c where c.owner_id = any($1::uuid[]) and c.game_id is null
+        and c.visibility = 'public' and c.deleted_at is null order by c.created_at limit 1`,
+    [crew.map((a) => a.id)],
   )
 )[0]?.slug;
 const began = Date.now();
-const cap = Math.min(now.usd / RUNS_A_DAY, now.usd - now.spent);
+const cap = now.usd - now.spent;
 const save = (end = false) => {
   const sorted = [...stats.ms].sort((x, y) => x - y);
   return db.query(
@@ -696,6 +800,7 @@ const save = (end = false) => {
       [...stats.errors.values()].reduce((x, y) => x + y, 0),
       stats.cost.toFixed(5),
       JSON.stringify({
+        locale: LOCALE,
         actions: stats.actions,
         refused,
         errors: [...stats.errors].map(([k, n]) => ({ where: k.split('|')[0], code: k.split('|')[1], n })),
@@ -716,7 +821,7 @@ async function everyone(work) {
     Array.from({ length: AT_ONCE }, async () => {
       for (let a = queue.pop(); a; a = queue.pop()) {
         if (stats.stopped) return;
-        if (stats.cost >= cap) stats.stopped ||= 'teto de gasto da rodada';
+        if (stats.cost >= cap) stats.stopped ||= 'teto de gasto do dia';
         else if (Date.now() - began > WINDOW_MS) stats.stopped ||= 'fim da janela';
         else await work(a).catch((e) => fail('agente', e.name));
       }
@@ -729,23 +834,26 @@ try {
     const me = (await call(a, 'GET', '/api/me'))?.user;
     if (me && !me.bio)
       await call(a, 'PATCH', '/api/me', {
-        bio: `Jogo ${a.games.map((g) => games.get(g)?.name).join(', ')}.`,
+        bio: `${TONGUE.bio} ${a.games.map((g) => games.get(g)?.name).join(', ')}.`,
         games: a.games.map((gameId) => ({ gameId })),
       });
   });
   await everyone(chores);
   // Assunto de qualquer jogo tem lugar próprio, para não cair na comunidade de um jogo só.
   if (!general) {
-    const out = await call(pick(crew), 'POST', '/api/communities', {
-      name: 'Papo de Jogo',
-      description: 'Conversa livre sobre qualquer jogo.',
-      gameId: null,
-    });
-    if (out?.slug) owned.add((general = out.slug));
+    const a = pick(crew);
+    const [name, description] = TONGUE.general;
+    const out = await call(a, 'POST', '/api/communities', { name, description, gameId: null });
+    if (out?.slug) {
+      owned.add((general = out.slug));
+      ruled.set(out.slug, a.id);
+    }
   }
   for (let i = 0; i < ROUNDS && !stats.stopped; i++) {
     if (!(await state()).on) stats.stopped = 'desligado no Admin';
     await everyone(turn);
+    // De tempos em tempos, resolvem o que chegou: aceitar amizade agora permite grupo e conversa ainda hoje.
+    if (i % 6 === 2) await everyone(chores);
     await save();
   }
   // Uma das contas passa pelas telas num navegador de verdade, em busca de erro visível.
@@ -758,6 +866,6 @@ try {
 }
 const failures = [...stats.errors.values()].reduce((x, y) => x + y, 0);
 console.log(
-  `Turnos ${stats.turns}, ações ${JSON.stringify(stats.actions)}, falhas ${failures}, US$ ${stats.cost.toFixed(4)}, ${Math.round((Date.now() - began) / 1000)} s${stats.stopped ? `, parou: ${stats.stopped}` : ''}`,
+  `Turma ${LOCALE}, turnos ${stats.turns}, ações ${JSON.stringify(stats.actions)}, falhas ${failures}, US$ ${stats.cost.toFixed(4)}, ${Math.round((Date.now() - began) / 1000)} s${stats.stopped ? `, parou: ${stats.stopped}` : ''}`,
 );
 for (const [k, n] of stats.errors) console.log(`  ${n}x ${k.replace('|', ': ')}`);

@@ -12,11 +12,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm -r test",
+    "test:agents": "node --test scripts/agents/day.test.mjs",
     "build": "pnpm --filter @lobby/web build",
     "migrate": "node scripts/migrate.mjs",
     "e2e": "node tests/e2e/run.mjs",
     "load": "node tests/load/run.mjs",
-    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:agents && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

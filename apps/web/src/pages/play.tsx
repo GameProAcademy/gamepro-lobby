@@ -1,6 +1,6 @@
-import { EVENT_KINDS, LOCALES } from '@lobby/shared';
+import { EVENT_KINDS } from '@lobby/shared';
 import { CalendarPlus, Link2, Mic, MonitorPlay, Pencil, Plus, UserPlus, Users } from 'lucide-react';
-import { use, useState } from 'react';
+import { use, useState, type ReactElement } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DraftHelp, fill } from '../ai';
 import {
@@ -18,6 +18,7 @@ import {
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { CoverPick, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { GameSelect } from '../game-picker';
+import { Lang, LangSelect } from '../language';
 import {
   Confirm,
   Empty,
@@ -189,11 +190,7 @@ export function NewLfg({
             />
           </Field>
           <Field label={t('language')}>
-            <select name="language" className="field" defaultValue={locale}>
-              {LOCALES.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
+            <LangSelect name="language" value={locale} />
           </Field>
           <Field label={t('startsAt')}>
             <input name="starts" type="datetime-local" className="field" defaultValue={soon(1)} required />
@@ -263,17 +260,11 @@ export function Matches() {
             <option key={r}>{r}</option>
           ))}
         </select>
-        <select
-          className="field"
-          aria-label={t('language')}
+        <LangSelect
+          any={t('language')}
           value={f.language}
-          onChange={(e) => setF({ ...f, language: e.target.value })}
-        >
-          <option value="">{t('language')}</option>
-          {LOCALES.map((l) => (
-            <option key={l}>{l}</option>
-          ))}
-        </select>
+          onChange={(language) => setF({ ...f, language })}
+        />
         {me && (
           <>
             <button
@@ -335,11 +326,11 @@ export function LfgDetail() {
         const team = applications.filter((a) => a.status === 'accepted');
         const mine = applications.find((a) => a.card.id === me?.id);
         const live = s.status === 'open' || s.status === 'full';
-        const facts: [Key, string | null][] = [
+        const facts: [Key, string | ReactElement | null][] = [
           ['mode', s.mode],
           ['rankMin', s.rank_min],
           ['region', s.region],
-          ['language', s.language],
+          ['language', s.language ? <Lang code={s.language} /> : null],
           ['rolesWanted', s.roles_wanted.join(', ')],
           ['startsAt', when(s.starts_at)],
         ];
