@@ -1821,6 +1821,15 @@ try {
     ])
       assert.ok(did.includes(kind), `ninguém fez: ${kind}`);
     assert.deepEqual((await sql.query('select detail from agent_runs where failures > 0')).rows, []);
+    // Comunidade de um jogo não recebe assunto de outro: sem jogo definido, vai para a geral.
+    assert.deepEqual(
+      (
+        await sql.query(
+          `select distinct c.game_id from topics t join users u on u.id = t.author_id join communities c on c.id = t.community_id where u.automated`,
+        )
+      ).rows,
+      [{ game_id: null }],
+    );
     assert.equal((await one('select count(*)::int as n from users where automated')).n, 24);
     assert.equal(
       (
