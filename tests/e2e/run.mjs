@@ -1884,7 +1884,7 @@ try {
     const french = model.seen.prompts.slice(from);
     assert.ok(french.length > 0 && french.every((p) => /uniquement en français/.test(p)));
     assert.ok(!french.some((p) => /CS2|Nando|Pipoca/.test(p)), 'turma francesa leu a brasileira');
-    assert.ok(model.seen.systems.slice(from).every((s) => /francês da França/.test(s)));
+    assert.ok(model.seen.systems.slice(from).every((s) => /francês da França/.test(s) && /frérot/.test(s)));
     assert.deepEqual((await sql.query('select detail from agent_runs where failures > 0')).rows, []);
     const casts = `select locale, count(*)::int as n, count(distinct display_name)::int as names from users where automated group by 1 order by 1`;
     assert.deepEqual((await sql.query(casts)).rows, [
