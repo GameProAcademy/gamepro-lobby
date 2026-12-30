@@ -59,6 +59,8 @@ const stats = {
   tokens: { input: 0, output: 0 },
   stopped: '',
 };
+/** Recusas normais também ficam contadas, à parte: muitas de um tipo só denunciam um problema. */
+const refused = {};
 const fail = (where, code) => {
   const k = `${where}|${code}`;
   stats.errors.set(k, (stats.errors.get(k) ?? 0) + 1);
@@ -181,7 +183,9 @@ async function call(a, method, path, data) {
   const out = await res.json().catch(() => null);
   stats.ms.push(Date.now() - t);
   if (res.ok) return out ?? {};
-  if (!NORMAL.test(out?.error ?? '')) fail(where, `${res.status} ${out?.error ?? ''}`.trim());
+  if (NORMAL.test(out?.error ?? ''))
+    refused[`${where} ${out.error}`] = (refused[`${where} ${out.error}`] ?? 0) + 1;
+  else fail(where, `${res.status} ${out?.error ?? ''}`.trim());
   return null;
 }
 
@@ -214,8 +218,8 @@ const KINDS = {
   community: 'criar uma comunidade: title, text (descrição), game',
   lfg: 'abrir vaga para jogar hoje: title, text, game',
   event: 'marcar um encontro: title, text, game',
-  team: 'criar uma equipe: title, text, game, people com P..',
-  group: 'criar um grupo de conversa com amigos: title, people com P..',
+  team: 'criar uma equipe: title, text, game',
+  group: 'criar um grupo de conversa com amigos: title',
   room: 'abrir uma sala para assistir juntos: title, game',
   available: 'ficar disponível para jogar: game, text curto',
 };
@@ -233,7 +237,6 @@ const FIELDS = {
   emoji: text,
   option: { type: 'integer' },
   options: list,
-  people: list,
 };
 const SCHEMA = {
   type: 'object',
@@ -443,13 +446,13 @@ async function act(a, x, refs) {
   const body = clean(x.text, x.type === 'topic' ? 1500 : 500);
   const title = clean(x.title, 90);
   const game = a.games.includes(x.game) ? x.game : a.games[0];
-  const people = [...new Set(x.people.map((p) => refs.get(p)?.id).filter((id) => id && id !== a.id))];
   const is = (k) => x.ref.startsWith(k) && at;
   const make = async (kind, path, data) => {
     if ((left[kind] ?? 1) <= 0) return null;
     left[kind]--;
     const out = await call(a, 'POST', path, data);
     if (out) done(a, kind, title);
+    else left[kind]++;
     return out;
   };
   const inside = async (slug, status) =>
@@ -588,22 +591,22 @@ async function act(a, x, refs) {
       return;
     }
     case 'team':
-      if (title.length >= 3)
+    case 'group': {
+      // O Lobby só deixa chamar amigo (ou quem está disponível).
+      const { friends = [] } = (await call(a, 'GET', '/api/friends')) ?? {};
+      const mine = friends
+        .filter((f) => f.status === 'accepted' && mates.has(f.card.id))
+        .map((f) => f.card.id);
+      if (x.type === 'team' && title.length >= 3)
         await make('team', '/api/teams', {
           name: title.slice(0, 60),
           gameId: game,
           size: Math.min(5, Math.max(2, games.get(game)?.max_party ?? 5)),
           note: body.slice(0, 300),
-          invite: people.slice(0, 1),
+          invite: some(mine, 1),
         });
-      return;
-    case 'group': {
-      const { friends = [] } = (await call(a, 'GET', '/api/friends')) ?? {};
-      const with_ = friends
-        .filter((f) => f.status === 'accepted' && known.has(f.card.id))
-        .map((f) => f.card.id);
-      if (title && with_.length > 1)
-        await make('group', '/api/conversations', { userIds: some(with_, 4), name: title.slice(0, 60) });
+      if (x.type === 'group' && title && mine.length > 1)
+        await make('group', '/api/conversations', { userIds: some(mine, 4), name: title.slice(0, 60) });
       return;
     }
     case 'room':
@@ -680,6 +683,7 @@ const save = (end = false) => {
       stats.cost.toFixed(5),
       JSON.stringify({
         actions: stats.actions,
+        refused,
         errors: [...stats.errors].map(([k, n]) => ({ where: k.split('|')[0], code: k.split('|')[1], n })),
         requests: sorted.length,
         p50: sorted[Math.floor(sorted.length * 0.5)],
