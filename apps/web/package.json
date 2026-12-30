@@ -13,7 +13,7 @@
     "@fontsource/chakra-petch": "^5.3.1",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@lobby/shared": "workspace:*",
-    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query": "^5.108.10",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
