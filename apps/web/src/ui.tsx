@@ -1,4 +1,4 @@
-import { levelForXp, REPORT_REASONS, tierForLevel, xpForLevel } from '@lobby/shared';
+import { drawAvatar, levelForXp, lookOf, REPORT_REASONS, tierForLevel, xpForLevel } from '@lobby/shared';
 import { Flag, LoaderCircle, X } from 'lucide-react';
 import {
   createContext,
@@ -63,11 +63,18 @@ export function useAct() {
 }
 
 // ───────── Identidade: hexágono com a cor da faixa e o anel de progresso
+const portraits = new Map<string, string>();
+/** Sem foto, a pessoa ganha um avatar desenhado, sempre o mesmo. */
+function portrait(seed: string) {
+  let src = portraits.get(seed);
+  if (!src) portraits.set(seed, (src = `data:image/svg+xml,${encodeURIComponent(drawAvatar(lookOf(seed)))}`));
+  return src;
+}
 export function Avatar({
   user,
   size = 40,
 }: {
-  user: Pick<Card, 'name' | 'avatar' | 'level'>;
+  user: Pick<Card, 'name' | 'avatar' | 'level'> & { id?: string };
   size?: number;
 }) {
   const tier = tierForLevel(user.level);
@@ -81,11 +88,12 @@ export function Avatar({
         className="hex grid place-items-center overflow-hidden bg-raise font-display font-semibold"
         style={{ width: size - 4, height: (size - 4) * 1.08, fontSize: size * 0.4, color: tier.color }}
       >
-        {user.avatar ? (
-          <img src={user.avatar} alt="" className="size-full object-cover" loading="lazy" />
-        ) : (
-          user.name.slice(0, 1).toUpperCase()
-        )}
+        <img
+          src={user.avatar ?? portrait(user.id ?? user.name)}
+          alt=""
+          className="size-full object-cover"
+          loading="lazy"
+        />
       </span>
     </span>
   );

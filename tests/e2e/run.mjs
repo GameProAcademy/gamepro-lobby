@@ -547,6 +547,32 @@ try {
     await card.waitFor();
     await alice.waitForTimeout(600);
     await alice.screenshot({ path: `${SHOTS}/jogar-1440.png` });
+    // Idioma com nome e bandeira em imagem (o Windows não desenha bandeira em emoji), no cartão, no filtro e no perfil.
+    const tile = alice.locator('#main li').filter({ has: alice.getByText('Português (Brasil)') });
+    await tile.first().locator('img[src="/flags/br.svg"]').first().waitFor();
+    await alice.screenshot({ path: `${SHOTS}/jogar-junto-idioma.png` });
+    await alice
+      .locator('#main')
+      .getByRole('button', { name: /^Idioma:/ })
+      .click();
+    await alice.screenshot({ path: `${SHOTS}/filtro-idioma.png` });
+    const size = alice.viewportSize();
+    await alice.keyboard.press('Escape');
+    await alice.setViewportSize({ width: 320, height: 700 });
+    await alice
+      .locator('#main')
+      .getByRole('button', { name: /^Idioma:/ })
+      .click();
+    const box = await alice.getByRole('menu', { name: 'Idioma' }).boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320, `menu de idioma fora da tela: ${JSON.stringify(box)}`);
+    await alice.setViewportSize(size);
+    await alice.getByRole('menuitemradio', { name: 'Français' }).click();
+    await alice.waitForURL(/language=fr/);
+    await alice.goto(`${ORIGIN}/u/bruno`);
+    await alice.locator('#main').getByText('Português (Brasil)').waitFor();
+    // Sem foto: avatar desenhado, não a inicial do nome.
+    await alice.locator('#main img[src^="data:image/svg"]').first().waitFor();
+    await alice.screenshot({ path: `${SHOTS}/perfil-idioma.png` });
     await alice.goto(`${ORIGIN}/play?game=valorant`);
     await alice.getByText('Ninguém com esses filtros agora').waitFor();
     await alice.goto(`${ORIGIN}/play?game=cs2`);
@@ -1784,7 +1810,7 @@ try {
     await sql.query(`insert into agent_runs (cost_usd) values (4)`);
     assert.match(await go(), /teto do dia/);
     await sql.query('delete from agent_runs');
-    const report = await go();
+    const report = await go({ LOCALE: 'pt-BR' });
     console.log(report);
     const one = async (q, v) => (await sql.query(q, v)).rows[0];
     const last = await one('select * from agent_runs order by id desc limit 1');
@@ -1796,7 +1822,7 @@ try {
         m as (insert into conversation_members (conversation_id, user_id) select c.id, x.id from c, (select id from a union all select id from b) x)
       insert into messages (conversation_id, author_id, client_id, body) select c.id, b.id, gen_random_uuid(), 'segredo-da-alice' from c, b`);
     // Segunda rodada: a primeira deixa pedidos, convites e candidatos para resolver.
-    await go();
+    await go({ LOCALE: 'pt-BR' });
     const did = (await sql.query('select detail from agent_runs')).rows.flatMap((r) =>
       Object.keys(r.detail.actions),
     );
@@ -1818,6 +1844,9 @@ try {
       'room',
       'available',
       'accept_friend',
+      'group',
+      'chat',
+      'channel',
     ])
       assert.ok(did.includes(kind), `ninguém fez: ${kind}`);
     assert.deepEqual((await sql.query('select detail from agent_runs where failures > 0')).rows, []);
@@ -1849,6 +1878,20 @@ try {
     );
     assert.ok(!model.seen.prompts.some((p) => p.includes('segredo-da-alice')), 'leu conversa particular');
     assert.ok(model.seen.systems.every((s) => /conta automática/.test(s)));
+    // Dia de outro idioma: outra turma, outros nomes, e nada do que as brasileiras escreveram entra na conversa.
+    const from = model.seen.prompts.length;
+    await go({ LOCALE: 'fr' });
+    const french = model.seen.prompts.slice(from);
+    assert.ok(french.length > 0 && french.every((p) => /uniquement en français/.test(p)));
+    assert.ok(!french.some((p) => /CS2|Nando|Pipoca/.test(p)), 'turma francesa leu a brasileira');
+    assert.ok(model.seen.systems.slice(from).every((s) => /francês da França/.test(s)));
+    assert.deepEqual((await sql.query('select detail from agent_runs where failures > 0')).rows, []);
+    const casts = `select locale, count(*)::int as n, count(distinct display_name)::int as names from users where automated group by 1 order by 1`;
+    assert.deepEqual((await sql.query(casts)).rows, [
+      { locale: 'fr', n: 24, names: 24 },
+      { locale: 'pt-BR', n: 24, names: 24 },
+    ]);
+    assert.match(await go({ LATE: 'true' }), /já aconteceu/);
     // Visitante vê a atividade, com o aviso geral; o buscador não recebe o texto delas.
     const topic = await one(
       `select t.id, t.title from topics t join users u on u.id = t.author_id where u.automated order by t.id desc limit 1`,
@@ -1864,12 +1907,14 @@ try {
     const live = outside.locator('section').filter({ hasText: 'Acontecendo no Lobby' }).last();
     await live.getByText('parte do movimento vem de contas automáticas').waitFor();
     assert.ok(
-      (await live.locator('img[src^="/avatars/"]').count()) > 0,
+      (await live.locator('img[src^="data:image/svg"]').count()) > 0,
       'atividade não aparece na página inicial',
     );
     await live.scrollIntoViewIfNeeded();
     await outside.waitForFunction(() =>
-      [...document.querySelectorAll('img[src^="/avatars/"]')].some((i) => i.complete && i.naturalWidth > 0),
+      [...document.querySelectorAll('img[src^="data:image/svg"]')].some(
+        (i) => i.complete && i.naturalWidth > 0,
+      ),
     );
     await outside.screenshot({ path: `${SHOTS}/inicio-atividade-1366.png` });
     await visitor.close();
@@ -1888,7 +1933,7 @@ try {
     assert.match(await go(), /desligado no Admin/);
     assert.equal(
       (await one(`select count(*)::int as n from users where automated and suspended_until > now()`)).n,
-      24,
+      48,
     );
     assert.equal(
       (await one(`select count(*)::int as n from (${wrote}) x`)).n,

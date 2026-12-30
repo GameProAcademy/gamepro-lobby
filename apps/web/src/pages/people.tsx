@@ -14,6 +14,7 @@ import { Badge, RARITY, useAchievementText } from '../celebrate';
 import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
+import { Lang } from '../language';
 import {
   Avatar,
   Confirm,
@@ -45,6 +46,7 @@ const LINK_NAMES: Record<LinkKind, string> = {
 interface ProfileData extends Card {
   bio: string;
   country: string | null;
+  locale: string | null;
   gamepro_id: string | null;
   xp: number | null;
   relation: 'self' | 'friend' | 'sent' | 'received' | 'none';
@@ -97,6 +99,11 @@ export function Profile() {
                       </span>
                     )}
                   </p>
+                  {u.locale && (
+                    <p className="mt-1.5">
+                      <Lang code={u.locale} />
+                    </p>
+                  )}
                   {!u.limited && u.relation !== 'none' && (
                     <p className="mt-1 text-sm text-dim">{t(`p_${u.status}` as Key)}</p>
                   )}

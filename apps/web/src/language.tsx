@@ -12,18 +12,28 @@ const OPTIONS: [Locale, string, string][] = [
   ['fr', 'fr', 'Français'],
   ['pt-PT', 'pt', 'Português (Portugal)'],
 ];
+/** Nome do idioma com a bandeira. Imagem, não emoji: o Windows não desenha bandeira em emoji. */
+export function Lang({ code }: { code: string }) {
+  const o = OPTIONS.find(([l]) => l === code);
+  if (!o) return code;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" translate="no" lang={o[0]}>
+      <Flag code={o[1]} />
+      {o[2]}
+    </span>
+  );
+}
+
 const Flag = ({ code }: { code: string }) => (
   <img src={`/flags/${code}.svg`} alt="" width={16} height={12} className="lang-flag" />
 );
 
-export function Language({ me }: { me: Me | null }) {
-  const { locale, setLocale } = use(LocaleContext);
-  const t = useT();
+/** Menu suspenso de idiomas: teclado, Esc, clique fora e foco. Um `select` do navegador não mostra bandeira. */
+function useMenu() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = () => [...(box.current?.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]') ?? [])];
-  const current = OPTIONS.find(([l]) => l === locale) ?? OPTIONS[0];
 
   useEffect(() => {
     if (!open) return;
@@ -51,6 +61,82 @@ export function Language({ me }: { me: Me | null }) {
     e.preventDefault();
     list.at(to % list.length)?.focus();
   };
+  return { open, setOpen, box, trigger, close, onKey };
+}
+
+/** Escolha de idioma em formulários e filtros. `any` é o texto de "nenhum em especial". */
+export function LangSelect({
+  value,
+  onChange,
+  any,
+  name,
+}: {
+  value: string;
+  onChange?: (l: string) => void;
+  any?: string;
+  name?: string;
+}) {
+  const t = useT();
+  const m = useMenu();
+  const [own, setOwn] = useState(value);
+  const [flip, setFlip] = useState(false);
+  const now = onChange ? value : own;
+  return (
+    <div ref={m.box} className="relative">
+      {name && <input type="hidden" name={name} value={now} />}
+      <button
+        ref={m.trigger}
+        type="button"
+        className="field flex items-center justify-between gap-2 text-left"
+        aria-label={`${t('language')}: ${OPTIONS.find(([l]) => l === now)?.[2] ?? any ?? ''}`}
+        aria-haspopup="menu"
+        aria-expanded={m.open}
+        onClick={(e) => {
+          // Perto da borda direita, o menu abre para a esquerda: não pode sair da tela do celular.
+          setFlip(e.currentTarget.getBoundingClientRect().left + 230 > window.innerWidth);
+          m.setOpen(!m.open);
+        }}
+      >
+        {now ? <Lang code={now} /> : any}
+        <ChevronDown size={16} aria-hidden className="shrink-0" />
+      </button>
+      {m.open && (
+        <div
+          role="menu"
+          aria-label={t('language')}
+          className={`lang-menu min-w-full ${flip ? '' : 'right-auto! left-0'}`}
+          onKeyDown={m.onKey}
+        >
+          {[...(any ? [['', '', any] as const] : []), ...OPTIONS].map(([l, code, label]) => (
+            <button
+              key={l}
+              type="button"
+              role="menuitemradio"
+              aria-checked={l === now}
+              tabIndex={-1}
+              className="lang-item"
+              onClick={() => {
+                setOwn(l);
+                onChange?.(l);
+                m.close();
+              }}
+            >
+              {code && <Flag code={code} />}
+              {label}
+              {l === now && <Check size={16} aria-hidden className="absolute right-2" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Language({ me }: { me: Me | null }) {
+  const { locale, setLocale } = use(LocaleContext);
+  const t = useT();
+  const { open, setOpen, box, trigger, close, onKey } = useMenu();
+  const current = OPTIONS.find(([l]) => l === locale) ?? OPTIONS[0];
   const choose = (l: Locale) => {
     setLocale(l);
     if (me) void api('/api/me', 'PATCH', { locale: l }).catch(() => {});

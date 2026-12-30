@@ -322,7 +322,7 @@ export function peopleRoutes(app: Hono<App>) {
     const db = c.get('db');
     const viewer = c.get('user');
     const u = await db.one<{ id: string; is_private: boolean; presence: string; xp: number; level: number }>(
-      `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.country, u.gamepro_id, u.is_private,
+      `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.country, u.locale, u.gamepro_id, u.is_private,
               u.presence, u.created_at, coalesce(p.xp,0) as xp, coalesce(p.level,1) as level
          from users u left join user_progress p on p.user_id = u.id where u.handle = $1 and u.iss <> 'deleted'`,
       [c.req.param('handle')],
@@ -360,6 +360,7 @@ export function peopleRoutes(app: Hono<App>) {
           bio: '',
           links: {},
           country: null,
+          locale: null,
           gamepro_id: null,
           xp: null,
           relation,

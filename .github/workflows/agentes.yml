@@ -1,9 +1,15 @@
 name: Agentes do teste beta
-# 24 contas automáticas usam o Lobby por alguns minutos no começo de cada hora, das 18h às 23h de Brasília.
-# Todas juntas, para o banco acordar uma vez por hora e voltar a dormir. Desligar: Admin › Agentes, ou aqui em Disable workflow.
+# Uma vez por dia, 24 contas automáticas usam o Lobby por cerca de meia hora, em um idioma por dia.
+# O começo muda a cada dia, entre 18h e 23h de Brasília (scripts/agents/day.mjs). Nas outras horas o job sai sem tocar no banco.
+# Desligar: Admin › Agentes, ou aqui em Disable workflow.
 on:
   schedule:
-    - cron: '7 21,22,23,0,1,2 * * *'
+    - cron: '3 21 * * *'
+    - cron: '3 22 * * *'
+    - cron: '3 23 * * *'
+    - cron: '3 0 * * *'
+    - cron: '3 1 * * *'
+    - cron: '3 2 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,17 +21,27 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 20
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      # O runner já vem com Node 22 ou mais novo: espera o horário do dia antes de instalar qualquer coisa.
+      - id: hora
+        run: node scripts/agents/day.mjs
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+      - if: steps.hora.outputs.go == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.hora.outputs.go == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: steps.hora.outputs.go == 'true'
+        run: pnpm install --frozen-lockfile
       # O log deste repositório é público: o script só imprime contagens.
-      - run: node scripts/agents/run.mjs
+      - if: steps.hora.outputs.go == 'true'
+        run: node scripts/agents/run.mjs
         env:
+          LATE: ${{ steps.hora.outputs.late }}
           DATABASE_URL: ${{ secrets.LOBBY_DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -485,4 +485,5 @@ export const input = {
   }),
 };
 
+export * from './avatar';
 export * from './gif';
