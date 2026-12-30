@@ -79,7 +79,7 @@ const state = async () =>
   (
     await rows(
       `select agents_on as on, agents_day_usd::float as usd, agents_until < now() as over,
-              exists (select 1 from agent_runs where started_at > now() - interval '3 hours') as recent,
+              exists (select 1 from agent_runs where started_at > now() - interval '10 hours') as recent,
               (select coalesce(sum(cost_usd), 0)::float from agent_runs
                 where started_at >= date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') as spent from platform`,
     )

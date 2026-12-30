@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dayOf, localeOf, plan, startOf } from './day.mjs';
+import { dayOf, localeOf, reserve, startOf } from './day.mjs';
 import { CASTS } from './people.mjs';
 
 const brt = (d, h, m = 0) => Date.UTC(2026, 11, d, h + 3, m);
-const cron = (h) => `3 ${(h + 3) % 24} * * *`;
 
 test('um idioma por dia, na ordem pedida, e recomeça', () => {
   const days = [30, 31, 32, 33, 34, 35].map((d) => localeOf(dayOf(brt(d, 20))));
@@ -17,16 +16,13 @@ test('cada dia começa em outra hora, sempre dentro do bloco', () => {
     assert.notEqual(Math.floor(startOf(d) / 60), Math.floor(startOf(d + 1) / 60));
   }
 });
-test('só um horário do dia abre, com a reserva logo depois', () => {
-  for (let d = 0; d < 20; d++) {
-    const at = (h) => brt(30 + d, h, 3);
-    const plans = [18, 19, 20, 21, 22, 23].map((h) => plan(cron(h), at(h)));
-    assert.equal(plans.filter((p) => p.go && !p.late).length, 1);
-    assert.equal(plans.filter((p) => p.late).length, 1);
-    const main = plans.find((p) => p.go && !p.late);
-    assert.ok(main.wait > 0 && main.wait <= 45 * 60_000, `espera ${main.wait}`);
-  }
-  assert.equal(plan(cron(18), brt(30, 19, 30)).wait, 0, 'atrasado começa na hora');
+test('a reserva só vale depois da hora do dia e antes do fim do bloco', () => {
+  assert.equal(reserve(brt(30, 18, 30)), false, 'no meio da rodada');
+  assert.equal(reserve(brt(30, 19, 0)), true);
+  assert.equal(reserve(brt(30, 23, 30)), false);
+  assert.equal(reserve(brt(31, 2, 0)), false, 'madrugada');
+  assert.equal(reserve(brt(31, 20, 0)), false, 'antes da hora do dia 31');
+  assert.equal(reserve(brt(31, 21, 20)), true);
 });
 test('cinco turmas de 24, sem apelido repetido', () => {
   const all = Object.values(CASTS).flat();
