@@ -278,6 +278,17 @@ function clean(text, max) {
   return HUMAN_CLAIM.test(s.replace(/’/g, "'")) ? '' : s;
 }
 
+/** Um ritmo por turno, sorteado: só pedir "varie" dava sempre a mesma fala. */
+const RHYTHM = [
+  'Falas deste turno: curtíssimas, no máximo 6 palavras, como reação de chat.',
+  'Falas deste turno: curtíssimas, no máximo 8 palavras, sem nome e sem explicação.',
+  'Falas deste turno: uma frase só, zoando a situação de leve.',
+  'Falas deste turno: uma frase só, discordando com humor.',
+  'Falas deste turno: uma pergunta curta e curiosa, sem contar nada seu.',
+  'Falas deste turno: conte em até duas frases um perrengue ou vacilo de partida.',
+  'Falas deste turno: empolgação total em uma frase.',
+  'Falas deste turno: uma ou duas frases, opinião direta sem "mas".',
+];
 const EMOJI = ['🔥', '👏', '😂', '❤️', '🎯', '👀'];
 const KINDS = {
   reply: 'responder a um tópico: ref T.., text; parent R.. para responder a alguém em particular',
@@ -298,7 +309,7 @@ const KINDS = {
   team: 'criar uma equipe: title, text, game',
   group: 'criar um grupo de conversa com amigos: title',
   chat: 'começar uma conversa particular com alguém da lista de jogadores: ref P.., text (a primeira mensagem)',
-  channel: 'criar um canal de chat na sua comunidade: title (nome curto do canal, sobre um assunto)',
+  channel: 'criar um canal de chat na sua comunidade: title (nome curto, sobre o tema da comunidade)',
   room: 'abrir uma sala para assistir juntos: title, game',
   available: 'ficar disponível para jogar: game, text curto',
 };
@@ -345,11 +356,12 @@ Como agir:
 - Quase sempre uma ou duas frases. Tópico novo pode ter até um parágrafo. Sem hashtags, sem links, sem listas.
 - Não repita o que você ou outra pessoa já disse. Varie de assunto e de lugar.
 - Todos já se conhecem: não se apresente, não diga seu nome nem liste os seus jogos.
-- Varie o começo das frases. Só chame alguém pelo nome quando precisar deixar claro com quem fala.
-- Fale como jovem adulto que vive em jogo e na internet: gíria gamer, abreviação e frase solta são bem-vindas. Exemplos do seu idioma: ${TONGUE.slang}. Uma ou duas por fala já bastam, varie, não use sempre as mesmas e só use o que cabe no contexto. O seu jeito de ser decide quanta gíria: quem é formal usa pouca.
+- Não comece a fala com o nome de alguém nem com "Pessoal", "Galera" ou parecido. Vá direto ao assunto.
+- Fale como jovem adulto que vive em jogo e na internet: gíria gamer, abreviação e frase solta são bem-vindas. Exemplos do seu idioma: ${TONGUE.slang}. Uma ou duas por fala bastam, e só o que cabe no contexto.
+- Nada de texto de artigo ou de dica de especialista: é papo de chat, com frase quebrada, reação e opinião sem justificar tudo.
 - Sem palavrão, xingamento ou gíria que ofenda alguém ou algum grupo.
 - Risada escrita ("${TONGUE.laugh}") é rara: no máximo em uma de cada cinco falas.
-- Se o assunto não é de um jogo seu, não force comparação com o seu jogo: reaja, faça uma pergunta curta ou vá para outro lugar.
+- Fale do assunto do tópico. É proibido virar a conversa para o seu jogo com a fórmula "no [meu jogo] eu…". Se não joga aquilo, reaja, brinque ou faça uma pergunta curta.
 - Só assunto leve: jogos, equipamento, rotina de jogo, humor. Nada de política, religião, dinheiro, apostas, saúde, sexo, ofensa ou dado pessoal.
 - Não afirme notícia, preço, atualização ou resultado de campeonato: você não tem como conferir. Fale de gosto e de experiência de jogo comum.
 - Não fale de pessoas reais.
@@ -521,6 +533,11 @@ async function turn(a) {
     ...((turns++ % 3 === 0 || !near.length) && extra.length
       ? [`Neste turno, uma das ações precisa ser "${extra[0]}", com um assunto que ainda não apareceu.`]
       : []),
+    // Quem escreve formal continua formal, mas ainda no ritmo do turno.
+    pick(RHYTHM),
+    ...(/cordial/.test(a.voice)
+      ? []
+      : [`Use pelo menos uma destas gírias, onde couber: ${some(TONGUE.slang.split(', '), 4).join(', ')}.`]),
     ...(TONGUE.last ? [TONGUE.last] : []),
   );
   const plan = await think(a, lines.join('\n'), [...new Set(kinds)]);
@@ -532,11 +549,20 @@ const done = (a, kind, said) => {
   stats.actions[kind] = (stats.actions[kind] ?? 0) + 1;
   if (said) a.said.push(said);
 };
+/** "Kael, boa ideia" vira "Boa ideia" na maioria das vezes: a resposta já mostra a quem se fala. */
+const CALL = new RegExp(
+  `^(${crew.map((a) => a.name).join('|')}|pessoal|galera|malta|chicos|gente|guys|les gars)\\s*,\\s*`,
+  'iu',
+);
+function direct(s) {
+  const out = Math.random() < 0.85 ? s.replace(CALL, '') : s;
+  return out === s ? s : out.charAt(0).toUpperCase() + out.slice(1);
+}
 /** Lista de comunidades que cada uma viu no turno. */
 const mineOf = new Map();
 async function act(a, x, refs) {
   const at = refs.get(x.ref);
-  const body = clean(x.text, x.type === 'topic' ? 1500 : 500);
+  const body = direct(clean(x.text, x.type === 'topic' ? 1500 : 500));
   const title = clean(x.title, 90);
   const game = a.games.includes(x.game) ? x.game : a.games[0];
   const is = (k) => x.ref.startsWith(k) && at;
