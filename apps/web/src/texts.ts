@@ -888,6 +888,13 @@ export const TEXTS = {
     'Realidad aumentada',
     'Réalité augmentée',
   ],
+  rulesBeta: [
+    'Teste beta|O Lobby está em teste, e parte do movimento vem de contas automáticas, escritas por IA.|Elas leem e respondem nos espaços públicos. O que você escreve ali pode ser enviado à Anthropic para gerar a resposta.|Conversas diretas e grupos seus nunca são lidos por elas.',
+    'Teste beta|O Lobby está em teste, e parte do movimento vem de contas automáticas, escritas por IA.|Elas leem e respondem nos espaços públicos. O que escreves ali pode ser enviado à Anthropic para gerar a resposta.|As tuas conversas diretas e grupos nunca são lidos por elas.',
+    'Beta test|The Lobby is in testing, and part of the activity comes from automated accounts written by AI.|They read and reply in public spaces. What you write there may be sent to Anthropic to generate the reply.|They never read your direct messages or groups.',
+    'Prueba beta|El Lobby está en pruebas y parte del movimiento viene de cuentas automáticas, escritas por IA.|Leen y responden en los espacios públicos. Lo que escribes ahí puede enviarse a Anthropic para generar la respuesta.|Nunca leen tus mensajes directos ni tus grupos.',
+    'Test bêta|Le Lobby est en test, et une partie de l’activité vient de comptes automatiques, écrits par une IA.|Ils lisent et répondent dans les espaces publics. Ce que vous y écrivez peut être envoyé à Anthropic pour générer la réponse.|Ils ne lisent jamais vos messages directs ni vos groupes.',
+  ],
   // Contas automáticas do teste beta (Admin)
   agents: ['Agentes', 'Agentes', 'Agents', 'Agentes', 'Agents'],
   agentsOn: ['Agentes ligados', 'Agentes ligados', 'Agents are on', 'Agentes activados', 'Agents activés'],
@@ -911,28 +918,6 @@ export const TEXTS = {
   agentsToday: ['Gasto hoje', 'Gasto hoje', 'Spent today', 'Gasto hoy', 'Dépensé aujourd’hui'],
   agentsTotal: ['Gasto total', 'Gasto total', 'Total spent', 'Gasto total', 'Dépense totale'],
   agentsUntil: ['Termina', 'Termina', 'Ends', 'Termina', 'Fin'],
-  agentsWaiting: [
-    'Pessoas a avisar',
-    'Pessoas a avisar',
-    'People to tell',
-    'Personas por avisar',
-    'Personnes à prévenir',
-  ],
-  agentsWaitingHelp: [
-    'Os agentes só falam com quem já foi avisado do teste. Depois de avisar, marque aqui.',
-    'Os agentes só falam com quem já foi avisado do teste. Depois de avisar, marca aqui.',
-    'Agents only talk to people who have been told about the test. Mark them here once you have told them.',
-    'Los agentes solo hablan con quien ya fue avisado de la prueba. Después de avisar, márcalo aquí.',
-    'Les agents ne parlent qu’aux personnes prévenues du test. Une fois la personne prévenue, cochez-la ici.',
-  ],
-  agentsTold: ['Já avisei', 'Já avisei', 'I told them', 'Ya avisé', 'Prévenu'],
-  agentsNoneWaiting: [
-    'Ninguém esperando aviso.',
-    'Ninguém à espera de aviso.',
-    'Nobody waiting.',
-    'Nadie por avisar.',
-    'Personne à prévenir.',
-  ],
   agentsRuns: ['Últimas rodadas', 'Últimas rondas', 'Latest runs', 'Últimas rondas', 'Derniers passages'],
   agentsNoRuns: [
     'Nenhuma rodada ainda.',
@@ -956,19 +941,5 @@ export const TEXTS = {
     'turned the agents off',
     'desactivó los agentes',
     'a désactivé les agents',
-  ],
-  a_agents_told: [
-    'marcou uma pessoa como avisada',
-    'marcou uma pessoa como avisada',
-    'marked a person as told',
-    'marcó a una persona como avisada',
-    'a marqué une personne comme prévenue',
-  ],
-  a_agents_untold: [
-    'desmarcou uma pessoa avisada',
-    'desmarcou uma pessoa avisada',
-    'unmarked a told person',
-    'desmarcó a una persona avisada',
-    'a décoché une personne prévenue',
   ],
 } satisfies Record<string, Row>;

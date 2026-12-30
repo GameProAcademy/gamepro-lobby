@@ -106,12 +106,10 @@ for (const p of PEOPLE) {
     said: [],
   });
 }
-/** Com quem podem falar: entre si e com pessoas que a administração marcou como avisadas. */
-const known = new Set(
-  (await rows(`select id from users where automated or told_at is not null or staff_role is not null`)).map(
-    (r) => r.id,
-  ),
-);
+/** Com quem podem falar em público: todo mundo que não apagou a conta. O dono avisa cada pessoa do teste. */
+const known = new Set((await rows(`select id from users where iss <> 'deleted'`)).map((r) => r.id));
+/** Conversa direta ou grupo com uma pessoa de verdade não é lido: só os que têm apenas contas automáticas. */
+const mates = new Set(crew.map((a) => a.id));
 const games = new Map(
   (await rows('select id, name, modes, roles, regions, max_party from games where active')).map((g) => [
     g.id,
@@ -306,7 +304,6 @@ async function turn(a) {
   ]);
   if (!home || !chats || !mine) return;
   const lines = [];
-  // Comunidades de pessoas não avisadas ficam de fora: lá, as contas não publicam.
   const homes = mine.communities.filter((c) => owned.has(c.slug));
   lines.push('COMUNIDADES (ref, nome, você participa?)');
   for (const c of [
@@ -338,7 +335,7 @@ async function turn(a) {
   for (const t of near.filter((t) => !opened.some((o) => o?.topic.id === t.id)).slice(0, 4))
     lines.push(`(também há) "${cut(t.title, 100)}"`);
   const rooms = [
-    ...chats.conversations.filter((c) => c.others.length && c.others.every(ok)),
+    ...chats.conversations.filter((c) => c.others.length && c.others.every((o) => mates.has(o.id))),
     ...chats.channels.filter((c) => owned.has(c.slug)),
   ].sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || Math.random() - 0.5);
   lines.push('', 'CHATS');
@@ -617,12 +614,12 @@ async function chores(a) {
 }
 
 // ───────────── A rodada
-/** Comunidades em que podem escrever: as que elas criaram, as da equipe e as de quem já foi avisado. */
+/** Comunidades em que podem escrever: as públicas. */
 const owned = new Set(
   (
     await rows(
-      `select c.slug from communities c join users u on u.id = c.owner_id
-        where c.deleted_at is null and c.visibility = 'public' and (u.automated or u.told_at is not null or u.staff_role is not null)`,
+      `select c.slug from communities c
+        where c.deleted_at is null and c.visibility = 'public'`,
     )
   ).map((r) => r.slug),
 );

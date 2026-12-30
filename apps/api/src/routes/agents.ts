@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { audit, mustStaff } from '../access';
-import { body, me, notFound, USER_CARD, uuid, writer, type App } from '../http';
+import { body, me, writer, type App } from '../http';
 
 /** Contas automáticas do teste beta: quem roda é o workflow `agentes.yml`; aqui a administração acompanha e desliga. */
 export function agentRoutes(app: Hono<App>) {
@@ -21,11 +21,6 @@ export function agentRoutes(app: Hono<App>) {
       )),
       runs: await db.q(
         `select id, started_at, ended_at, turns, actions, failures, cost_usd::float as cost, detail from agent_runs order by id desc limit 24`,
-      ),
-      // Pessoas reais ainda sem aviso: as contas automáticas não falam com elas.
-      waiting: await db.q(
-        `select ${USER_CARD('u')} as card, u.created_at from users u
-          where not u.automated and u.told_at is null and u.staff_role is null and u.iss <> 'deleted' order by u.created_at desc limit 50`,
       ),
     });
   });
@@ -48,22 +43,6 @@ export function agentRoutes(app: Hono<App>) {
         for (const t of ['sessions', 'availability'])
           await db.q(`delete from ${t} where user_id in (select id from users where automated)`);
       await audit(db, user, on ? 'agents.on' : 'agents.off', 'platform');
-    });
-    return c.json({ ok: true });
-  });
-
-  app.put('/api/admin/agents/told/:id', async (c) => {
-    const user = await writer(c);
-    mustStaff(user, 'admin');
-    const { told } = await body(c, z.object({ told: z.boolean() }));
-    const id = uuid(c.req.param('id'));
-    await c.get('db').tx(async (db) => {
-      const row = await db.one(
-        `update users set told_at = case when $2 then now() end where id = $1 and not automated and iss <> 'deleted' returning 1 as ok`,
-        [id, told],
-      );
-      if (!row) throw notFound();
-      await audit(db, user, told ? 'agents.told' : 'agents.untold', id);
     });
     return c.json({ ok: true });
   });

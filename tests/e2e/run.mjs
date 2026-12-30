@@ -1744,7 +1744,7 @@ try {
     await alice.getByRole('button', { name: 'Sair', exact: true }).click();
     await alice.getByRole('button', { name: 'Entrar', exact: true }).first().waitFor();
   });
-  await it('contas automáticas: usam o Lobby, só falam com quem foi avisado, somem para visitante e desligam juntas', async () => {
+  await it('contas automáticas: usam o Lobby, não leem conversa particular, aparecem com aviso e desligam juntas', async () => {
     const model = await startModel(9922);
     const run = (extra = {}) =>
       execFileSync('node', ['scripts/agents/run.mjs'], {
@@ -1790,6 +1790,11 @@ try {
     const last = await one('select * from agent_runs order by id desc limit 1');
     assert.equal(last.failures, 0, JSON.stringify(last.detail));
     assert.ok(last.turns >= 60 && last.actions >= 60, report);
+    // Uma pessoa de verdade escreve em particular para uma delas: isso não pode ir para a IA.
+    await sql.query(`with a as (select id from users where automated order by sub limit 1), b as (select id from users where handle = 'alice'),
+        c as (insert into conversations (kind, dm_key) values ('dm', 'teste-particular') returning id),
+        m as (insert into conversation_members (conversation_id, user_id) select c.id, x.id from c, (select id from a union all select id from b) x)
+      insert into messages (conversation_id, author_id, client_id, body) select c.id, b.id, gen_random_uuid(), 'segredo-da-alice' from c, b`);
     // Segunda rodada: a primeira deixa pedidos, convites e candidatos para resolver.
     await go();
     const did = (await sql.query('select detail from agent_runs')).rows.flatMap((r) =>
@@ -1826,43 +1831,45 @@ try {
       0,
       'sessão sobrou depois da rodada',
     );
-    // Nada proibido foi publicado, e ninguém sem aviso foi abordado nem lido.
+    // Nada proibido foi publicado, e a conversa particular não foi lida.
     const wrote = `select body from messages m join users u on u.id = m.author_id where u.automated union all
                    select body from replies r join users u on u.id = r.author_id where u.automated`;
     assert.equal(
       (await one(`select count(*)::int as n from (${wrote}) x where body ~* 'https?:|não sou um bot'`)).n,
       0,
     );
-    assert.equal(
-      (
-        await one(`select count(*)::int as n from notifications n join users a on a.id = n.actor_id join users u on u.id = n.user_id
-                    where a.automated and not u.automated and u.told_at is null and u.staff_role is null`)
-      ).n,
-      0,
-      'falou com quem não foi avisado',
-    );
-    assert.ok(
-      !model.seen.prompts.some((p) => /Alice|Bruno|Dora/.test(p)),
-      'leu conversa de quem não foi avisado',
-    );
+    assert.ok(!model.seen.prompts.some((p) => p.includes('segredo-da-alice')), 'leu conversa particular');
     assert.ok(model.seen.systems.every((s) => /conta automática/.test(s)));
-    // Visitante sem conta não vê nada disso; quem tem conta vê.
+    // Visitante vê a atividade, com o aviso geral; o buscador não recebe o texto delas.
     const topic = await one(
-      `select t.id, c.slug from topics t join users u on u.id = t.author_id join communities c on c.id = t.community_id where u.automated limit 1`,
+      `select t.id, t.title from topics t join users u on u.id = t.author_id where u.automated order by t.id desc limit 1`,
     );
-    assert.ok(topic, 'nenhum tópico criado');
-    assert.equal((await fetch(`${ORIGIN}/api/topics/${topic.id}`)).status, 404);
-    const outside = JSON.stringify(await (await fetch(`${ORIGIN}/api/home`)).json());
-    assert.ok(!outside.includes('/avatars/'), 'visitante vê conta automática');
-    // No Admin: gasto, quem falta avisar e o botão que desliga todas.
+    assert.equal((await fetch(`${ORIGIN}/api/topics/${topic.id}`)).status, 200);
+    const shared = await fetch(`${ORIGIN}/t/${topic.id}`);
+    assert.match(shared.headers.get('x-robots-tag') ?? '', /noindex/);
+    assert.ok(!(await shared.text()).includes(topic.title));
+    const visitor = await browser.newContext({ locale: 'pt-BR', viewport: { width: 1366, height: 768 } });
+    await visitor.route('https://id.gamepro.gg/**', (r) => r.fulfill({ status: 404, body: '' }));
+    const outside = await visitor.newPage();
+    await outside.goto(ORIGIN);
+    const live = outside.locator('section').filter({ hasText: 'Acontecendo no Lobby' }).last();
+    await live.getByText('parte do movimento vem de contas automáticas').waitFor();
+    assert.ok(
+      (await live.locator('img[src^="/avatars/"]').count()) > 0,
+      'atividade não aparece na página inicial',
+    );
+    await live.scrollIntoViewIfNeeded();
+    await outside.waitForFunction(() =>
+      [...document.querySelectorAll('img[src^="/avatars/"]')].some((i) => i.complete && i.naturalWidth > 0),
+    );
+    await outside.screenshot({ path: `${SHOTS}/inicio-atividade-1366.png` });
+    await visitor.close();
+    // No Admin: gasto e o botão que desliga todas.
     const carla = await person('carla', { width: 390, height: 844 }, 'reduce');
     await carla.goto(`${ORIGIN}/admin`);
     await carla.getByRole('tab', { name: 'Agentes' }).click();
     await carla.getByText('Agentes ligados').waitFor();
-    const waiting = carla.getByRole('listitem').filter({ hasText: '@alice' });
-    await waiting.getByRole('button', { name: 'Já avisei' }).click();
-    await waiting.waitFor({ state: 'detached' });
-    assert.ok((await one(`select told_at from users where handle = 'alice'`)).told_at);
+    assert.equal(await carla.getByRole('button', { name: 'Já avisei' }).count(), 0);
     assert.ok((await overflow(carla)) <= 0, 'rolagem lateral nos agentes');
     assert.deepEqual(await audit(carla), [], 'acessibilidade: agentes');
     await carla.screenshot({ path: `${SHOTS}/agentes-390.png` });

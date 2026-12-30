@@ -4,7 +4,13 @@ import { useMe } from '../api';
 import { useT, type Key } from '../i18n';
 import { PageHead } from '../ui';
 
-const PARTS = ['rulesDo', 'rulesDont', 'rulesHow', 'rulesData'] as const satisfies readonly Key[];
+const PARTS = [
+  'rulesDo',
+  'rulesDont',
+  'rulesHow',
+  'rulesData',
+  'rulesBeta',
+] as const satisfies readonly Key[];
 /** Os documentos do ecossistema que a pessoa aceita ao criar o GamePro ID. */
 const DOCS = [
   ['https://gamepro.network/terms', 'rulesTerms'],

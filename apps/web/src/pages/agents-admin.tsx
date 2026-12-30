@@ -1,6 +1,6 @@
-import { api, useApi, useSend, type Card } from '../api';
+import { api, useApi, useSend } from '../api';
 import { useDates, useT } from '../i18n';
-import { Empty, Load, Person, useAct } from '../ui';
+import { Empty, Load, useAct } from '../ui';
 
 interface Run {
   id: number;
@@ -20,20 +20,15 @@ interface Panel {
   today: number;
   total: number;
   runs: Run[];
-  waiting: { card: Card; created_at: string }[];
 }
 
-/** Contas automáticas do teste beta: liga, desliga, mostra gasto e falhas, e quem ainda falta avisar. */
+/** Contas automáticas do teste beta: liga, desliga e mostra gasto e falhas. */
 export function AgentsAdmin() {
   const t = useT();
   const act = useAct();
   const { num, when, ago } = useDates();
   const q = useApi<Panel>('/api/admin/agents');
   const turn = useSend((on: boolean) => api('/api/admin/agents', 'PUT', { on }), ['/api/admin']);
-  const tell = useSend(
-    (id: string) => api(`/api/admin/agents/told/${id}`, 'PUT', { told: true }),
-    ['/api/admin/agents'],
-  );
   const usd = (n: number) => `US$ ${num(Math.round(n * 100) / 100)}`;
   return (
     <Load q={q} rows={3}>
@@ -66,28 +61,6 @@ export function AgentsAdmin() {
                 </div>
               ))}
             </dl>
-          </section>
-          <section className="grid gap-3">
-            <h2 className="font-display text-xl font-semibold">{t('agentsWaiting')}</h2>
-            <p className="text-sm text-dim">{t('agentsWaitingHelp')}</p>
-            {d.waiting.length ? (
-              <ul className="grid gap-2">
-                {d.waiting.map((w) => (
-                  <li key={w.card.id} className="panel flex flex-wrap items-center justify-between gap-3 p-3">
-                    <Person user={w.card} sub={`@${w.card.handle}`} />
-                    <button
-                      className="btn-soft"
-                      disabled={tell.isPending}
-                      onClick={() => void act(() => tell.mutateAsync(w.card.id), 'saved')}
-                    >
-                      {t('agentsTold')}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty text={t('agentsNoneWaiting')} />
-            )}
           </section>
           <section className="grid gap-3">
             <h2 className="font-display text-xl font-semibold">{t('agentsRuns')}</h2>

@@ -20,7 +20,6 @@ import {
   forbidden,
   me,
   notFound,
-  SHOWN,
   USER_CARD,
   uuid,
   writer,
@@ -82,7 +81,7 @@ export const listCommunities = (
     `select c.id, c.slug, c.name, c.description, c.game_id, c.visibility, c.member_count, c.featured, m.status,
             (select i.id from images i where i.community_id = c.id) as cover
        from communities c left join memberships m on m.community_id = c.id and m.user_id = $1
-      where c.deleted_at is null and ${SHOWN('c.owner_id')} and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
+      where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
         and ($2 = '' or fold(c.name || ' ' || c.description) like '%' || fold($2) || '%')
         and ($3::text is null or c.game_id = $3) and (not $4 or m.status = 'active')
       order by c.featured desc, (c.game_id in (select game_id from user_games where user_id = $1)) desc nulls last,
