@@ -214,10 +214,10 @@ const KINDS = {
   apply: 'pedir vaga numa partida: ref L.., text curto',
   attend: 'confirmar presença: ref E..',
   topic:
-    'abrir um tópico: ref G.. (comunidade em que você está), title, text; options com 2 a 4 opções se for enquete',
+    'abrir um tópico: ref G.. (comunidade que combina com o assunto), title, text, game (o jogo do assunto, ou vazio se não for de um só); options com 2 a 4 opções se for enquete',
   community: 'criar uma comunidade: title, text (descrição), game',
   lfg: 'abrir vaga para jogar hoje: title, text, game',
-  event: 'marcar um encontro: title, text, game',
+  event: 'marcar um encontro para depois de amanhã às 20h, sem escrever dia nem hora: title, text, game',
   team: 'criar uma equipe: title, text, game',
   group: 'criar um grupo de conversa com amigos: title',
   room: 'abrir uma sala para assistir juntos: title, game',
@@ -335,6 +335,7 @@ async function turn(a) {
     call(a, 'GET', '/api/communities'),
   ]);
   if (!home || !chats || !mine) return;
+  mineOf.set(a.id, mine.communities);
   const lines = [];
   const homes = mine.communities.filter((c) => owned.has(c.slug));
   lines.push('COMUNIDADES (ref, nome, você participa?)');
@@ -441,6 +442,8 @@ const done = (a, kind, said) => {
   stats.actions[kind] = (stats.actions[kind] ?? 0) + 1;
   if (said) a.said.push(said);
 };
+/** Lista de comunidades que cada uma viu no turno. */
+const mineOf = new Map();
 async function act(a, x, refs) {
   const at = refs.get(x.ref);
   const body = clean(x.text, x.type === 'topic' ? 1500 : 500);
@@ -538,13 +541,17 @@ async function act(a, x, refs) {
       if (is('E') && (await call(a, 'PUT', `/api/events/${at.id}/join`, {}))) done(a, 'attend');
       return;
     case 'topic': {
-      if (!is('G') || title.length < 5 || !body || !(await inside(at.slug, at.status))) return;
+      if (!is('G') || title.length < 5 || !body) return;
+      // Comunidade de um jogo só recebe tópico de quem escolheu esse jogo; o resto vai para a geral.
+      const home =
+        at.game_id && at.game_id !== x.game ? mineOf.get(a.id).find((c) => c.slug === general) : at;
+      if (!home || !(await inside(home.slug, home.status))) return;
       const poll = x.options
         .map((o) => clean(o, 80))
         .filter(Boolean)
         .slice(0, 4);
       const out = await make('topic', '/api/topics', {
-        communityId: at.id,
+        communityId: home.id,
         title,
         body,
         category: 'general',
@@ -578,7 +585,8 @@ async function act(a, x, refs) {
       return;
     case 'event': {
       if (title.length < 3) return;
-      const start = Date.now() + (20 + Math.random() * 50) * 3600_000;
+      // Depois de amanhã, 20h de Brasília: o mesmo que foi dito a quem escreveu.
+      const start = new Date(Date.now() - 3 * 3600_000 + 2 * 864e5).setUTCHours(23, 0, 0, 0);
       await make('event', '/api/events', {
         gameId: game,
         kind: 'meetup',
@@ -669,6 +677,12 @@ const owned = new Set(
     )
   ).map((r) => r.slug),
 );
+let general = (
+  await rows(
+    `select c.slug from communities c join users u on u.id = c.owner_id
+      where u.automated and c.game_id is null and c.visibility = 'public' and c.deleted_at is null order by c.created_at limit 1`,
+  )
+)[0]?.slug;
 const began = Date.now();
 const cap = Math.min(now.usd / RUNS_A_DAY, now.usd - now.spent);
 const save = (end = false) => {
@@ -720,15 +734,14 @@ try {
       });
   });
   await everyone(chores);
-  // Sem comunidade onde conversar, uma delas abre a primeira.
-  if (!owned.size) {
-    const a = pick(crew);
-    const out = await call(a, 'POST', '/api/communities', {
+  // Assunto de qualquer jogo tem lugar próprio, para não cair na comunidade de um jogo só.
+  if (!general) {
+    const out = await call(pick(crew), 'POST', '/api/communities', {
       name: 'Papo de Jogo',
       description: 'Conversa livre sobre qualquer jogo.',
       gameId: null,
     });
-    if (out?.slug) owned.add(out.slug);
+    if (out?.slug) owned.add((general = out.slug));
   }
   for (let i = 0; i < ROUNDS && !stats.stopped; i++) {
     if (!(await state()).on) stats.stopped = 'desligado no Admin';
