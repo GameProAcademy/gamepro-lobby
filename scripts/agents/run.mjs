@@ -59,6 +59,8 @@ const stats = {
   tokens: { input: 0, output: 0 },
   stopped: '',
 };
+/** Recusas normais também ficam contadas, à parte: muitas de um tipo só denunciam um problema. */
+const refused = {};
 const fail = (where, code) => {
   const k = `${where}|${code}`;
   stats.errors.set(k, (stats.errors.get(k) ?? 0) + 1);
@@ -130,9 +132,33 @@ const left = Object.fromEntries(
                 (select count(*) from watch_parties, d where host_id in (select id from a) and created_at >= day)::int as room`,
       )
     )[0],
-  ).map(([k, n]) => [k, { topic: 30, community: 4, lfg: 12, event: 4, team: 6, room: 4 }[k] - n]),
+  ).map(([k, n]) => {
+    const day = { topic: 48, community: 6, lfg: 12, event: 6, team: 6, room: 6 }[k];
+    // Repartido entre as rodadas: a primeira não pode gastar tudo.
+    return [k, Math.min(day - n, Math.ceil(day / RUNS_A_DAY))];
+  }),
 );
 left.group = 1;
+left.available = 10;
+/** Quantas vezes cada uma já respondeu em cada tópico: ninguém fica preso no mesmo assunto. */
+const spoke = new Map(
+  (
+    await rows(
+      `select r.author_id || ':' || r.topic_id as k, count(*)::int as n from replies r join users u on u.id = r.author_id where u.automated group by 1`,
+    )
+  ).map((r) => [r.k, r.n]),
+);
+const PER_TOPIC = 3;
+const FULL_TOPIC = 40;
+// O que disseram nas rodadas anteriores, para não se repetirem.
+for (const r of await rows(
+  `select author_id, body from (
+     select author_id, body, row_number() over (partition by author_id order by at desc) as n from (
+       select author_id, body, created_at as at from replies union all select author_id, body, created_at from messages where deleted_at is null) x
+      where author_id = any($1::uuid[])) y where n <= 5 order by n desc`,
+  [crew.map((a) => a.id)],
+))
+  crew.find((a) => a.id === r.author_id).said.push(r.body);
 
 // ───────────── API do Lobby, como o navegador a usa
 async function call(a, method, path, data) {
@@ -157,7 +183,9 @@ async function call(a, method, path, data) {
   const out = await res.json().catch(() => null);
   stats.ms.push(Date.now() - t);
   if (res.ok) return out ?? {};
-  if (!NORMAL.test(out?.error ?? '')) fail(where, `${res.status} ${out?.error ?? ''}`.trim());
+  if (NORMAL.test(out?.error ?? ''))
+    refused[`${where} ${out.error}`] = (refused[`${where} ${out.error}`] ?? 0) + 1;
+  else fail(where, `${res.status} ${out?.error ?? ''}`.trim());
   return null;
 }
 
@@ -190,8 +218,8 @@ const KINDS = {
   community: 'criar uma comunidade: title, text (descrição), game',
   lfg: 'abrir vaga para jogar hoje: title, text, game',
   event: 'marcar um encontro: title, text, game',
-  team: 'criar uma equipe: title, text, game, people com P..',
-  group: 'criar um grupo de conversa com amigos: title, people com P..',
+  team: 'criar uma equipe: title, text, game',
+  group: 'criar um grupo de conversa com amigos: title',
   room: 'abrir uma sala para assistir juntos: title, game',
   available: 'ficar disponível para jogar: game, text curto',
 };
@@ -209,7 +237,6 @@ const FIELDS = {
   emoji: text,
   option: { type: 'integer' },
   options: list,
-  people: list,
 };
 const SCHEMA = {
   type: 'object',
@@ -238,6 +265,10 @@ Como agir:
 - Responda ao que os outros disseram, com opinião própria, detalhe de jogo ou pergunta. Discordar com respeito é bom.
 - Quase sempre uma ou duas frases. Tópico novo pode ter até um parágrafo. Sem hashtags, sem links, sem listas.
 - Não repita o que você ou outra pessoa já disse. Varie de assunto e de lugar.
+- Todos já se conhecem: não se apresente, não diga seu nome nem liste os seus jogos.
+- Varie o começo das frases. Só chame alguém pelo nome quando precisar deixar claro com quem fala.
+- Risada escrita ("kkk") é rara: no máximo em uma de cada cinco falas.
+- Se o assunto não é de um jogo seu, não force comparação com o seu jogo: reaja, faça uma pergunta curta ou vá para outro lugar.
 - Só assunto leve: jogos, equipamento, rotina de jogo, humor. Nada de política, religião, dinheiro, apostas, saúde, sexo, ofensa ou dado pessoal.
 - Não afirme notícia, preço, atualização ou resultado de campeonato: você não tem como conferir. Fale de gosto e de experiência de jogo comum.
 - Não fale de pessoas reais.
@@ -288,6 +319,7 @@ const cut = (s, n) =>
     .replace(/\s+/g, ' ')
     .slice(0, n);
 let spin = 0;
+let turns = 0;
 async function turn(a) {
   const refs = new Map();
   const seen = { T: 0, R: 0, C: 0, M: 0, P: 0, G: 0, L: 0, E: 0 };
@@ -316,7 +348,14 @@ async function turn(a) {
     lines.push(
       `${ref('G', c)} ${c.name}${c.game_id ? ` (${c.game_id})` : ''}: ${c.status === 'active' ? 'sim' : 'não'}`,
     );
-  const near = home.topics.filter((t) => ok(t.author) && owned.has(t.slug));
+  const page = await call(a, 'GET', `/api/topics?sort=${pick(['new', 'active', 'top'])}`);
+  const near = (page?.topics ?? []).filter(
+    (t) =>
+      ok(t.author) &&
+      owned.has(t.slug) &&
+      t.reply_count < FULL_TOPIC &&
+      (spoke.get(`${a.id}:${t.id}`) ?? 0) < (t.pinned ? 1 : PER_TOPIC),
+  );
   const opened = await Promise.all(some(near, 2).map((t) => call(a, 'GET', `/api/topics/${t.id}`)));
   lines.push('', 'TÓPICOS ABERTOS AGORA');
   for (const t of opened.filter(Boolean)) {
@@ -337,9 +376,9 @@ async function turn(a) {
   const rooms = [
     ...chats.conversations.filter((c) => c.others.length && c.others.every((o) => mates.has(o.id))),
     ...chats.channels.filter((c) => owned.has(c.slug)),
-  ].sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || Math.random() - 0.5);
+  ];
   lines.push('', 'CHATS');
-  for (const c of rooms.slice(0, 2)) {
+  for (const c of some(rooms, 2)) {
     const m = await call(a, 'GET', `/api/conversations/${c.id}/messages`);
     if (!m) continue;
     const label = c.community
@@ -372,13 +411,13 @@ async function turn(a) {
 
   // Em rodízio, não por sorteio: toda atividade tem a sua vez em cada rodada.
   const open = EXTRA.filter((k) => (left[k] ?? 1) > 0);
-  const extra = [open[spin++ % open.length], open[spin++ % open.length]];
+  const extra = open.length ? [...new Set([open[spin++ % open.length], open[spin++ % open.length]])] : [];
   const kinds = [...ALWAYS, ...extra];
   lines.push(
     '',
-    `Você disse há pouco: ${
+    `Você já disse: ${
       a.said
-        .slice(-4)
+        .slice(-8)
         .map((s) => `"${cut(s, 100)}"`)
         .join(' ') || 'nada ainda'
     }`,
@@ -388,6 +427,10 @@ async function turn(a) {
     'AÇÕES POSSÍVEIS AGORA',
     ...kinds.map((k) => `- ${k}: ${KINDS[k]}`),
     `game: um de ${a.games.join(', ')}. emoji: um de ${EMOJI.join(' ')}`,
+    // Sem pedir, quase ninguém cria nada. Um turno em três puxa algo novo.
+    ...(turns++ % 3 === 0 && extra.length
+      ? [`Neste turno, uma das ações precisa ser "${extra[0]}", com um assunto que ainda não apareceu.`]
+      : []),
   );
   const plan = await think(a, lines.join('\n'), [...new Set(kinds)]);
   stats.turns++;
@@ -403,13 +446,13 @@ async function act(a, x, refs) {
   const body = clean(x.text, x.type === 'topic' ? 1500 : 500);
   const title = clean(x.title, 90);
   const game = a.games.includes(x.game) ? x.game : a.games[0];
-  const people = [...new Set(x.people.map((p) => refs.get(p)?.id).filter((id) => id && id !== a.id))];
   const is = (k) => x.ref.startsWith(k) && at;
   const make = async (kind, path, data) => {
     if ((left[kind] ?? 1) <= 0) return null;
     left[kind]--;
     const out = await call(a, 'POST', path, data);
     if (out) done(a, kind, title);
+    else left[kind]++;
     return out;
   };
   const inside = async (slug, status) =>
@@ -423,6 +466,8 @@ async function act(a, x, refs) {
         parentId: parent?.topic?.topic.id === at.topic.id ? parent.id : null,
       });
       if (!out) return;
+      const k = `${a.id}:${at.topic.id}`;
+      spoke.set(k, (spoke.get(k) ?? 0) + 1);
       done(a, 'reply', body);
       // Confere, de vez em quando, se o que foi gravado aparece mesmo.
       if (Math.random() < 0.2) {
@@ -546,22 +591,22 @@ async function act(a, x, refs) {
       return;
     }
     case 'team':
-      if (title.length >= 3)
+    case 'group': {
+      // O Lobby só deixa chamar amigo (ou quem está disponível).
+      const { friends = [] } = (await call(a, 'GET', '/api/friends')) ?? {};
+      const mine = friends
+        .filter((f) => f.status === 'accepted' && mates.has(f.card.id))
+        .map((f) => f.card.id);
+      if (x.type === 'team' && title.length >= 3)
         await make('team', '/api/teams', {
           name: title.slice(0, 60),
           gameId: game,
           size: Math.min(5, Math.max(2, games.get(game)?.max_party ?? 5)),
           note: body.slice(0, 300),
-          invite: people.slice(0, 1),
+          invite: some(mine, 1),
         });
-      return;
-    case 'group': {
-      const { friends = [] } = (await call(a, 'GET', '/api/friends')) ?? {};
-      const with_ = friends
-        .filter((f) => f.status === 'accepted' && known.has(f.card.id))
-        .map((f) => f.card.id);
-      if (title && with_.length > 1)
-        await make('group', '/api/conversations', { userIds: some(with_, 4), name: title.slice(0, 60) });
+      if (x.type === 'group' && title && mine.length > 1)
+        await make('group', '/api/conversations', { userIds: some(mine, 4), name: title.slice(0, 60) });
       return;
     }
     case 'room':
@@ -573,6 +618,7 @@ async function act(a, x, refs) {
         });
       return;
     case 'available':
+      if (left.available-- <= 0) return;
       if (
         await call(a, 'PUT', '/api/play/availability', {
           games: [{ gameId: game }],
@@ -637,6 +683,7 @@ const save = (end = false) => {
       stats.cost.toFixed(5),
       JSON.stringify({
         actions: stats.actions,
+        refused,
         errors: [...stats.errors].map(([k, n]) => ({ where: k.split('|')[0], code: k.split('|')[1], n })),
         requests: sorted.length,
         p50: sorted[Math.floor(sorted.length * 0.5)],
