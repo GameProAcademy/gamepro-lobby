@@ -1,6 +1,7 @@
 name: Agentes do teste beta
 # Uma vez por dia, 24 contas automáticas usam o Lobby por cerca de meia hora, em um idioma por dia.
-# O começo muda a cada dia, entre 18h e 23h de Brasília (scripts/agents/day.mjs). Nas outras horas o job sai sem tocar no banco.
+# O começo muda a cada dia, entre 18h e 23h de Brasília (scripts/agents/day.mjs), e quem dispara é um pedido externo na hora certa.
+# O cron abaixo é só reserva: neste repositório o GitHub atrasa horas. Fora da hora da reserva o job sai sem tocar no banco.
 # Desligar: Admin › Agentes, ou aqui em Disable workflow.
 on:
   schedule:
@@ -21,14 +22,14 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 110
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      # O runner já vem com Node 22 ou mais novo: espera o horário do dia antes de instalar qualquer coisa.
+      # O runner já vem com Node 22 ou mais novo: confere a hora antes de instalar qualquer coisa.
       - id: hora
         run: node scripts/agents/day.mjs
         env:
-          SCHEDULE: ${{ github.event.schedule }}
+          EVENT: ${{ github.event_name }}
       - if: steps.hora.outputs.go == 'true'
         uses: pnpm/action-setup@v6
       - if: steps.hora.outputs.go == 'true'

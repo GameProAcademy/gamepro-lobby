@@ -15,25 +15,18 @@ export const localeOf = (day) => ORDER[mod(day, ORDER.length)];
 export const startOf = (day) =>
   (OPENS + mod(day * 2 + Math.floor(day / 5), HOURS)) * 60 + 7 + mod(day * 17, 40);
 
-/** `cron` é a linha que disparou: vale o horário marcado, não o real, que o GitHub atrasa. */
-export function plan(cron, at) {
+/** Quem dispara no horário é um pedido manual (workflow_dispatch). O cron do GitHub atrasa horas neste repositório, então é
+ *  só reserva: vale o relógio, e só depois que a rodada do dia já deveria ter terminado. Se ela já houve, run.mjs não repete. */
+export function reserve(at) {
   const day = dayOf(at);
-  const start = startOf(day);
-  const hour = mod(Number(cron.split(' ')[1]) - 3, 24);
-  const due = FIRST + day * 864e5 + (start + 180) * 60_000;
-  if (hour === Math.floor(start / 60)) return { go: true, late: false, wait: Math.max(0, due - at) };
-  // Uma hora depois, só para o caso de o GitHub ter pulado a primeira. Quem confere se já houve é o run.mjs.
-  if (hour === Math.floor(start / 60) + 1) return { go: true, late: true, wait: 0 };
-  return { go: false, late: false, wait: 0 };
+  const minutes = Math.floor((at - 3 * 3600_000 - FIRST - day * 864e5) / 60_000);
+  return minutes >= startOf(day) + 45 && minutes < 24 * 60 - 40;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const now = Date.now();
-  // Disparo manual não tem cron: começa na hora.
-  const p = process.env.SCHEDULE ? plan(process.env.SCHEDULE, now) : { go: true, late: false, wait: 0 };
-  console.log(
-    `Turma ${localeOf(dayOf(now))}: ${p.go ? `começa em ${Math.round(p.wait / 60_000)} min` : 'não é a hora de hoje'}.`,
-  );
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `go=${p.go}\nlate=${p.late}\n`);
-  await new Promise((r) => setTimeout(r, p.wait));
+  const late = process.env.EVENT === 'schedule';
+  const go = !late || reserve(now);
+  console.log(`Turma ${localeOf(dayOf(now))}: ${go ? 'pode começar' : 'não é a hora da reserva'}.`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `go=${go}\nlate=${late}\n`);
 }
