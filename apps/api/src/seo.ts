@@ -8,7 +8,8 @@ export async function publicPage(c: Ctx): Promise<Response> {
   const t = Number.isSafeInteger(id)
     ? await c.get('db').one<{ title: string; body: string }>(
         `select t.title, t.body from topics t join communities c on c.id = t.community_id
-          where t.id = $1 and t.deleted_at is null and c.deleted_at is null and c.visibility = 'public'`,
+          where t.id = $1 and t.deleted_at is null and c.deleted_at is null and c.visibility = 'public'
+            and not exists (select 1 from users u where u.id in (t.author_id, c.owner_id) and u.automated)`,
         [id],
       )
     : undefined;

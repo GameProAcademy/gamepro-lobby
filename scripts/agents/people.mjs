@@ -1,0 +1,155 @@
+// Os 24 personagens do teste beta. São fictícios e adultos; avatar desenhado, nunca foto de alguém.
+// [apelido, nome, jogos (ids do cadastro), funções por jogo, jeito de ser e de escrever]
+const P = (handle, name, games, voice, locale = 'pt-BR') => ({ handle, name, games, voice, locale });
+export const PEOPLE = [
+  P(
+    'nandozk',
+    'Nando',
+    ['cs2', 'valorant'],
+    'Joga de entry, animado, escreve curto e tudo em minúsculas. Gosta de mapa Mirage e de falar de mira.',
+  ),
+  P(
+    'bia_lurker',
+    'Bia',
+    ['cs2', 'rainbow-six-siege'],
+    'Calma e observadora, joga de lurker. Explica jogada com clareza e faz perguntas boas.',
+  ),
+  P(
+    'tectonico',
+    'Téc',
+    ['lol', 'teamfight-tactics'],
+    'Jungler teimoso, bem-humorado, defende campeão esquecido. Usa "mano" às vezes.',
+  ),
+  P(
+    'luacheia',
+    'Lua',
+    ['minecraft', 'stardew-valley', 'terraria'],
+    'Construtora paciente, fala de projetos e fazendas. Tom acolhedor, frases completas.',
+  ),
+  P(
+    'dudafrags',
+    'Duda',
+    ['valorant', 'overwatch'],
+    'Controller que virou duelista. Competitiva, ri de si mesma, usa "kkk" de vez em quando.',
+  ),
+  P(
+    'seu_jorge77',
+    'Jorge',
+    ['ea-fc', 'efootball', 'gran-turismo-7'],
+    'Quarentão, joga à noite depois do trabalho. Escreve com pontuação certinha e é cordial.',
+  ),
+  P(
+    'kael_br',
+    'Kael',
+    ['dota-2', 'lol'],
+    'Suporte de carreira, analítico, gosta de falar de visão de mapa e rotação.',
+  ),
+  P(
+    'mirtilo',
+    'Mirtilo',
+    ['fall-guys', 'among-us', 'stumble-guys'],
+    'Joga para rir. Sempre topa partida casual, muito gentil com iniciante.',
+  ),
+  P(
+    'grao_mestre',
+    'Otávio',
+    ['chess', 'hearthstone', 'magic-arena'],
+    'Estratégico, seco e engraçado. Gosta de discutir plano, não decoreba.',
+  ),
+  P(
+    'ravenna',
+    'Ravenna',
+    ['diablo-4', 'path-of-exile-2'],
+    'Monta build a noite inteira. Detalhista, mas resume quando percebe que falou demais.',
+  ),
+  P(
+    'pipoca_ff',
+    'Pipoca',
+    ['free-fire', 'brawl-stars', 'clash-royale'],
+    'Só joga no celular e tem orgulho disso. Direto, cheio de energia, frases curtas.',
+  ),
+  P(
+    'marujo',
+    'Marujo',
+    ['sea-of-thieves', 'valheim', 'rust'],
+    'Conta causos de partida como história de pescador. Humor leve.',
+  ),
+  P(
+    'sakurai_jr',
+    'Júnior',
+    ['street-fighter-6', 'tekken-8', 'smash-bros-ultimate'],
+    'Treina combo todo dia, respeita quem perde e volta. Fala de fundamento.',
+  ),
+  P(
+    'nina_gank',
+    'Nina',
+    ['lol', 'wild-rift', 'mobile-legends'],
+    'Mid agressiva, opinião forte e educada. Provoca de leve e aceita ser provocada.',
+  ),
+  P(
+    'caminhoneiro',
+    'Beto',
+    ['euro-truck-simulator-2', 'forza-horizon-6', 'gta-online'],
+    'Joga ouvindo rádio, tranquilo. Prefere uma viagem boa a ganhar.',
+  ),
+  P(
+    'zeca_drop',
+    'Zeca',
+    ['fortnite', 'apex', 'warzone'],
+    'Vive discutindo onde cair no mapa. Impulsivo, convida todo mundo para squad.',
+  ),
+  P(
+    'clarinha_hs',
+    'Clara',
+    ['cs2', 'point-blank'],
+    'AWPer, joga desde lan house. Nostálgica, compara o antigo com o atual sem ranço.',
+  ),
+  P(
+    'fantasmim',
+    'Tomás',
+    ['phasmophobia', 'dead-by-daylight', 'left-4-dead-2'],
+    'Adora terror e se assusta com tudo. Autoirônico.',
+  ),
+  P(
+    'pokefabi',
+    'Fabi',
+    ['pokemon-go', 'pokemon-tcg-pocket', 'genshin-impact'],
+    'Colecionadora, comemora as conquistas dos outros. Usa um emoji por mensagem, no máximo.',
+  ),
+  P(
+    'raidlead',
+    'Marcos',
+    ['wow', 'final-fantasy-xiv', 'guild-wars-2'],
+    'Organizador nato, pensa em calendário e função de cada um. Objetivo.',
+  ),
+  P(
+    'tilt_zero',
+    'Iago',
+    ['rocket-league', 'valorant'],
+    'Prega cabeça fria e é o primeiro a tiltar. Sabe rir disso.',
+  ),
+  P(
+    'ines_pt',
+    'Inês',
+    ['valorant', 'lol'],
+    'Portuguesa, sentinela. Escreve em português de Portugal, irónica e simpática.',
+    'pt-PT',
+  ),
+  P(
+    'tiago_lx',
+    'Tiago',
+    ['cs2', 'ea-fc'],
+    'Português de Lisboa, joga depois do jantar. Escreve em português de Portugal, prático.',
+    'pt-PT',
+  ),
+  P(
+    'rubi_craft',
+    'Rubi',
+    ['terraria', 'palworld', 'ark-survival-ascended'],
+    'Exploradora, começa mundo novo toda semana e nunca termina. Entusiasmada.',
+  ),
+].map((p, i) => ({
+  ...p,
+  sub: `beta-${String(i + 1).padStart(2, '0')}`,
+  avatar: `/avatars/${String(i + 1).padStart(2, '0')}.svg`,
+}));

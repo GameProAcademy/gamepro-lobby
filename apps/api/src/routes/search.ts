@@ -1,6 +1,6 @@
 import { SEARCH, SEARCH_TYPES, type SearchType } from '@lobby/shared';
 import type { Hono } from 'hono';
-import { ApiError, USER_CARD, type App } from '../http';
+import { ApiError, SHOWN, USER_CARD, type App } from '../http';
 import { NOT_BLOCKED, READABLE } from './forum';
 
 /** Nenhum dos dois bloqueou o outro ($1 = quem busca). */
@@ -17,7 +17,7 @@ const QUERIES: Record<SearchType, string> = {
     select c.id, c.slug, c.name, c.description, c.game_id, c.visibility, c.member_count, m.status,
            (select i.id from images i where i.community_id = c.id) as cover
       from communities c left join games g on g.id = c.game_id left join memberships m on m.community_id = c.id and m.user_id = $1
-     where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
+     where c.deleted_at is null and ${SHOWN('c.owner_id')} and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
        and (${HAS(`c.name || ' ' || c.description`)} or ${GAME})
      order by ${STARTS('c.name')} desc, ${HAS('c.name')} desc, c.member_count desc, c.id`,
   topics: `
@@ -46,7 +46,7 @@ const QUERIES: Record<SearchType, string> = {
            s.title, s.description, s.status, ${USER_CARD('u')} as host,
            (select count(*) from lfg_applications a where a.session_id = s.id and a.status = 'accepted') as filled
       from lfg_sessions s join users u on u.id = s.host_id join games g on g.id = s.game_id
-     where s.status = 'open' and s.starts_at > now() - interval '1 hour' and ${NO_BLOCKS('s.host_id')}
+     where s.status = 'open' and s.starts_at > now() - interval '1 hour' and ${SHOWN('s.host_id')} and ${NO_BLOCKS('s.host_id')}
        and (${HAS(`s.title || ' ' || s.description`)} or ${GAME})
      order by ${HAS('s.title')} desc, s.starts_at, s.id`,
   events: `

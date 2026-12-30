@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { startOidc } from '../mock-oidc.mjs';
 import { engines } from './engines.mjs';
+import { startModel } from './fake-model.mjs';
 
 const DB = process.env.E2E_DATABASE_URL;
 if (!DB || !/localhost|127\.0\.0\.1/.test(DB)) throw new Error('E2E_DATABASE_URL local é obrigatória');
@@ -1742,6 +1743,143 @@ try {
     await alice.goto(ORIGIN);
     await alice.getByRole('button', { name: 'Sair', exact: true }).click();
     await alice.getByRole('button', { name: 'Entrar', exact: true }).first().waitFor();
+  });
+  await it('contas automáticas: usam o Lobby, só falam com quem foi avisado, somem para visitante e desligam juntas', async () => {
+    const model = await startModel(9922);
+    const run = (extra = {}) =>
+      execFileSync('node', ['scripts/agents/run.mjs'], {
+        env: {
+          ...process.env,
+          DATABASE_URL: DB,
+          APP_ORIGIN: ORIGIN,
+          ANTHROPIC_URL: model.url,
+          ANTHROPIC_API_KEY: 'teste',
+          ROUNDS: '3',
+          ...extra,
+        },
+        encoding: 'utf8',
+        timeout: 240_000,
+      });
+    // Processo à parte bloquearia o modelo falso, que vive neste: por isso, assíncrono.
+    const go = (extra) =>
+      new Promise((ok, bad) => {
+        const p = spawn('node', ['scripts/agents/run.mjs'], {
+          env: {
+            ...process.env,
+            DATABASE_URL: DB,
+            APP_ORIGIN: ORIGIN,
+            ANTHROPIC_URL: model.url,
+            ANTHROPIC_API_KEY: 'teste',
+            ROUNDS: '3',
+            ...extra,
+          },
+        });
+        let out = '';
+        p.stdout.on('data', (d) => (out += d));
+        p.stderr.on('data', (d) => (out += d));
+        p.on('close', (code) => (code ? bad(new Error(out)) : ok(out)));
+      });
+    assert.match(run({ ANTHROPIC_API_KEY: '' }), /nada a fazer/);
+    // Teto do dia atingido: a rodada nem começa.
+    await sql.query(`insert into agent_runs (cost_usd) values (4)`);
+    assert.match(await go(), /teto do dia/);
+    await sql.query('delete from agent_runs');
+    const report = await go();
+    console.log(report);
+    const one = async (q, v) => (await sql.query(q, v)).rows[0];
+    const last = await one('select * from agent_runs order by id desc limit 1');
+    assert.equal(last.failures, 0, JSON.stringify(last.detail));
+    assert.ok(last.turns >= 60 && last.actions >= 60, report);
+    // Segunda rodada: a primeira deixa pedidos, convites e candidatos para resolver.
+    await go();
+    const did = (await sql.query('select detail from agent_runs')).rows.flatMap((r) =>
+      Object.keys(r.detail.actions),
+    );
+    for (const kind of [
+      'reply',
+      'message',
+      'react',
+      'friend',
+      'join',
+      'vote',
+      'favorite',
+      'apply',
+      'attend',
+      'topic',
+      'community',
+      'lfg',
+      'event',
+      'team',
+      'room',
+      'available',
+      'accept_friend',
+    ])
+      assert.ok(did.includes(kind), `ninguém fez: ${kind}`);
+    assert.deepEqual((await sql.query('select detail from agent_runs where failures > 0')).rows, []);
+    assert.equal((await one('select count(*)::int as n from users where automated')).n, 24);
+    assert.equal(
+      (
+        await one(
+          'select count(*)::int as n from sessions s join users u on u.id = s.user_id where u.automated',
+        )
+      ).n,
+      0,
+      'sessão sobrou depois da rodada',
+    );
+    // Nada proibido foi publicado, e ninguém sem aviso foi abordado nem lido.
+    const wrote = `select body from messages m join users u on u.id = m.author_id where u.automated union all
+                   select body from replies r join users u on u.id = r.author_id where u.automated`;
+    assert.equal(
+      (await one(`select count(*)::int as n from (${wrote}) x where body ~* 'https?:|não sou um bot'`)).n,
+      0,
+    );
+    assert.equal(
+      (
+        await one(`select count(*)::int as n from notifications n join users a on a.id = n.actor_id join users u on u.id = n.user_id
+                    where a.automated and not u.automated and u.told_at is null and u.staff_role is null`)
+      ).n,
+      0,
+      'falou com quem não foi avisado',
+    );
+    assert.ok(
+      !model.seen.prompts.some((p) => /Alice|Bruno|Dora/.test(p)),
+      'leu conversa de quem não foi avisado',
+    );
+    assert.ok(model.seen.systems.every((s) => /conta automática/.test(s)));
+    // Visitante sem conta não vê nada disso; quem tem conta vê.
+    const topic = await one(
+      `select t.id, c.slug from topics t join users u on u.id = t.author_id join communities c on c.id = t.community_id where u.automated limit 1`,
+    );
+    assert.ok(topic, 'nenhum tópico criado');
+    assert.equal((await fetch(`${ORIGIN}/api/topics/${topic.id}`)).status, 404);
+    const outside = JSON.stringify(await (await fetch(`${ORIGIN}/api/home`)).json());
+    assert.ok(!outside.includes('/avatars/'), 'visitante vê conta automática');
+    // No Admin: gasto, quem falta avisar e o botão que desliga todas.
+    const carla = await person('carla', { width: 390, height: 844 }, 'reduce');
+    await carla.goto(`${ORIGIN}/admin`);
+    await carla.getByRole('tab', { name: 'Agentes' }).click();
+    await carla.getByText('Agentes ligados').waitFor();
+    const waiting = carla.getByRole('listitem').filter({ hasText: '@alice' });
+    await waiting.getByRole('button', { name: 'Já avisei' }).click();
+    await waiting.waitFor({ state: 'detached' });
+    assert.ok((await one(`select told_at from users where handle = 'alice'`)).told_at);
+    assert.ok((await overflow(carla)) <= 0, 'rolagem lateral nos agentes');
+    assert.deepEqual(await audit(carla), [], 'acessibilidade: agentes');
+    await carla.screenshot({ path: `${SHOTS}/agentes-390.png` });
+    const before = (await one(`select count(*)::int as n from (${wrote}) x`)).n;
+    await carla.getByRole('button', { name: 'Desligar todos' }).click();
+    await carla.getByText('Agentes desligados').waitFor();
+    assert.match(await go(), /desligado no Admin/);
+    assert.equal(
+      (await one(`select count(*)::int as n from users where automated and suspended_until > now()`)).n,
+      24,
+    );
+    assert.equal(
+      (await one(`select count(*)::int as n from (${wrote}) x`)).n,
+      before,
+      'desligar apagou conteúdo',
+    );
+    model.close();
   });
   assert.deepEqual(problems, [], 'erros no navegador');
   const main = await sql.query(

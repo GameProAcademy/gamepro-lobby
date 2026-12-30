@@ -10,6 +10,7 @@ import {
   body,
   forbidden,
   notFound,
+  SHOWN,
   USER_CARD,
   uuid,
   writer,
@@ -110,14 +111,14 @@ export async function listRooms(c: Ctx, db: Db, user: User | null, limit = 24) {
               (select count(*) from conversation_members m where m.conversation_id = v.id) as people,
               exists (select 1 from conversation_members m where m.conversation_id = v.id and m.user_id = $1) as joined
          from watch_parties w join conversations v on v.room_id = w.id join users u on u.id = w.host_id
-        where not ${ROOM_OVER('w')} and (w.visibility = 'public' or exists (select 1 from conversation_members m where m.conversation_id = v.id and m.user_id = $1))
+        where not ${ROOM_OVER('w')} and ${SHOWN('w.host_id')} and (w.visibility = 'public' or exists (select 1 from conversation_members m where m.conversation_id = v.id and m.user_id = $1))
           and not exists (select 1 from blocks b where (b.blocker_id = $1 and b.blocked_id = w.host_id) or (b.blocker_id = w.host_id and b.blocked_id = $1))
        union all
        select e.id, 'event', e.title, 'public', e.game_id, w.provider, w.synced, e.starts_at, v.id, ${USER_CARD('u')}, e.participant_count,
               exists (select 1 from event_participants p where p.event_id = e.id and p.user_id = $1)
          from watch_parties w join events e on e.id = w.event_id join conversations v on v.event_id = e.id join users u on u.id = e.host_id
               left join communities c on c.id = e.community_id
-        where e.canceled_at is null and e.starts_at < now() + interval '15 minutes' and e.ends_at > now() and (c.id is null or ${READABLE})
+        where e.canceled_at is null and ${SHOWN('e.host_id')} and e.starts_at < now() + interval '15 minutes' and e.ends_at > now() and (c.id is null or ${READABLE})
           and not exists (select 1 from blocks b where (b.blocker_id = $1 and b.blocked_id = e.host_id) or (b.blocker_id = e.host_id and b.blocked_id = $1))
      ) r order by joined desc, at desc limit ${limit}`,
     [user?.id ?? null],

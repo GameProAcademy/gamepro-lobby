@@ -4,6 +4,7 @@ import { authRoutes, hasSessionCookie, loadUser } from './auth';
 import { connect } from './db';
 import { IMAGES } from '@lobby/shared';
 import { ApiError, type App } from './http';
+import { agentRoutes } from './routes/agents';
 import { aiRoutes } from './routes/ai';
 import { humanRoutes } from './human';
 import { appealRoutes } from './routes/appeals';
@@ -183,6 +184,7 @@ export function createApp() {
   humanRoutes(app);
   appealRoutes(app);
   searchRoutes(app);
+  agentRoutes(app);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   // Endereços da versão 1 continuam valendo, com os filtros que tinham.

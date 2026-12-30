@@ -22,7 +22,7 @@ export function homeRoutes(app: Hono<App>) {
             `select count(*) as n from availability a join users u on u.id = a.user_id
               where a.until > now() and a.starts_at <= now() and a.visibility = 'everyone' and not u.is_private
                 and (u.suspended_until is null or u.suspended_until < now())
-                and u.id is distinct from $1`,
+                and u.id is distinct from $1 and ($1::uuid is not null or not u.automated)`,
             [user?.id ?? null],
           )
         )?.n ?? 0,
