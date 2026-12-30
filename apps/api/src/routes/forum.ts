@@ -21,6 +21,7 @@ import {
   forbidden,
   int,
   notFound,
+  SHOWN,
   USER_CARD,
   writer,
   type App,
@@ -30,11 +31,11 @@ import { award, reverse } from '../xp';
 import { attach, IMAGES_OF } from './images';
 
 /** Comunidades cujo conteúdo a pessoa pode ler ($1 = usuário). */
-export const READABLE = `(c.deleted_at is null and (c.visibility = 'public' or exists
+export const READABLE = `(c.deleted_at is null and ${SHOWN('c.owner_id')} and (c.visibility = 'public' or exists
   (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active')) and not exists
   (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned'))`;
 export const NOT_BLOCKED = (author: string) =>
-  `not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = ${author})`;
+  `(${SHOWN(author)} and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = ${author}))`;
 
 interface Topic {
   id: number;
@@ -47,8 +48,9 @@ interface Topic {
 }
 async function topicAccess(db: Db, id: number, user: User | null) {
   const topic = await db.one<Topic>(
-    'select id, community_id, author_id, game_id, title, body, locked from topics where id = $1 and deleted_at is null',
-    [id],
+    `select id, community_id, author_id, game_id, title, body, locked from topics
+      where id = $2 and deleted_at is null and ${SHOWN('author_id')}`,
+    [user?.id ?? null, id],
   );
   if (!topic) throw notFound();
   const access = await communityAccess(db, { id: topic.community_id }, user);

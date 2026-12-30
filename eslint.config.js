@@ -26,6 +26,7 @@ export default ts.config(
         URL: 'readonly',
         URLSearchParams: 'readonly',
         fetch: 'readonly',
+        AbortSignal: 'readonly',
         setTimeout: 'readonly',
         performance: 'readonly',
         WebSocket: 'readonly',

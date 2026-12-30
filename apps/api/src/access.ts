@@ -1,7 +1,7 @@
 import { PERMISSIONS, ROOM, type NotificationCategory, type Permission } from '@lobby/shared';
 import type { Db } from './db';
 import { deliver, letters } from './push';
-import { after, ApiError, forbidden, notFound, type Ctx, type User } from './http';
+import { after, ApiError, forbidden, notFound, SHOWN, type Ctx, type User } from './http';
 
 export interface Community {
   id: string;
@@ -27,8 +27,8 @@ export async function communityAccess(
 ): Promise<Access> {
   const community = await db.one<Community>(
     `select id, slug, name, game_id, visibility, owner_id from communities
-      where ${'id' in ref ? 'id' : 'slug'} = $1 and deleted_at is null`,
-    ['id' in ref ? ref.id : ref.slug],
+      where ${'id' in ref ? 'id' : 'slug'} = $2 and deleted_at is null and ${SHOWN('owner_id')}`,
+    [user?.id ?? null, 'id' in ref ? ref.id : ref.slug],
   );
   if (!community) throw notFound();
   const m = user

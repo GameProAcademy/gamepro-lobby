@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { AgentsAdmin } from './agents-admin';
 import { AiAdmin } from '../ai';
 import { api, useApi, useSend, type Card, type AchievementRow, type Me } from '../api';
 import { Badge, useAchievementText } from '../celebrate';
@@ -65,6 +66,7 @@ export function Admin() {
     | 'games'
     | 'progression'
     | 'assistant'
+    | 'agents'
     | 'health'
     | 'auditLog'
   >();
@@ -88,6 +90,7 @@ export function Admin() {
                 'games',
                 'progression',
                 'assistant',
+                'agents',
                 'health',
                 'auditLog',
               ] as const)
@@ -103,6 +106,7 @@ export function Admin() {
       {at === 'games' && <GamesAdmin />}
       {at === 'progression' && <Progression />}
       {at === 'assistant' && <AiAdmin />}
+      {at === 'agents' && <AgentsAdmin />}
       {at === 'health' && <Health />}
       {at === 'auditLog' && <Load q={q}>{(d) => <AuditList events={d.audit} />}</Load>}
     </>
