@@ -7,7 +7,7 @@ create index users_automated on users (id) where automated;
 
 alter table platform
   add column agents_on boolean not null default true,
-  add column agents_day_usd numeric(6,2) not null default 7 check (agents_day_usd between 0 and 7),
+  add column agents_day_usd numeric(6,2) not null default 4 check (agents_day_usd between 0 and 4),
   -- Vazio até a primeira rodada, que marca sete dias.
   add column agents_until timestamptz;
 

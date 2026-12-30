@@ -1780,6 +1780,10 @@ try {
         p.on('close', (code) => (code ? bad(new Error(out)) : ok(out)));
       });
     assert.match(run({ ANTHROPIC_API_KEY: '' }), /nada a fazer/);
+    // Teto do dia atingido: a rodada nem começa.
+    await sql.query(`insert into agent_runs (cost_usd) values (4)`);
+    assert.match(await go(), /teto do dia/);
+    await sql.query('delete from agent_runs');
     const report = await go();
     console.log(report);
     const one = async (q, v) => (await sql.query(q, v)).rows[0];
