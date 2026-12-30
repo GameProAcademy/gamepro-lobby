@@ -25,7 +25,6 @@ import {
   forbidden,
   me,
   notFound,
-  SHOWN,
   USER_CARD,
   uuid,
   writer,
@@ -84,7 +83,7 @@ export const listLfg = (
        from lfg_sessions s join users u on u.id = s.host_id
       where (case when $6 then (s.host_id = $1 or exists (select 1 from lfg_applications a where a.session_id = s.id and a.user_id = $1))
              else s.status = 'open' and s.starts_at > now() - interval '1 hour' end)
-        and ${SHOWN('s.host_id')} and ($2::text is null or s.game_id = $2) and ($3::text is null or s.region = $3) and ($4::text is null or s.language = $4)
+        and ($2::text is null or s.game_id = $2) and ($3::text is null or s.region = $3) and ($4::text is null or s.language = $4)
         and ($5::text is null or s.mode = $5)
         and not exists (select 1 from blocks b where (b.blocker_id = $1 and b.blocked_id = s.host_id) or (b.blocker_id = s.host_id and b.blocked_id = $1))
       order by s.starts_at limit ${limit}`,
@@ -107,7 +106,7 @@ export const listEvents = (
     `select e.*, c.slug as community_slug, c.name as community, ${USER_CARD('u')} as host,
             exists (select 1 from event_participants p where p.event_id = e.id and p.user_id = $1) as joined
        from events e join users u on u.id = e.host_id left join communities c on c.id = e.community_id
-      where e.canceled_at is null and e.ends_at > now() and ${SHOWN('e.host_id')} and ($2::text is null or e.game_id = $2) and ($3::text is null or c.slug = $3)
+      where e.canceled_at is null and e.ends_at > now() and ($2::text is null or e.game_id = $2) and ($3::text is null or c.slug = $3)
         and (c.id is null or (c.deleted_at is null and (c.visibility = 'public' or exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active'))))
       order by e.starts_at limit ${limit}`,
     [user?.id ?? null, f.game ?? null, f.community ?? null],

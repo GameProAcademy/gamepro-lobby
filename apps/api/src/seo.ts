@@ -13,7 +13,12 @@ export async function publicPage(c: Ctx): Promise<Response> {
         [id],
       )
     : undefined;
-  if (!t) return page;
+  if (!t) {
+    // Apagado, privado ou de conta automática: abre para as pessoas, mas não entra em buscador.
+    const res = new Response(page.body, page);
+    res.headers.set('x-robots-tag', 'noindex');
+    return res;
+  }
   const description = t.body.replace(/\s+/g, ' ').slice(0, 180);
   const meta = (name: string, value: string) => (el: Element) => {
     const prop = name.startsWith('og:') ? 'property' : 'name';

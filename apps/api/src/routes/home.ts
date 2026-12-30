@@ -13,6 +13,8 @@ export function homeRoutes(app: Hono<App>) {
     const db = c.get('db');
     const people = user ? await listPlayers(db, user, {}, 6) : null;
     return c.json({
+      // A página de visitante avisa que parte do movimento vem de contas automáticas do teste.
+      beta: Boolean(await db.one('select 1 as ok from users where automated limit 1')),
       players: people?.players ?? [],
       availability: people?.mine ?? null,
       // Só o número, sem dizer quem: é o que um visitante vê. Quem está visível só para amigos não conta.
@@ -22,7 +24,7 @@ export function homeRoutes(app: Hono<App>) {
             `select count(*) as n from availability a join users u on u.id = a.user_id
               where a.until > now() and a.starts_at <= now() and a.visibility = 'everyone' and not u.is_private
                 and (u.suspended_until is null or u.suspended_until < now())
-                and u.id is distinct from $1 and ($1::uuid is not null or not u.automated)`,
+                and u.id is distinct from $1`,
             [user?.id ?? null],
           )
         )?.n ?? 0,

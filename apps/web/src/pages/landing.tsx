@@ -695,13 +695,16 @@ function GameWall() {
 function Live() {
   const l = useL();
   const t = useT();
-  const { data } = useApi<{ topics: TopicCard[]; communities: CommunityCard[]; events: EventCard[] }>(
-    '/api/home',
-  );
+  const { data } = useApi<{
+    beta: boolean;
+    topics: TopicCard[];
+    communities: CommunityCard[];
+    events: EventCard[];
+  }>('/api/home');
   if (!data || !(data.topics.length + data.communities.length + data.events.length)) return null;
   return (
     <section className="wrap">
-      <Copy title={l('liveTitle')} />
+      <Copy title={l('liveTitle')} text={data.beta ? l('liveBeta') : undefined} />
       <div className="mt-7 grid items-start gap-6 lg:grid-cols-2">
         {data.topics.length > 0 && (
           <div className="min-w-0">

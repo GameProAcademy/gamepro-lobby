@@ -71,10 +71,6 @@ export function int(value: string | undefined): number {
 /** Efeitos em tempo real só depois do commit e sem atrasar a resposta. */
 export const after = (c: Ctx, fn: () => Promise<unknown>) => void c.get('after').push(fn);
 
-/** Quem visita sem conta não vê o que as contas automáticas do teste fizeram ($1 = quem vê). */
-export const SHOWN = (author: string) =>
-  `($1::uuid is not null or not exists (select 1 from users z where z.id = ${author} and z.automated))`;
-
 export const USER_CARD = (u: string) =>
   `json_build_object('id', ${u}.id, 'handle', ${u}.handle, 'name', ${u}.display_name, 'avatar', ${u}.avatar_url,
     'level', coalesce((select level from user_progress up where up.user_id = ${u}.id), 1))`;

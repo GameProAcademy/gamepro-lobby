@@ -333,6 +333,13 @@ export const LANDING = {
     'Pasando en el Lobby',
     'En ce moment dans le Lobby',
   ],
+  liveBeta: [
+    'O Lobby está em teste beta: parte do movimento vem de contas automáticas.',
+    'O Lobby está em teste beta: parte do movimento vem de contas automáticas.',
+    'The Lobby is in beta: part of the activity comes from automated accounts.',
+    'El Lobby está en beta: parte del movimiento viene de cuentas automáticas.',
+    'Le Lobby est en bêta : une partie de l’activité vient de comptes automatiques.',
+  ],
   faqTitle: [
     'Antes de entrar',
     'Antes de entrar',
