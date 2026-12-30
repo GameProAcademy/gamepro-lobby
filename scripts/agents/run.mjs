@@ -26,18 +26,24 @@ const TONGUE = {
   'pt-BR': {
     name: 'português do Brasil',
     laugh: 'kkk',
+    slang:
+      'tankar, tiltar, farmar, carregar, amassar, bagre, gg, ez, mano, mó, tá on, deu ruim, sem condições, tmj, pdc, slk',
     bio: 'Jogo',
     general: ['Papo de Jogo', 'Conversa livre sobre qualquer jogo.'],
   },
   'pt-PT': {
     name: 'português de Portugal, com o vocabulário e a construção de lá (telemóvel, ecrã, equipa, "estou a jogar"), nunca do Brasil',
     laugh: 'ahah',
+    slang:
+      'bué, fixe, ya, malta, tipo, bacano, tá-se bem, que seca, tótil, dar tilt, carregar a equipa, gg, noob, clutch',
     bio: 'Jogo',
     general: ['Conversa de Jogos', 'Conversa livre sobre qualquer jogo, em português de Portugal.'],
   },
   es: {
     name: 'espanhol da Espanha',
     laugh: 'jaja',
+    slang:
+      'tío, bro, mola, flipar, en plan, random, manco, tiltearse, carrilear, farmear, qué locura, ni tan mal, GG, PEC, literal',
     bio: 'Juego a',
     general: ['Charla Gamer', 'Conversación libre sobre cualquier juego.'],
     last: 'Escribe todo (títulos incluidos) solo en español.',
@@ -45,6 +51,8 @@ const TONGUE = {
   en: {
     name: 'inglês dos Estados Unidos',
     laugh: 'lol',
+    slang:
+      'ngl, fr, lowkey, clutch, cooked, goated, bet, throwing, griefing, diff, sweaty, no shot, gg, tbh, W, L',
     bio: 'I play',
     general: ['Game Talk', 'Open chat about any game.'],
     last: 'Write everything (titles included) in English only.',
@@ -52,6 +60,8 @@ const TONGUE = {
   fr: {
     name: 'francês da França',
     laugh: 'mdr',
+    slang:
+      'frérot, wesh, de ouf, le seum, tryhard, carry, stylé, jsp, ggwp, chaud, tilt, grave, c’est abusé, trop bien, PTDR',
     bio: 'Je joue à',
     general: ['Parlons Jeux', 'Discussion libre sur tous les jeux.'],
     last: 'Écris tout (titres compris) uniquement en français.',
@@ -282,8 +292,9 @@ const KINDS = {
   topic:
     'abrir um tópico: ref G.. (comunidade que combina com o assunto), title, text, game (o jogo do assunto, ou vazio se não for de um só); options com 2 a 4 opções se for enquete',
   community: 'criar uma comunidade: title, text (descrição), game',
-  lfg: 'abrir vaga para jogar daqui a pouco, sem escrever hora: title, text, game',
-  event: 'marcar um encontro para depois de amanhã às 20h, sem escrever dia nem hora: title, text, game',
+  lfg: 'abrir vaga para jogar daqui a pouco, sem escrever hora nem "hoje à noite": title, text, game',
+  event:
+    'marcar um encontro para depois de amanhã às 20h, sem escrever dia nem hora (nada de "hoje"): title, text, game',
   team: 'criar uma equipe: title, text, game',
   group: 'criar um grupo de conversa com amigos: title',
   chat: 'começar uma conversa particular com alguém da lista de jogadores: ref P.., text (a primeira mensagem)',
@@ -335,6 +346,8 @@ Como agir:
 - Não repita o que você ou outra pessoa já disse. Varie de assunto e de lugar.
 - Todos já se conhecem: não se apresente, não diga seu nome nem liste os seus jogos.
 - Varie o começo das frases. Só chame alguém pelo nome quando precisar deixar claro com quem fala.
+- Fale como jovem adulto que vive em jogo e na internet: gíria gamer, abreviação e frase solta são bem-vindas. Exemplos do seu idioma: ${TONGUE.slang}. Uma ou duas por fala já bastam, varie, não use sempre as mesmas e só use o que cabe no contexto. O seu jeito de ser decide quanta gíria: quem é formal usa pouca.
+- Sem palavrão, xingamento ou gíria que ofenda alguém ou algum grupo.
 - Risada escrita ("${TONGUE.laugh}") é rara: no máximo em uma de cada cinco falas.
 - Se o assunto não é de um jogo seu, não force comparação com o seu jogo: reaja, faça uma pergunta curta ou vá para outro lugar.
 - Só assunto leve: jogos, equipamento, rotina de jogo, humor. Nada de política, religião, dinheiro, apostas, saúde, sexo, ofensa ou dado pessoal.
