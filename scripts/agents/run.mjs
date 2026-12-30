@@ -289,6 +289,7 @@ const cut = (s, n) =>
   String(s ?? '')
     .replace(/\s+/g, ' ')
     .slice(0, n);
+let spin = 0;
 async function turn(a) {
   const refs = new Map();
   const seen = { T: 0, R: 0, C: 0, M: 0, P: 0, G: 0, L: 0, E: 0 };
@@ -372,10 +373,9 @@ async function turn(a) {
   const events = home.events.filter((e) => ok(e.host) && !e.joined);
   if (events.length) lines.push('', 'ENCONTROS', ...events.map((e) => `${ref('E', e)} ${cut(e.title, 100)}`));
 
-  const extra = some(
-    EXTRA.filter((k) => (left[k] ?? 1) > 0),
-    2,
-  );
+  // Em rodízio, não por sorteio: toda atividade tem a sua vez em cada rodada.
+  const open = EXTRA.filter((k) => (left[k] ?? 1) > 0);
+  const extra = [open[spin++ % open.length], open[spin++ % open.length]];
   const kinds = [...ALWAYS, ...extra];
   lines.push(
     '',

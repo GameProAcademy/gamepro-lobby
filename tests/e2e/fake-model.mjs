@@ -46,8 +46,8 @@ export function startModel(port) {
       people: refs('P').slice(0, 2),
     });
     const turn = calls++;
-    // Uma das duas ações extras e duas das nove de sempre, em rodízio: em poucos turnos, todas aparecem.
-    const actions = [kinds.at(-1 - (turn % 2)), kinds[(turn * 2) % 9], kinds[(turn * 2 + 1) % 9]].map(action);
+    // As duas ações extras e uma das nove de sempre, em rodízio: em poucos turnos, todas aparecem.
+    const actions = [kinds.at(-1), kinds.at(-2), kinds[turn % 9]].map(action);
     const okSchema = out?.format?.type === 'json_schema';
     res.writeHead(okSchema ? 200 : 400, { 'content-type': 'application/json' });
     res.end(
@@ -58,6 +58,8 @@ export function startModel(port) {
     );
   });
   return new Promise((r) =>
-    server.listen(port, () => r({ seen, url: `http://localhost:${port}`, close: () => server.close() })),
+    server
+      .unref()
+      .listen(port, () => r({ seen, url: `http://localhost:${port}`, close: () => server.close() })),
   );
 }
