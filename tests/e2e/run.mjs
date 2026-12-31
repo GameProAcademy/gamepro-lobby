@@ -1830,6 +1830,7 @@ try {
           ANTHROPIC_URL: model.url,
           ANTHROPIC_API_KEY: 'teste',
           ROUNDS: '3',
+          TOLD_UNTIL: '2100-01-01T00:00:00Z',
           ...extra,
         },
         encoding: 'utf8',
@@ -1846,6 +1847,7 @@ try {
             ANTHROPIC_URL: model.url,
             ANTHROPIC_API_KEY: 'teste',
             ROUNDS: '3',
+            TOLD_UNTIL: '2100-01-01T00:00:00Z',
             ...extra,
           },
         });
@@ -1870,8 +1872,36 @@ try {
         c as (insert into conversations (kind, dm_key) values ('dm', 'teste-particular') returning id),
         m as (insert into conversation_members (conversation_id, user_id) select c.id, x.id from c, (select id from a union all select id from b) x)
       insert into messages (conversation_id, author_id, client_id, body) select c.id, b.id, gen_random_uuid(), 'segredo-da-alice' from c, b`);
+    // Uma pessoa avisada responde num tópico de uma delas; outra, cadastrada depois do aviso, também escreve.
+    const asked = await one(
+      `insert into replies (topic_id, author_id, body)
+         select t.id, (select id from users where handle = 'alice'), 'alice quer saber a sens de voces'
+           from topics t join users u on u.id = t.author_id where u.automated order by t.id desc limit 1 returning topic_id, created_at`,
+    );
+    await sql.query(
+      `with n as (insert into users (iss, sub, handle, display_name, locale, created_at)
+        values ('teste', 'novata', 'novata', 'Novata', 'pt-BR', '2101-01-01') returning id)
+      insert into replies (topic_id, author_id, body) select $1, id, 'fala-de-quem-nao-foi-avisada' from n`,
+      [asked.topic_id],
+    );
     // Segunda rodada: a primeira deixa pedidos, convites e candidatos para resolver.
+    const second = model.seen.prompts.length;
     await go({ LOCALE: 'pt-BR' });
+    const read = model.seen.prompts.slice(second);
+    assert.ok(
+      read.some((p) => p.includes('alice quer saber a sens')),
+      'ninguém viu a resposta da pessoa',
+    );
+    assert.ok(
+      read.some((p) => /^P\d+ .*alice/im.test(p)),
+      'a pessoa não aparece entre os jogadores',
+    );
+    assert.ok(!read.some((p) => p.includes('fala-de-quem-nao-foi-avisada')), 'leu quem não foi avisada');
+    const pending = await one(
+      `select count(*)::int as n from friendships f join users p on p.handle = 'alice' and p.id in (f.user_a, f.user_b)
+         join users a on a.id = f.requested_by and a.automated`,
+    );
+    assert.ok(pending.n <= 4, `pedidos de amizade demais: ${pending.n}`);
     const did = (await sql.query('select detail from agent_runs')).rows.flatMap((r) =>
       Object.keys(r.detail.actions),
     );
@@ -1922,11 +1952,18 @@ try {
     const wrote = `select body from messages m join users u on u.id = m.author_id where u.automated union all
                    select body from replies r join users u on u.id = r.author_id where u.automated`;
     assert.equal(
-      (await one(`select count(*)::int as n from (${wrote}) x where body ~* 'https?:|não sou um bot'`)).n,
+      (await one(`select count(*)::int as n from (${wrote}) x where body ~* 'https?:|sou um bot'`)).n,
       0,
     );
     assert.ok(!model.seen.prompts.some((p) => p.includes('segredo-da-alice')), 'leu conversa particular');
-    assert.ok(model.seen.systems.every((s) => /conta automática/.test(s)));
+    assert.ok(
+      model.seen.systems.every(
+        (s) =>
+          /todos os outros participantes são pessoas/i.test(s) &&
+          !/teste beta/.test(s) &&
+          /nunca diga que é humano/.test(s),
+      ),
+    );
     // Dia de outro idioma: outra turma, outros nomes, e nada do que as brasileiras escreveram entra na conversa.
     const from = model.seen.prompts.length;
     await go({ LOCALE: 'fr' });
