@@ -7,6 +7,8 @@ export interface Env {
   OIDC_CLIENT_ID: string;
   /** `sub` do GamePro ID (separados por vírgula) que entram como super_admin do Lobby. */
   SUPER_ADMIN_SUBS: string;
+  /** "on": o GamePro ID aceita a foto enviada pelo Lobby. Senão, o botão leva à página da conta. */
+  PHOTO_UPLOAD?: string;
   FOUNDER_UNTIL: string;
   INDEXABLE?: string;
   /** Commit publicado; o smoke espera por ele. */

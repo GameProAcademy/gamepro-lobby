@@ -1,6 +1,8 @@
 import {
   ACHIEVEMENTS,
+  countsForMedal,
   levelForXp,
+  medalsFor,
   tierForLevel,
   XP_RULES,
   type Achievement,
@@ -100,7 +102,7 @@ export async function metrics(db: Db, env: Env, userId: string): Promise<Record<
 }
 
 async function unlock(db: Db, env: Env, userId: string): Promise<void> {
-  const have = new Set(
+  const have = new Set<string>(
     (
       await db.q<{ id: string }>('select achievement_id as id from achievement_unlocks where user_id = $1', [
         userId,
@@ -108,8 +110,10 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
     ).map((r) => r.id),
   );
   if (have.size === ACHIEVEMENTS.length) return;
-  const pending = (await achievements(db)).filter((a) => a.active && !have.has(a.id));
+  const all = await achievements(db);
+  const pending = all.filter((a) => a.active && !have.has(a.id));
   const m = await metrics(db, env, userId);
+  let news = false;
   for (const a of pending) {
     if ((m[a.metric] ?? 0) < a.goal) continue;
     const row = await db.one(
@@ -117,6 +121,8 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
       [userId, a.id],
     );
     if (!row) continue;
+    have.add(a.id);
+    news = true;
     await celebrate(db, userId, 'achievement', { id: a.id, xp: a.xp, rarity: a.rarity, goal: a.goal });
     // Também fica na central de avisos, para quem não viu o popup. Sem som: a comemoração já aparece na tela.
     await db.q(
@@ -128,6 +134,18 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
     );
     if (a.xp) await credit(db, userId, 'achievement', a.id, a.xp);
   }
+  if (!news) return;
+  const goals = all.filter((a) => a.active && countsForMedal(a.id, have));
+  const medal = medalsFor(goals.filter((a) => have.has(a.id)).length, goals.length);
+  const before = await db.one<{ medal: number }>('select medal from user_progress where user_id = $1', [
+    userId,
+  ]);
+  await db.q('update user_progress set achievements = $2, medal = greatest(medal, $3) where user_id = $1', [
+    userId,
+    have.size,
+    medal,
+  ]);
+  if (medal > (before?.medal ?? 0)) await celebrate(db, userId, 'medal', { medal });
 }
 
 /** Conquistas com os ajustes da administração por cima do padrão. */

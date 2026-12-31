@@ -1,3 +1,4 @@
+import { countsForMedal, medalsFor } from '@lobby/shared';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -1289,6 +1290,111 @@ describe('central de chat, avisos, progresso e jogos', () => {
   });
 });
 
+describe('ranking geral, medalhas e foto', () => {
+  const ranking = async (cookie: string, q = '') =>
+    (await call(cookie, 'GET', `/api/ranking${q}`)).body as { rows: Json[]; me: Json; more: boolean };
+
+  it('ordena por XP, conquistas ou medalhas; privado e suspenso ficam fora', async () => {
+    const before = (await sql.query('select user_id, xp, achievements, medal from user_progress')).rows;
+    const set = (id: string, xp: number, n: number, medal: number) =>
+      sql.query('update user_progress set xp = $2, achievements = $3, medal = $4 where user_id = $1', [
+        id,
+        xp,
+        n,
+        medal,
+      ]);
+    await set(A.id, 90_000, 5, 0);
+    await set(B.id, 80_000, 9, 3);
+    await set(C.id, 70_000, 7, 1);
+    const top = async (by: string) =>
+      (await ranking(alice, `?by=${by}`)).rows.slice(0, 3).map((r) => r.card.id as string);
+    expect(await top('xp')).toEqual([A.id, B.id, C.id]);
+    expect(await top('achievements')).toEqual([B.id, C.id, A.id]);
+    expect(await top('medals')).toEqual([B.id, C.id, A.id]);
+    expect(await top('nada')).toEqual([A.id, B.id, C.id]);
+    const page = await ranking(alice, '?by=medals');
+    expect(page.me).toMatchObject({ place: 3, achievements: 5 });
+    expect(page.rows[0]?.card.medal).toBe(3);
+    await sql.query('update users set is_private = true where id = $1', [B.id]);
+    expect((await ranking(alice)).rows.map((r) => r.card.id)).not.toContain(B.id);
+    // Quem é privado vê o próprio lugar.
+    expect((await ranking(bruno)).me.place).toBe(2);
+    await sql.query(
+      `update users set is_private = false, suspended_until = now() + interval '1 day' where id = $1`,
+      [B.id],
+    );
+    expect((await ranking(alice)).rows.map((r) => r.card.id)).not.toContain(B.id);
+    await sql.query('update users set suspended_until = null where id = $1', [B.id]);
+    for (const p of before) await set(p.user_id, p.xp, p.achievements, p.medal);
+    expect((await call('', 'GET', '/api/ranking')).status).toBe(401);
+  });
+  it('medalha: mais da metade das conquistas, com Membro Fundador só para quem o tem', () => {
+    expect([0, 5, 6, 7, 8, 9, 10].map((n) => medalsFor(n, 10))).toEqual([0, 0, 1, 2, 2, 3, 4]);
+    expect(medalsFor(6, 11)).toBe(1);
+    expect(medalsFor(0, 0)).toBe(0);
+    expect(countsForMedal('founding_member', new Set())).toBe(false);
+    expect(countsForMedal('founding_member', new Set(['founding_member']))).toBe(true);
+  });
+  it('a contagem de conquistas acompanha as conquistas; passar da metade dá medalha, uma vez', async () => {
+    const off = await sql.query(
+      `select p.user_id from user_progress p where p.achievements <> (select count(*) from achievement_unlocks a where a.user_id = p.user_id)`,
+    );
+    expect(off.rows).toEqual([]);
+    const { cookie } = await login('dora');
+    const D = (await call(cookie, 'GET', '/api/me')).body.user as Json;
+    // Falta uma para passar da metade: completar o perfil fecha a conta.
+    await sql.query(
+      `insert into achievement_unlocks select $1, x from unnest(array['social_player','first_topic','talker','game_explorer','founding_member']) x on conflict do nothing`,
+      [D.id],
+    );
+    await sql.query(`delete from achievement_unlocks where user_id = $1 and achievement_id = 'first_step'`, [
+      D.id,
+    ]);
+    await call(cookie, 'PATCH', '/api/me', {
+      bio: 'Uma biografia longa o bastante.',
+      games: [{ gameId: 'cs2' }],
+    });
+    expect((await call(cookie, 'GET', '/api/me')).body.user.medal).toBe(1);
+    const pops = await sql.query(`select payload from celebrations where user_id = $1 and kind = 'medal'`, [
+      D.id,
+    ]);
+    expect(pops.rows).toEqual([{ payload: { medal: 1 } }]);
+  });
+  it('foto: busca no GamePro ID, acompanha troca e remoção, e aviso falso não muda nada', async () => {
+    const id = (await call(alice, 'GET', '/api/me')).body.user.gamepro_id as string;
+    const mine = async () => (await call(alice, 'GET', '/api/me')).body.user.avatar as string | null;
+    const poke = (body: unknown) =>
+      app.request(
+        `${ORIGIN}/auth/profile-changed`,
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+        env,
+        ctx,
+      );
+    oidc.setPhoto(id, 'um');
+    const saved = (await call(alice, 'POST', '/api/me/photo', {})).body.avatar as string;
+    expect(saved).toMatch(new RegExp(`^${oidc.issuer}/avatars/${id}\\.webp\\?v=[0-9a-f]{16}$`));
+    expect(await mine()).toBe(saved);
+    // Mudou em outra plataforma: o aviso do GamePro ID faz o Lobby conferir.
+    oidc.setPhoto(id, 'dois');
+    expect((await poke({ gamepro_id: id })).status).toBe(204);
+    const second = await mine();
+    expect(second).not.toBe(saved);
+    for (const bad of [{}, { gamepro_id: '../../x' }, { gamepro_id: 'zzzzzz' }, null])
+      expect((await poke(bad)).status).toBe(204);
+    expect(await mine()).toBe(second);
+    // Fora do ar não apaga a foto.
+    const issuer = env.OIDC_ISSUER;
+    env.OIDC_ISSUER = 'http://127.0.0.1:9';
+    expect((await call(alice, 'POST', '/api/me/photo', {})).status).toBe(502);
+    env.OIDC_ISSUER = issuer;
+    expect(await mine()).toBe(second);
+    oidc.setPhoto(id, null);
+    expect((await call(alice, 'POST', '/api/me/photo', {})).body.avatar).toBeNull();
+    expect(await mine()).toBeNull();
+    expect((await call('', 'POST', '/api/me/photo', {})).status).toBe(401);
+  });
+});
+
 describe('grupos, cargos e ranking da comunidade', () => {
   it('grupo: chama gente, sai na hora e perde o acesso; DM não tem saída', async () => {
     const id = (await call(alice, 'POST', '/api/conversations', { userIds: [B.id], name: 'Trio de treino' }))
@@ -2077,7 +2183,6 @@ describe('administração e privacidade', () => {
       ['/forum?game=cs2', '/discussions?game=cs2'],
       ['/lfg', '/play/matches'],
       ['/messages', '/chat'],
-      ['/ranking', '/progress/ranking'],
       ['/achievements', '/progress/achievements'],
     ]) {
       const { res } = await call('', 'GET', from ?? '');

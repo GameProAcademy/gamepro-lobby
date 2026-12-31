@@ -1,4 +1,4 @@
-import { tierForLevel, type Rarity } from '@lobby/shared';
+import { MEDALS, tierForLevel, type Rarity } from '@lobby/shared';
 import {
   CalendarCheck,
   Castle,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { use, useEffect, useState } from 'react';
 import { api, useApi, type Celebration } from './api';
+import { Medal } from './ui';
 import { catalog, hasKey, LocaleContext, translate, useT } from './i18n';
 
 const ICONS = {
@@ -131,20 +132,29 @@ export function Celebrations() {
 
   const p = now.payload;
   const tier = tierForLevel(p.level ?? 1);
+  const medal = now.kind === 'medal' ? MEDALS[(p.medal ?? 1) - 1] : undefined;
   const [name, about] =
     now.kind === 'achievement'
       ? words(p.id ?? '', p.goal)
       : now.kind === 'level'
         ? [`${t('level')} ${p.level}`, t(`t_${tier.id}`)]
-        : ['', ''];
+        : medal
+          ? [t(`m_${medal.id}`), t(`m_${medal.id}_how`)]
+          : ['', ''];
   const color =
     now.kind === 'achievement' && p.rarity !== 'common'
       ? RARITY[p.rarity ?? 'common']
       : now.kind === 'level' && tier.id !== 'rookie'
         ? tier.color
-        : '#a4ee65';
+        : (medal?.color ?? '#a4ee65');
   const heading = t(
-    now.kind === 'achievement' ? 'popAchievement' : now.kind === 'level' ? 'popLevel' : 'popXp',
+    now.kind === 'achievement'
+      ? 'popAchievement'
+      : now.kind === 'level'
+        ? 'popLevel'
+        : medal
+          ? 'popMedal'
+          : 'popXp',
   ).replace('{n}', String(p.amount ?? 0));
   const reason = `x_${p.action}`;
   return (
@@ -161,6 +171,7 @@ export function Celebrations() {
       style={{ borderColor: color, boxShadow: `0 18px 60px -18px ${color}` }}
     >
       {now.kind === 'achievement' && <Badge id={p.id ?? ''} rarity={p.rarity ?? 'common'} color={color} />}
+      {medal && <Medal n={p.medal ?? 1} size={52} />}
       {now.kind === 'level' && (
         <span
           className="hex grid h-[60px] w-14 shrink-0 place-items-center font-display text-xl font-bold text-ink"

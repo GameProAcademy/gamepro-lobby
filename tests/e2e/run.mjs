@@ -40,6 +40,7 @@ const vars = {
   TURNSTILE_SITEKEY: '0x4AAAAAAAteste',
   KLIPY_KEY: 'chavedeteste',
   GIFS: 'all',
+  PHOTO_UPLOAD: 'on',
   VAPID_KEY: execFileSync('node', ['scripts/vapid.mjs'], { encoding: 'utf8' }),
 };
 const worker = spawn(
@@ -309,7 +310,7 @@ try {
   });
   await it('time: abre vaga, candidato é aceito', async () => {
     await alice.goto(`${ORIGIN}/play/matches`);
-    await alice.getByRole('button', { name: 'Abrir vaga' }).click();
+    await alice.getByRole('button', { name: 'Abrir vaga' }).first().click();
     const dlg = alice.getByRole('dialog');
     await field(dlg, 'Título').fill('Premier 18k, falta um suporte');
     await dlg.getByRole('button', { name: 'Abrir vaga' }).click();
@@ -477,6 +478,47 @@ try {
     await bruno.goto(`${ORIGIN}/events`);
     await bruno.locator('main ul img[src^="/media/"]').first().waitFor();
     await bruno.screenshot({ path: `${SHOTS}/eventos-390.png` });
+  });
+  await it('foto do GamePro ID trocada no Lobby, medalha ao lado dela e ranking geral', async () => {
+    await alice.goto(`${ORIGIN}/settings`);
+    const box = alice.getByRole('region', { name: 'Foto do perfil' });
+    await box.locator('img[src^="data:image/svg"]').waitFor();
+    await box.locator('input[type=file]').setInputFiles('apps/api/test/fixtures/gps.webp');
+    await alice.getByText('Foto trocada em todas as plataformas.').waitFor();
+    await box.locator('img[src*="/avatars/Gpalic.webp?v="]').waitFor();
+    await alice.waitForFunction(() =>
+      [...document.querySelectorAll('header img[src*="/avatars/"]')].some(
+        (i) => i.complete && i.naturalWidth,
+      ),
+    );
+    await alice.screenshot({ path: `${SHOTS}/foto.png` });
+    await box.getByRole('button', { name: 'Remover foto' }).click();
+    await box.locator('img[src^="data:image/svg"]').waitFor();
+    // A medalha aparece ao lado da foto em qualquer tela.
+    await sql.query(
+      `update user_progress set medal = 2, achievements = 8 where user_id = (select id from users where handle = 'alice')`,
+    );
+    await alice.goto(`${ORIGIN}/`);
+    await alice.locator('aside').first().getByRole('link', { name: 'Ranking' }).click();
+    const medal = alice.locator('header').getByRole('img', { name: 'Medalha: Prata' });
+    const [m, p] = [await medal.boundingBox(), await alice.locator('header .hex').first().boundingBox()];
+    // No canto de baixo da foto, à direita, e inteira dentro da tela.
+    assert.ok(
+      m.x > p.x + p.width / 3 && m.y > p.y + p.height / 3 && m.y < p.y + p.height,
+      JSON.stringify([m, p]),
+    );
+    await alice.getByRole('button', { name: 'Medalhas' }).click();
+    const first = alice.locator('#main table').last().locator('tbody tr').first();
+    await first.getByText('@alice').waitFor();
+    assert.equal(await first.getByRole('img', { name: /^Medalha: (Bronze|Prata)$/ }).count(), 3);
+    await alice.screenshot({ path: `${SHOTS}/ranking.png`, fullPage: true });
+    await alice.getByRole('button', { name: 'Por período e jogo' }).click();
+    await alice.getByRole('button', { name: 'Semana' }).waitFor();
+    // Endereço antigo do ranking.
+    await alice.goto(`${ORIGIN}/progress/ranking`);
+    await alice.waitForURL(`${ORIGIN}/ranking`);
+    await alice.goto(`${ORIGIN}/progress`);
+    await alice.screenshot({ path: `${SHOTS}/progresso-medalhas.png`, fullPage: true });
   });
   await it('grupo entre amigos, cargo com permissões e ranking da comunidade', async () => {
     // Pedido e aceite aparecem na outra tela sem recarregar.
@@ -658,7 +700,15 @@ try {
   await it('navegação: três áreas, central de Chat com três abas e endereços antigos preservados', async () => {
     await alice.goto(ORIGIN);
     const menu = alice.locator('aside').first();
-    for (const name of ['Início', 'Jogar Junto', 'Chat', 'Comunidades', 'Assistir Juntos', 'Eventos'])
+    for (const name of [
+      'Início',
+      'Jogar Junto',
+      'Chat',
+      'Comunidades',
+      'Assistir Juntos',
+      'Eventos',
+      'Ranking',
+    ])
       await menu.getByRole('navigation', { name: 'Lobby' }).getByRole('link', { name }).waitFor();
     for (const name of ['Meu perfil', 'Amigos', 'Meu progresso', 'Notificações', 'Configurações'])
       await menu.getByRole('navigation', { name: 'Minha área' }).getByRole('link', { name }).waitFor();
@@ -667,7 +717,6 @@ try {
       ['/lfg', '/play/matches'],
       ['/messages', '/chat'],
       ['/achievements', '/progress/achievements'],
-      ['/ranking', '/progress/ranking'],
     ]) {
       const res = await fetch(ORIGIN + from, { redirect: 'manual' });
       assert.equal(res.status, 301, from);
@@ -1467,7 +1516,7 @@ try {
           '/friends',
           '/progress',
           '/progress/achievements',
-          '/progress/ranking',
+          '/ranking',
           '/progress/history',
           '/assistant',
           '/settings',
@@ -1548,7 +1597,7 @@ try {
     '/friends',
     '/progress',
     '/progress/achievements',
-    '/progress/ranking',
+    '/ranking',
     '/progress/history',
     '/notifications',
     '/assistant',
@@ -1803,7 +1852,7 @@ try {
         let out = '';
         p.stdout.on('data', (d) => (out += d));
         p.stderr.on('data', (d) => (out += d));
-        p.on('close', (code) => (code ? bad(new Error(out)) : ok(out)));
+        p.on('close', (code, signal) => (code === 0 ? ok(out) : bad(new Error(`${signal ?? code} ${out}`))));
       });
     assert.match(run({ ANTHROPIC_API_KEY: '' }), /nada a fazer/);
     // Teto do dia atingido: a rodada nem começa.

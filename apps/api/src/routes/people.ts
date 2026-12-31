@@ -19,6 +19,7 @@ import {
   type App,
   type Ctx,
 } from '../http';
+import { syncPhoto, syncPhotoLater } from '../photo';
 import { achievements, award, metrics, rules } from '../xp';
 import type { Db } from '../db';
 import { handOver } from './teams';
@@ -46,15 +47,30 @@ async function unfriend(c: Ctx, db: Db, a: string, b: string): Promise<void> {
   refreshPair(c, a, b);
 }
 
+const RANKING_PAGE = 50;
+/** Colunas de cada ordem, da mais importante para o desempate. Nível sai do XP, então a ordem é a mesma. */
+const RANKINGS = {
+  xp: ['xp', 'achievements'],
+  achievements: ['achievements', 'xp'],
+  medals: ['medal', 'achievements', 'xp'],
+} as const;
+
 export function peopleRoutes(app: Hono<App>) {
   app.get('/api/me', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ user: null });
     const db = c.get('db');
-    const row = await db.one<{ xp: number; level: number; stale: boolean }>(
-      `select u.last_seen_at < now() - interval '1 hour' as stale, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.locale, u.presence, u.gamepro_id,
+    const row = await db.one<{
+      id: string;
+      gamepro_id: string | null;
+      xp: number;
+      level: number;
+      stale: boolean;
+      away: boolean;
+    }>(
+      `select u.last_seen_at < now() - interval '1 hour' as stale, u.last_seen_at < now() - interval '12 hours' as away, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.locale, u.presence, u.gamepro_id,
               u.is_private, u.dm_policy, u.ai_enabled, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
-              coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level,
+              coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level, coalesce(p.medal, 0) as medal,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
               (select count(*) from conversation_members cm join conversations v on v.id = cm.conversation_id and v.kind in ('dm','group') and v.deleted_at is null
                  left join read_states rs on rs.conversation_id = v.id and rs.user_id = u.id
@@ -66,7 +82,8 @@ export function peopleRoutes(app: Hono<App>) {
       [user.id],
     );
     if (!row) throw notFound();
-    const { stale, ...data } = row;
+    const { stale, away, ...data } = row;
+    if (away) syncPhotoLater(c, row);
     // Chave de uso no navegador, como o KLIPY exige; só chega a quem entrou.
     const gifs = (c.env.GIFS === 'all' || user.staff_role) && c.env.KLIPY_KEY ? c.env.KLIPY_KEY : null;
     // A sessão dura dias: sem isto, "último acesso" seria só o último login.
@@ -75,6 +92,8 @@ export function peopleRoutes(app: Hono<App>) {
       user: {
         ...data,
         gifs,
+        identity: c.env.OIDC_ISSUER,
+        photoUpload: c.env.PHOTO_UPLOAD === 'on',
         gifsSoon: !gifs && Boolean(c.env.KLIPY_KEY),
         xpFloor: xpForLevel(row.level),
         xpNext: xpForLevel(row.level + 1),
@@ -82,6 +101,17 @@ export function peopleRoutes(app: Hono<App>) {
     });
   });
 
+  // A foto foi trocada ou removida no GamePro ID: busca a versão nova agora.
+  app.post('/api/me/photo', async (c) => {
+    const user = await writer(c);
+    const db = c.get('db');
+    const row = await db.one<{ gamepro_id: string | null }>('select gamepro_id from users where id = $1', [
+      user.id,
+    ]);
+    const avatar = await syncPhoto(c.env, db, { id: user.id, gamepro_id: row?.gamepro_id ?? null });
+    if (avatar === undefined) throw new ApiError(502, 'identity_unavailable');
+    return c.json({ avatar });
+  });
   app.patch('/api/me', async (c) => {
     const user = await writer(c);
     const p = await body(c, input.profile);
@@ -323,7 +353,7 @@ export function peopleRoutes(app: Hono<App>) {
     const viewer = c.get('user');
     const u = await db.one<{ id: string; is_private: boolean; presence: string; xp: number; level: number }>(
       `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.country, u.locale, u.gamepro_id, u.is_private,
-              u.presence, u.created_at, coalesce(p.xp,0) as xp, coalesce(p.level,1) as level
+              u.presence, u.created_at, coalesce(p.xp,0) as xp, coalesce(p.level,1) as level, coalesce(p.medal,0) as medal
          from users u left join user_progress p on p.user_id = u.id where u.handle = $1 and u.iss <> 'deleted'`,
       [c.req.param('handle')],
     );
@@ -669,6 +699,29 @@ export function peopleRoutes(app: Hono<App>) {
         user.id,
       ]);
     return c.json({ ok: true });
+  });
+
+  // Ranking geral, de sempre. Perfil privado não aparece para os outros, mas a própria pessoa vê o seu lugar.
+  app.get('/api/ranking', async (c) => {
+    const user = me(c);
+    const db = c.get('db');
+    const by = RANKINGS[(c.req.query('by') ?? 'xp') as keyof typeof RANKINGS] ?? RANKINGS.xp;
+    const page = Math.min(int(c.req.query('page') ?? '1'), 100);
+    const people = `user_progress p join users u on u.id = p.user_id
+        where p.xp > 0 and u.iss <> 'deleted' and (u.suspended_until is null or u.suspended_until < now()) and not u.is_private`;
+    const rows = await db.q(
+      `select ${USER_CARD('u')} as card, p.xp, p.achievements from ${people}
+        order by ${by.map((k) => `p.${k} desc`).join(', ')}, u.handle limit $1 offset $2`,
+      [RANKING_PAGE + 1, (page - 1) * RANKING_PAGE],
+    );
+    const mine = `(${by.map((k) => `m.${k}`).join(', ')})`;
+    const own = await db.one(
+      `select ${USER_CARD('x')} as card, m.xp, m.achievements,
+              (select count(*) + 1 from ${people} and u.id <> x.id and (${by.map((k) => `p.${k}`).join(', ')}) > ${mine}) as place
+         from users x join user_progress m on m.user_id = x.id where x.id = $1 and m.xp > 0`,
+      [user.id],
+    );
+    return c.json({ rows: rows.slice(0, RANKING_PAGE), more: rows.length > RANKING_PAGE, me: own ?? null });
   });
 
   // Comunidades públicas pelo XP que seus membros ganharam nelas, com os mesmos limites e estornos do extrato.

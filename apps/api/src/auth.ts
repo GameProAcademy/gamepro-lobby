@@ -5,6 +5,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Db } from './db';
 import type { Env } from './env';
 import { after, ApiError, type App, type Ctx, type User } from './http';
+import { syncPhoto } from './photo';
 
 /**
  * BFF do GamePro ID: Authorization Code + PKCE S256 feito no servidor. O navegador só recebe um cookie de
@@ -13,6 +14,8 @@ import { after, ApiError, type App, type Ctx, type User } from './http';
 const SESSION = '__Host-lobby_session';
 const LOGIN = '__Host-lobby_login';
 const SESSION_DAYS = 7;
+/** Chamadas do servidor do GamePro ID, sem navegador nem origem. */
+export const MACHINE = ['/auth/backchannel-logout', '/auth/profile-changed'];
 const cookie = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax' } as const;
 
 const b64url = (buf: Uint8Array) =>
@@ -127,11 +130,7 @@ async function upsertUser(db: Db, env: Env, claims: JWTPayload, acceptLanguage: 
 export function authRoutes(app: Hono<App>) {
   app.use('/auth/*', async (c, next) => {
     const key = c.req.header('cf-connecting-ip') ?? 'local';
-    if (
-      c.req.path !== '/auth/backchannel-logout' &&
-      c.env.RL_AUTH &&
-      !(await c.env.RL_AUTH.limit({ key })).success
-    )
+    if (!MACHINE.includes(c.req.path) && c.env.RL_AUTH && !(await c.env.RL_AUTH.limit({ key })).success)
       throw new ApiError(429, 'rate_limited');
     c.header('cache-control', 'no-store');
     await next();
@@ -236,6 +235,22 @@ export function authRoutes(app: Hono<App>) {
       post_logout_redirect_uri: `${c.env.APP_ORIGIN}/`,
     }).toString();
     return c.json({ url: url.toString() });
+  });
+
+  // O GamePro ID avisa que a foto de alguém mudou. O aviso não traz a foto nem prova nada: só faz o Lobby ir conferir lá.
+  app.post('/auth/profile-changed', async (c) => {
+    const p = await c.req.json<{ gamepro_id?: unknown }>().catch(() => null);
+    const id = typeof p?.gamepro_id === 'string' && /^[A-Za-z0-9]{6}$/.test(p.gamepro_id) ? p.gamepro_id : '';
+    if (id && (!c.env.RL_AUTH || (await c.env.RL_AUTH.limit({ key: `photo:${id}` })).success)) {
+      const db = c.get('db');
+      const user = await db.one<{ id: string; gamepro_id: string }>(
+        `select id, gamepro_id from users where gamepro_id = $1 and iss = $2`,
+        [id, c.env.OIDC_ISSUER],
+      );
+      if (user) await syncPhoto(c.env, db, user);
+    }
+    // Sempre a mesma resposta: não revela quem tem conta no Lobby.
+    return c.body(null, 204);
   });
 
   // OIDC Back-Channel Logout: sair do GamePro ID encerra o Lobby.
