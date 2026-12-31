@@ -310,7 +310,7 @@ try {
   });
   await it('time: abre vaga, candidato é aceito', async () => {
     await alice.goto(`${ORIGIN}/play/matches`);
-    await alice.getByRole('button', { name: 'Abrir vaga' }).click();
+    await alice.getByRole('button', { name: 'Abrir vaga' }).first().click();
     const dlg = alice.getByRole('dialog');
     await field(dlg, 'Título').fill('Premier 18k, falta um suporte');
     await dlg.getByRole('button', { name: 'Abrir vaga' }).click();
