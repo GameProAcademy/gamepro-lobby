@@ -5,6 +5,7 @@ import pg from 'pg';
 import { dayOf, localeOf } from './day.mjs';
 import { CASTS } from './people.mjs';
 import { look } from './screens.mjs';
+import { TOLD } from './told.mjs';
 
 const { DATABASE_URL, ANTHROPIC_API_KEY: KEY } = process.env;
 const ORIGIN = process.env.APP_ORIGIN ?? 'https://lobby.gamepro.gg';
@@ -161,12 +162,13 @@ for (const p of PEOPLE) {
     said: [],
   });
 }
-/** O dono avisou em pessoa todos os cadastrados até este momento. Quem chegar depois só entra quando ele avisar e a data mudar. */
+/** O dono avisou em pessoa os cadastrados até este momento e as contas de told.mjs. Os demais só entram quando ele avisar. */
 const TOLD_UNTIL = process.env.TOLD_UNTIL ?? '2026-12-31T20:02:00Z';
 const people = await rows(
   `select id, display_name as name, array(select game_id from user_games g where g.user_id = u.id) as games
-     from users u where iss <> 'deleted' and not automated and left(locale, 2) = $1 and created_at <= $2`,
-  [BASE, TOLD_UNTIL],
+     from users u where iss <> 'deleted' and not automated and left(locale, 2) = $1
+      and (created_at <= $2 or left(encode(sha256(convert_to(sub, 'UTF8')), 'hex'), 16) = any($3::text[]))`,
+  [BASE, TOLD_UNTIL, TOLD],
 );
 /** Com quem falam hoje: a própria turma e as pessoas avisadas que usam o Lobby no mesmo idioma. */
 const known = new Set([...crew, ...people].map((a) => a.id));
