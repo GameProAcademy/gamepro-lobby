@@ -32,13 +32,15 @@ export function startModel(port) {
       ref: where[type] ? any(refs(where[type])) : '',
       parent: '',
       title: `Assunto de teste ${++n}`,
-      // De vez em quando, algo que não pode sair: link e "não sou bot".
+      // De vez em quando, algo que não pode sair: link, "não sou bot" e "sou um bot".
       text:
         n % 11 === 0
           ? 'olha https://exemplo.com'
           : n % 13 === 0
             ? 'relaxa, eu não sou um bot'
-            : `Fala de teste ${n}`,
+            : n % 17 === 0
+              ? 'pois é, sou um bot mesmo'
+              : `Fala de teste ${n}`,
       game: '',
       emoji: '🔥',
       option: 1,
