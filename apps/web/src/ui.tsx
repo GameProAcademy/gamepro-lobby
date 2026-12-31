@@ -1,4 +1,12 @@
-import { drawAvatar, levelForXp, lookOf, REPORT_REASONS, tierForLevel, xpForLevel } from '@lobby/shared';
+import {
+  drawAvatar,
+  levelForXp,
+  lookOf,
+  MEDALS,
+  REPORT_REASONS,
+  tierForLevel,
+  xpForLevel,
+} from '@lobby/shared';
 import { Flag, LoaderCircle, X } from 'lucide-react';
 import {
   createContext,
@@ -70,31 +78,91 @@ function portrait(seed: string) {
   if (!src) portraits.set(seed, (src = `data:image/svg+xml,${encodeURIComponent(drawAvatar(lookOf(seed)))}`));
   return src;
 }
+/** Medalha com fita. O miolo muda com a medalha, para não depender só da cor. */
+export function Medal({ n, size = 20 }: { n: number; size?: number }) {
+  const t = useT();
+  const m = MEDALS[n - 1];
+  if (!m) return null;
+  const star = (x: number, y: number, r: number) =>
+    Array.from({ length: 10 }, (_, i) => {
+      const a = (Math.PI / 5) * i - Math.PI / 2;
+      const d = i % 2 ? r * 0.45 : r;
+      return `${(x + d * Math.cos(a)).toFixed(1)},${(y + d * Math.sin(a)).toFixed(1)}`;
+    }).join(' ');
+  const label = `${t('medal')}: ${t(`m_${m.id}`)}`;
+  return (
+    <svg viewBox="0 0 24 28" width={size} height={(size * 28) / 24} role="img" aria-label={label}>
+      <title>{label}</title>
+      <path d="M6 1h5l2 9H9zM18 1h-5l-2 9h4z" fill={m.shade} />
+      <circle cx="12" cy="17.5" r="9.6" fill="var(--color-ink)" />
+      <circle cx="12" cy="17.5" r="8.6" fill={m.color} />
+      <circle cx="12" cy="17.5" r="6.8" fill="none" stroke={m.shade} strokeWidth="1" />
+      {n === 4 ? (
+        <path d="M8.6 14.2h6.8l2 2.6L12 22.6l-5.4-5.8z" fill={m.shade} />
+      ) : (
+        (n === 1
+          ? [[12, 17.7, 4.6]]
+          : n === 2
+            ? [
+                [9.2, 17.6, 3],
+                [14.8, 17.6, 3],
+              ]
+            : [
+                [12, 14.6, 2.7],
+                [9, 19.4, 2.7],
+                [15, 19.4, 2.7],
+              ]
+        ).map(([x = 0, y = 0, r = 0]) => <polygon key={`${x}${y}`} points={star(x, y, r)} fill={m.shade} />)
+      )}
+    </svg>
+  );
+}
+/** Todas as medalhas ganhas, da primeira à mais alta. */
+export function Medals({ n, size = 22 }: { n: number; size?: number }) {
+  return (
+    <span className="inline-flex gap-1 align-middle">
+      {MEDALS.slice(0, n).map((m, i) => (
+        <Medal key={m.id} n={i + 1} size={size} />
+      ))}
+    </span>
+  );
+}
 export function Avatar({
   user,
   size = 40,
 }: {
-  user: Pick<Card, 'name' | 'avatar' | 'level'> & { id?: string };
+  user: Pick<Card, 'name' | 'avatar' | 'level'> & { id?: string; medal?: number };
   size?: number;
 }) {
   const tier = tierForLevel(user.level);
+  const face = user.avatar ?? portrait(user.id ?? user.name);
+  // Foto trocada ou fora do ar: o desenho aparece no lugar da imagem quebrada.
+  const [broken, setBroken] = useState('');
   return (
-    <span
-      className="hex relative grid shrink-0 place-items-center"
-      style={{ width: size, height: size * 1.08, background: tier.color }}
-      aria-hidden
-    >
+    <span className="relative block w-fit shrink-0">
       <span
-        className="hex grid place-items-center overflow-hidden bg-raise font-display font-semibold"
-        style={{ width: size - 4, height: (size - 4) * 1.08, fontSize: size * 0.4, color: tier.color }}
+        className="hex grid place-items-center"
+        style={{ width: size, height: size * 1.08, background: tier.color }}
+        aria-hidden
       >
-        <img
-          src={user.avatar ?? portrait(user.id ?? user.name)}
-          alt=""
-          className="size-full object-cover"
-          loading="lazy"
-        />
+        <span
+          className="hex grid place-items-center overflow-hidden bg-raise"
+          style={{ width: size - 4, height: (size - 4) * 1.08 }}
+        >
+          <img
+            src={broken === face ? portrait(user.id ?? user.name) : face}
+            alt=""
+            className="size-full object-cover"
+            loading="lazy"
+            onError={() => setBroken(face)}
+          />
+        </span>
       </span>
+      {!!user.medal && (
+        <span className="absolute -right-1.5 -bottom-1">
+          <Medal n={user.medal} size={Math.round(Math.max(15, Math.min(34, size * 0.4)))} />
+        </span>
+      )}
     </span>
   );
 }

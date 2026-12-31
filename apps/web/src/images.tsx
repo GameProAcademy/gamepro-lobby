@@ -8,7 +8,7 @@ import { useAct } from './ui';
 export const mediaUrl = (id: string) => `/media/${id}`;
 
 /** Reduz no aparelho: menos dados no celular, e a reconversão já descarta localização e modelo da câmera. */
-async function shrink(file: File, side: number): Promise<Blob> {
+export async function shrink(file: File, side: number): Promise<Blob> {
   const source = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => {
     throw new ApiFailure(422, 'image_invalid');
   });

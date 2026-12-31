@@ -1,12 +1,11 @@
 import { TIERS, tierForLevel, levelForXp } from '@lobby/shared';
-import { Navigate, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { ProgressHelp } from '../ai';
 import { useApi, useMe, type AchievementRow } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
 import { useDates, useT, type Key } from '../i18n';
-import { CommunityRank, RankList } from '../rank';
+import { MedalGuide } from './ranking';
 import { SignIn, Areas, Avatar, Empty, Head, Load, PageHead, XpBar } from '../ui';
-import { useState } from 'react';
 
 interface ProgressData {
   stats: {
@@ -25,13 +24,12 @@ interface ProgressData {
 }
 const STATS = ['communities', 'topics', 'replies', 'solutions', 'matches', 'events'] as const;
 
-/** Meu Progresso: nível, conquistas, ranking e extrato no mesmo lugar. */
+/** Meu Progresso: nível, medalhas, conquistas e extrato no mesmo lugar. */
 export function Progress() {
   const { area = '' } = useParams();
   const t = useT();
   const me = useMe();
   const { num } = useDates();
-  const [board, setBoard] = useState<'rankPlayers' | 'rankCommunities'>('rankPlayers');
   const q = useApi<ProgressData>(me ? '/api/progress' : null);
   if (!me)
     return (
@@ -42,8 +40,7 @@ export function Progress() {
         </Empty>
       </>
     );
-  if (area && !['achievements', 'ranking', 'history'].includes(area))
-    return <Navigate to="/progress" replace />;
+  if (area && !['achievements', 'history'].includes(area)) return <Navigate to="/progress" replace />;
   const level = levelForXp(me.xp);
   const tier = tierForLevel(level);
   return (
@@ -67,14 +64,14 @@ export function Progress() {
             </p>
           </div>
           {q.data && (
-            <p className="text-right max-sm:text-left">
+            <Link to="/ranking" className="text-right hover:text-lime max-sm:text-left">
               <span className="block font-display text-4xl font-bold tabular-nums">
                 #{num(q.data.stats.rank)}
               </span>
               <span className="text-dim">
                 {t('rankOf')} {num(q.data.stats.people)}
               </span>
-            </p>
+            </Link>
           )}
         </div>
       </section>
@@ -83,39 +80,20 @@ export function Progress() {
         list={[
           { to: '/progress', key: 'overview' },
           { to: '/progress/achievements', key: 'achievements' },
-          { to: '/progress/ranking', key: 'ranking' },
           { to: '/progress/history', key: 'history' },
         ]}
       />
-      {area === 'ranking' ? (
-        <div className="max-w-5xl">
-          <div role="group" aria-label={t('ranking')} className="mb-5 flex flex-wrap gap-2">
-            {(['rankPlayers', 'rankCommunities'] as const).map((k) => (
-              <button
-                key={k}
-                aria-pressed={board === k}
-                className={`btn-soft ${board === k ? 'border-lime/60 text-lime' : ''}`}
-                onClick={() => setBoard(k)}
-              >
-                {t(k)}
-              </button>
-            ))}
-          </div>
-          {board === 'rankPlayers' ? <RankList /> : <CommunityRank />}
-        </div>
-      ) : (
-        <Load q={q}>
-          {(d) =>
-            area === 'achievements' ? (
-              <Achievements list={d.achievements} />
-            ) : area === 'history' ? (
-              <History d={d} />
-            ) : (
-              <Overview d={d} level={level} />
-            )
-          }
-        </Load>
-      )}
+      <Load q={q}>
+        {(d) =>
+          area === 'achievements' ? (
+            <Achievements list={d.achievements} />
+          ) : area === 'history' ? (
+            <History d={d} />
+          ) : (
+            <Overview d={d} level={level} />
+          )
+        }
+      </Load>
     </>
   );
 }
@@ -166,6 +144,11 @@ function Overview({ d, level }: { d: ProgressData; level: number }) {
             );
           })}
         </ol>
+      </section>
+      <section>
+        <Head title={t('medals')} />
+        <p className="text-dim">{t('medalsHelp')}</p>
+        <MedalGuide won={me?.medal ?? 0} />
       </section>
       {won.length > 0 && (
         <section>

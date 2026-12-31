@@ -13,6 +13,7 @@ import {
   Menu,
   Search as SearchIcon,
   MessagesSquare,
+  Medal,
   MonitorPlay,
   Settings,
   ScrollText,
@@ -65,6 +66,7 @@ const ChatHub = lazy(() => import('./pages/chat').then((m) => ({ default: m.Chat
 const Profile = lazy(() => people().then((m) => ({ default: m.Profile })));
 const Friends = lazy(() => people().then((m) => ({ default: m.Friends })));
 const Progress = lazy(() => import('./pages/progress').then((m) => ({ default: m.Progress })));
+const Ranking = lazy(() => import('./pages/ranking').then((m) => ({ default: m.Ranking })));
 const SettingsPage = lazy(() => people().then((m) => ({ default: m.SettingsPage })));
 const Notifications = lazy(() => people().then((m) => ({ default: m.Notifications })));
 const Play = lazy(() => together().then((m) => ({ default: m.Play })));
@@ -99,6 +101,7 @@ const GLOBAL: Item[] = [
   { to: '/communities', key: 'communities', icon: Castle, also: /^\/(discussions|games|c|t)(\/|$)/ },
   { to: '/watch', key: 'watchTogether', icon: MonitorPlay },
   { to: '/events', key: 'events', icon: CalendarDays },
+  { to: '/ranking', key: 'ranking', icon: Medal },
 ];
 const MINE: Item[] = [
   { to: '/friends', key: 'friends', icon: Users },
@@ -467,6 +470,7 @@ function Root() {
             <Route path="u/:handle" element={<Profile />} />
             <Route path="friends" element={<Friends />} />
             <Route path="progress/:area?" element={<Progress />} />
+            <Route path="ranking" element={<Ranking />} />
             <Route path="assistant" element={<Assistant />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="notifications" element={<Notifications />} />
@@ -525,7 +529,8 @@ const MOVED = {
   lfg: '/play/matches',
   messages: '/chat',
   achievements: '/progress/achievements',
-  ranking: '/progress/ranking',
+  // Só aqui, nunca no servidor: por meses ele mandou /ranking para cá com 301, que o navegador guarda.
+  'progress/ranking': '/ranking',
 };
 function Moved({ to }: { to: string }) {
   const { search } = useLocation();

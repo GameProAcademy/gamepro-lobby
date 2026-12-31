@@ -160,3 +160,9 @@ A máquina satura perto de 90 pedidos/s; daí em diante só a fila cresce. Sala 
 Isso compara versões e acha desperdício; **não** diz quanta gente a Cloudflare e o Neon aguentam.
 
 Estimativa conservadora, por conta e não por medição: o primeiro limite deve ser a computação do Neon (cerca de 13 h por dia com alguém usando) e o segundo, os 100 mil pedidos diários divididos com os outros produtos. Reservando metade ao Lobby e supondo 100 a 150 pedidos por pessoa por dia, são **300 a 500 pessoas por dia**. Acompanhar os dois números na primeira semana aberta.
+
+## Foto, medalhas e ranking
+
+- **Foto:** mora no GamePro ID; o Lobby guarda só o endereço com a versão (`apps/api/src/photo.ts`). Atualiza no login, em `POST /api/me/photo`, quando o GamePro ID avisa em `POST /auth/profile-changed` (o aviso só faz o Lobby ir conferir) e na volta depois de 12 h fora. `PHOTO_UPLOAD` em `wrangler.jsonc`: `off` leva o botão à página da conta; `on` envia daqui, e só pode ligar com a versão do GamePro ID que aceita (gamepro-core #128) em produção.
+- **Medalhas:** `user_progress.medal`, 0 a 4: mais de 50%, 70%, 85% e todas as conquistas ativas. Membro Fundador só conta para quem o tem. Medalha ganha não se perde, mesmo se a administração mudar as metas.
+- **Ranking geral:** `/ranking`, de sempre, por nível e XP, conquistas ou medalhas. Perfil privado, conta suspensa e conta excluída ficam fora. As contas do teste beta aparecem enquanto não forem desligadas.

@@ -15,8 +15,10 @@ import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
 import { Lang } from '../language';
+import { PhotoEditor } from '../photo';
 import {
   Avatar,
+  Medals,
   Confirm,
   Empty,
   Field,
@@ -102,6 +104,11 @@ export function Profile() {
                   {u.locale && (
                     <p className="mt-1.5">
                       <Lang code={u.locale} />
+                    </p>
+                  )}
+                  {!!u.medal && (
+                    <p className="mt-2 flex items-center gap-2">
+                      <Medals n={u.medal} size={26} />
                     </p>
                   )}
                   {!u.limited && u.relation !== 'none' && (
@@ -563,6 +570,7 @@ function SettingsForm({ me }: { me: Me }) {
   return (
     <div className="max-w-3xl">
       <PageHead title={t('settings')} />
+      <PhotoEditor me={me} />
       <Form
         action={t('save')}
         onSubmit={(f) =>

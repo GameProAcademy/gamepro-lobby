@@ -84,9 +84,9 @@ export function CommunityRank() {
     </>
   );
 }
-const Place = ({ n }: { n: number }) => (
+export const Place = ({ n }: { n: number }) => (
   <span
-    className={`w-8 text-right font-display text-lg font-semibold tabular-nums ${n < 4 ? 'text-lime' : 'text-dim'}`}
+    className={`inline-block w-8 text-right font-display text-lg font-semibold tabular-nums ${n < 4 ? 'text-lime' : 'text-dim'}`}
   >
     {n}
   </span>

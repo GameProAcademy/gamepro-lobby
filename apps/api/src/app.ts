@@ -1,6 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { authRoutes, hasSessionCookie, loadUser } from './auth';
+import { authRoutes, hasSessionCookie, loadUser, MACHINE } from './auth';
 import { connect } from './db';
 import { IMAGES } from '@lobby/shared';
 import { ApiError, type App } from './http';
@@ -33,7 +33,6 @@ const MOVED = {
   '/lfg': '/play/matches',
   '/messages': '/chat',
   '/achievements': '/progress/achievements',
-  '/ranking': '/progress/ranking',
 };
 const MAX_BODY = 64 * 1024;
 
@@ -84,7 +83,7 @@ export function createApp() {
         ? `frame-src ${cloudflare}; `
         : '';
     const h: Record<string, string> = {
-      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER} ${GIF_MEDIA}; connect-src 'self' ${ws} https://api.klipy.com; frame-ancestors ${human ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER} ${GIF_MEDIA}; connect-src 'self' ${c.env.OIDC_ISSUER} ${ws} https://api.klipy.com; frame-ancestors ${human ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
       'strict-transport-security': 'max-age=31536000',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
@@ -102,7 +101,7 @@ export function createApp() {
   // image/*, que, como o JSON, um formulário de outro site não consegue mandar.
   app.use('*', async (c, next) => {
     const image = c.req.method === 'POST' && c.req.path === '/api/images';
-    if (!['GET', 'HEAD'].includes(c.req.method) && c.req.path !== '/auth/backchannel-logout') {
+    if (!['GET', 'HEAD'].includes(c.req.method) && !MACHINE.includes(c.req.path)) {
       if (c.req.header('origin') !== c.env.APP_ORIGIN) throw new ApiError(403, 'origin');
       if (!c.req.header('content-type')?.startsWith(image ? 'image/' : 'application/json'))
         throw new ApiError(415, 'json_required');
@@ -154,14 +153,7 @@ export function createApp() {
         }),
       );
   };
-  for (const p of [
-    '/api/*',
-    '/media/*',
-    '/ws/*',
-    '/auth/callback',
-    '/auth/logout',
-    '/auth/backchannel-logout',
-  ])
+  for (const p of ['/api/*', '/media/*', '/ws/*', '/auth/callback', '/auth/logout', ...MACHINE])
     app.use(p, withDb);
 
   app.get('/ready', withDb, async (c) => {

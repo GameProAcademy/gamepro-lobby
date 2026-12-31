@@ -18,6 +18,8 @@ export interface Card {
   name: string;
   avatar: string | null;
   level: number;
+  /** Quantas medalhas, de 0 a 4 (MEDALS). */
+  medal: number;
 }
 /** Imagem publicada; o arquivo sai por /media/:id, que confere o acesso. */
 export interface Picture {
@@ -40,6 +42,10 @@ export interface Me extends Card {
   gifs: string | null;
   /** Há GIFs, mas a busca ainda não está liberada para esta conta. */
   gifsSoon: boolean;
+  /** Endereço do GamePro ID, onde mora a foto. */
+  identity: string;
+  /** O GamePro ID aceita a foto enviada daqui. */
+  photoUpload: boolean;
   /** Conversas diretas e grupos com algo por ler. */
   chats: number;
   staff_role: 'moderator' | 'admin' | 'super_admin' | null;
@@ -275,7 +281,7 @@ export interface AchievementRow {
 }
 export interface Celebration {
   id: number;
-  kind: 'xp' | 'level' | 'achievement';
+  kind: 'xp' | 'level' | 'achievement' | 'medal';
   payload: {
     action?: string;
     amount?: number;
@@ -285,6 +291,7 @@ export interface Celebration {
     xp?: number;
     rarity?: Rarity;
     goal?: number;
+    medal?: number;
   };
 }
 

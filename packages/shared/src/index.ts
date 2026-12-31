@@ -188,6 +188,22 @@ export const ACHIEVEMENTS = [
     goal: 1,
   },
 ] as const satisfies readonly Achievement[];
+// ───────────── Medalhas: parte das conquistas já ganhas. Uma medalha ganha não se perde.
+export const MEDALS = [
+  { id: 'bronze', color: '#d08a4e', shade: '#7d4a22' },
+  { id: 'silver', color: '#cfd8dc', shade: '#75828a' },
+  { id: 'gold', color: '#ffd166', shade: '#a87413' },
+  { id: 'diamond', color: '#7fe7ff', shade: '#2787a8' },
+] as const;
+/** Quantas medalhas valem estas conquistas (0 a 4): mais da metade, 70%, 85% e todas. */
+export function medalsFor(won: number, total: number): number {
+  const share = total > 0 ? won / total : 0;
+  return share >= 1 ? 4 : share >= 0.85 ? 3 : share >= 0.7 ? 2 : share > 0.5 ? 1 : 0;
+}
+/** Membro Fundador só conta para quem o tem: ele tem prazo para acabar, e quem chega depois não pode sair perdendo. */
+export const countsForMedal = (id: string, have: ReadonlySet<string>) =>
+  id !== 'founding_member' || have.has(id);
+
 export type AchievementId = (typeof ACHIEVEMENTS)[number]['id'];
 
 export const REACTIONS = ['🔥', '👏', '😂', '❤️', '🎯', '👀'] as const;

@@ -73,4 +73,5 @@ export const after = (c: Ctx, fn: () => Promise<unknown>) => void c.get('after')
 
 export const USER_CARD = (u: string) =>
   `json_build_object('id', ${u}.id, 'handle', ${u}.handle, 'name', ${u}.display_name, 'avatar', ${u}.avatar_url,
-    'level', coalesce((select level from user_progress up where up.user_id = ${u}.id), 1))`;
+    'level', coalesce((select level from user_progress up where up.user_id = ${u}.id), 1),
+    'medal', coalesce((select medal from user_progress up where up.user_id = ${u}.id), 0))`;
