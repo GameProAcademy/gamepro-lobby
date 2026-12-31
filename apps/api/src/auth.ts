@@ -6,6 +6,7 @@ import type { Db } from './db';
 import type { Env } from './env';
 import { after, ApiError, type App, type Ctx, type User } from './http';
 import { syncPhoto } from './photo';
+import { removeAccount } from './remove-account';
 
 /**
  * BFF do GamePro ID: Authorization Code + PKCE S256 feito no servidor. O navegador só recebe um cookie de
@@ -15,7 +16,7 @@ const SESSION = '__Host-lobby_session';
 const LOGIN = '__Host-lobby_login';
 const SESSION_DAYS = 7;
 /** Chamadas do servidor do GamePro ID, sem navegador nem origem. */
-export const MACHINE = ['/auth/backchannel-logout', '/auth/profile-changed'];
+export const MACHINE = ['/auth/backchannel-logout', '/auth/profile-changed', '/auth/gamepro-events'];
 const cookie = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax' } as const;
 
 const b64url = (buf: Uint8Array) =>
@@ -96,35 +97,130 @@ async function upsertUser(db: Db, env: Env, claims: JWTPayload, acceptLanguage: 
     [env.OIDC_ISSUER, claims.sub, picture, str('gamepro_id'), str('country'), staff],
   );
   if (existing) return existing.id;
-  const base =
-    name
-      .normalize('NFD')
-      .toLowerCase()
-      .replace(/[^a-z0-9_]/g, '')
-      .slice(0, 17) || 'player';
   const locale = pickLocale([
     str('locale') ?? '',
     ...acceptLanguage.split(',').map((l) => l.split(';')[0] ?? ''),
   ]);
+  const made = await insertUser(db, env, {
+    sub: claims.sub ?? '',
+    gameproId: str('gamepro_id'),
+    name,
+    picture,
+    country: str('country'),
+    locale,
+    staff,
+  });
+  return made.id;
+}
+
+interface NewUser {
+  sub: string;
+  gameproId: string | null;
+  name: string;
+  picture: string | null;
+  country: string | null;
+  locale: string;
+  staff: string | null;
+  /** Conta aberta pelo GamePro ID, sem a pessoa ter entrado: "visto pela última vez" fica em 1970 até o primeiro login. */
+  waiting?: boolean;
+}
+async function insertUser(db: Db, env: Env, u: NewUser): Promise<{ id: string; created: boolean }> {
+  const base =
+    u.name
+      .normalize('NFD')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 17) || 'player';
   for (let attempt = 0; attempt < 6; attempt++) {
     const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => (b % 36).toString(36)).join(
       '',
     );
     const handle = attempt === 0 && base.length >= 3 ? base : `${base}_${suffix}`;
     const row = await db.one<{ id: string }>(
-      `insert into users (iss, sub, gamepro_id, handle, display_name, avatar_url, country, locale, staff_role)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing returning id`,
-      [env.OIDC_ISSUER, claims.sub, str('gamepro_id'), handle, name, picture, str('country'), locale, staff],
+      `insert into users (iss, sub, gamepro_id, handle, display_name, avatar_url, country, locale, staff_role, last_seen_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9, case when $10::boolean then 'epoch'::timestamptz else now() end)
+       on conflict do nothing returning id`,
+      [
+        env.OIDC_ISSUER,
+        u.sub,
+        u.gameproId,
+        handle,
+        u.name,
+        u.picture,
+        u.country,
+        u.locale,
+        u.staff,
+        u.waiting ?? false,
+      ],
     );
-    if (row) return row.id;
+    if (row) return { id: row.id, created: true };
     // Conflito pode ser de handle (tenta outro) ou login simultâneo da mesma pessoa (usa a conta criada).
     const raced = await db.one<{ id: string }>('select id from users where iss = $1 and sub = $2', [
       env.OIDC_ISSUER,
-      claims.sub,
+      u.sub,
     ]);
-    if (raced) return raced.id;
+    if (raced) return { id: raced.id, created: false };
   }
   throw new ApiError(500, 'handle_unavailable');
+}
+
+/**
+ * Aviso de conta do GamePro ID (o mesmo que Academy e Insights recebem): toda conta ativa ganha o Lobby sem precisar entrar antes.
+ * Conta aberta assim só mostra o nick ou o primeiro nome: o nome completo do cadastro não vai para uma rede social
+ * sem a pessoa saber. Fora do que é de conta (direitos, modo de cobrança), o Lobby é grátis e não tem o que guardar.
+ */
+async function accountEvent(
+  db: Db,
+  env: Env,
+  sub: string,
+  type: string,
+  data: Record<string, unknown>,
+): Promise<{ result: string; drop?: string }> {
+  const find = () =>
+    db.one<{ id: string; handle: string }>('select id, handle from users where iss = $1 and sub = $2', [
+      env.OIDC_ISSUER,
+      sub,
+    ]);
+  const str = (k: string) => (typeof data[k] === 'string' && data[k].trim() ? data[k].trim() : null);
+  switch (type) {
+    case 'account.provision':
+    case 'account.reactivate': {
+      if (await find()) return { result: type === 'account.provision' ? 'already_linked' : 'active' };
+      const id = str('gamepro_id');
+      // Reativar não traz os dados: a conta nasce no próximo login.
+      if (!id) return { result: 'active' };
+      const made = await insertUser(db, env, {
+        sub,
+        gameproId: id,
+        name: (str('nickname') ?? str('name')?.split(/\s+/)[0] ?? 'Player').slice(0, 60),
+        picture: null,
+        country: str('country'),
+        locale: pickLocale([str('locale') ?? '']),
+        staff: null,
+        waiting: true,
+      });
+      return { result: made.created ? 'created' : 'already_linked' };
+    }
+    case 'account.deactivate': {
+      const user = await find();
+      if (!user) return { result: 'not_found' };
+      await db.q('delete from sessions where user_id = $1', [user.id]);
+      return { result: 'inactive', drop: user.id };
+    }
+    case 'account.delete': {
+      const user = await find();
+      if (!user) return { result: 'not_found' };
+      try {
+        await db.tx((tx) => removeAccount(tx, user));
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'owns_community') return { result: 'blocked' };
+        throw err;
+      }
+      return { result: 'deleted', drop: user.id };
+    }
+    default:
+      return { result: 'ignored' };
+  }
 }
 
 export function authRoutes(app: Hono<App>) {
@@ -251,6 +347,36 @@ export function authRoutes(app: Hono<App>) {
     }
     // Sempre a mesma resposta: não revela quem tem conta no Lobby.
     return c.body(null, 204);
+  });
+
+  app.post('/auth/gamepro-events', async (c) => {
+    const form = await c.req.parseBody();
+    const { jwks } = await provider(c.env);
+    let sub: string;
+    let event: { type?: unknown; data?: unknown };
+    try {
+      const { payload } = await jwtVerify(
+        typeof form.event_token === 'string' ? form.event_token : '',
+        jwks,
+        {
+          issuer: c.env.OIDC_ISSUER,
+          audience: c.env.OIDC_CLIENT_ID,
+          // Um id_token ou logout_token do mesmo app não serve aqui.
+          typ: 'gamepro-event+jwt',
+          algorithms: ['RS256'],
+          maxTokenAge: '5 minutes',
+        },
+      );
+      event = payload.event as typeof event;
+      if (!payload.sub || typeof event?.type !== 'string') throw new Error('claims');
+      sub = payload.sub;
+    } catch {
+      throw new ApiError(400, 'invalid_event_token');
+    }
+    const data = (event.data && typeof event.data === 'object' ? event.data : {}) as Record<string, unknown>;
+    const { result, drop } = await accountEvent(c.get('db'), c.env, sub, event.type, data);
+    if (drop) disconnect(c, drop);
+    return c.json({ result });
   });
 
   // OIDC Back-Channel Logout: sair do GamePro ID encerra o Lobby.
