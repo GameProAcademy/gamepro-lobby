@@ -62,8 +62,8 @@
     "OIDC_CLIENT_ID": "gamepro-lobby-web",
     // `sub` do GamePro ID hyMYI9 (super admin do ecossistema). Identificador, não segredo.
     "SUPER_ADMIN_SUBS": "5b959b15-8e9a-4d7e-b224-47b083a6f092",
-    // Vira "on" quando a versão do GamePro ID que aceita a foto enviada daqui estiver em produção.
-    "PHOTO_UPLOAD": "off",
+    // "on": o GamePro ID aceita a foto enviada daqui (gamepro-core #128). Com "off", o botão leva à página da conta.
+    "PHOTO_UPLOAD": "on",
     // "false" tira o Lobby inteiro dos buscadores. Com "true", só as telas públicas (PUBLIC_PAGE em src/app.ts).
     "INDEXABLE": "true",
     // Turnstile, chave pública do widget "GamePro Lobby". O segredo é TURNSTILE_SECRET; sem ele, a verificação não é pedida.
