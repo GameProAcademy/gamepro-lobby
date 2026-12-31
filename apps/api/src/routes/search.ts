@@ -38,7 +38,7 @@ const QUERIES: Record<SearchType, string> = {
   players: `
     select ${USER_CARD('u')} as card, u.bio
       from users u left join user_progress p on p.user_id = u.id
-     where $1::uuid is not null and not u.is_private and u.iss <> 'deleted' and ${HAS(`u.handle || ' ' || u.display_name`)}
+     where $1::uuid is not null and not u.is_private and u.iss <> 'deleted' and u.last_seen_at > 'epoch' and ${HAS(`u.handle || ' ' || u.display_name`)}
        and ${NO_BLOCKS('u.id')}
      order by u.handle = fold($2) desc, (${STARTS('u.handle')} or ${STARTS('u.display_name')}) desc, coalesce(p.xp, 0) desc, u.id`,
   lfg: `

@@ -211,7 +211,8 @@ function Users({ role, selfId }: { role: Staff; selfId: string | undefined }) {
                           {t('m_open_reports')}: {num(u.reports)}
                         </span>
                       )}
-                      {t('lastSeen')}: {ago(u.last_seen_at)}
+                      {/* 1970: conta aberta pelo GamePro ID, a pessoa ainda não entrou. */}
+                      {t('lastSeen')}: {Date.parse(u.last_seen_at) > 0 ? ago(u.last_seen_at) : '—'}
                     </p>
                     {can && (
                       <div className="flex flex-wrap gap-2">

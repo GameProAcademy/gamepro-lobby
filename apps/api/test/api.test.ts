@@ -238,6 +238,78 @@ describe('identidade', () => {
     expect(reauths).toEqual([]);
     bruno = (await login('bruno')).cookie;
   });
+  it('conta aberta pelo GamePro ID: nasce sem login, sem expor o nome completo, e é a mesma depois de entrar', async () => {
+    const send = (event_token: string) =>
+      app.request(
+        `${ORIGIN}/auth/gamepro-events`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ event_token }),
+        },
+        env,
+        ctx,
+      );
+    const typ = 'gamepro-event+jwt';
+    const event = async (sub: string, type: string, data: object = {}) => {
+      const res = await send(await oidc.sign({ sub, event: { type, data } }, { typ }));
+      await Promise.all(jobs.splice(0));
+      expect(res.status).toBe(200);
+      return ((await res.json()) as Json).result as string;
+    };
+    const row = async (sub: string) =>
+      (await sql.query('select * from users where sub = $1', [sub])).rows[0] as Json | undefined;
+
+    // Só um aviso de verdade abre conta: token de outro tipo, de outro app ou qualquer texto, não.
+    const claims = { sub: 'sub-eva', event: { type: 'account.provision', data: { gamepro_id: 'EvaEva' } } };
+    for (const bad of [
+      'x',
+      await oidc.sign(claims),
+      await oidc.sign(claims, { typ, aud: 'outro-app' }),
+      await oidc.sign(claims, { typ, exp: '-1s' }),
+    ])
+      expect((await send(bad)).status).toBe(400);
+    expect(await row('sub-eva')).toBeUndefined();
+
+    const data = {
+      gamepro_id: 'EvaEva',
+      name: 'EVA MARIA DE SOUZA',
+      nickname: null,
+      locale: 'pt-BR',
+      country: 'BR',
+    };
+    expect(await event('sub-eva', 'account.provision', data)).toBe('created');
+    expect(await event('sub-eva', 'account.provision', data)).toBe('already_linked');
+    const eva = (await row('sub-eva')) as Json;
+    expect(eva).toMatchObject({ display_name: 'EVA', handle: 'eva', locale: 'pt-BR', staff_role: null });
+    // Quem nunca entrou não aparece na busca de jogadores; depois do primeiro login, aparece.
+    const found = async () => JSON.stringify((await call(alice, 'GET', '/api/search?q=eva')).body);
+    expect(await found()).not.toContain('"eva"');
+    const { cookie } = await login('eva');
+    expect((await call(cookie, 'GET', '/api/me')).body.user.id).toBe(eva.id);
+    expect(await found()).toContain('"eva"');
+
+    expect(
+      await event('sub-fred', 'account.provision', {
+        gamepro_id: 'FredF1',
+        name: 'Fred X',
+        nickname: 'Fr3d',
+      }),
+    ).toBe('created');
+    expect(((await row('sub-fred')) as Json).display_name).toBe('Fr3d');
+    // Avisos que não são de conta passam sem efeito; pessoa sem conta não derruba nada.
+    expect(await event('gamepro-core', 'commercial.mode', { payment_mode: 'paid' })).toBe('ignored');
+    expect(await event('sub-ninguem', 'account.delete')).toBe('not_found');
+
+    reauths.length = 0;
+    expect(await event('sub-eva', 'account.deactivate')).toBe('inactive');
+    expect(reauths.splice(0)).toEqual([eva.id]);
+    expect((await call(cookie, 'GET', '/api/me')).body.user).toBeNull();
+    expect(await event('sub-eva', 'account.delete')).toBe('deleted');
+    expect(await row('sub-eva')).toBeUndefined();
+    expect(await event('sub-fred', 'account.delete')).toBe('deleted');
+    reauths.length = 0;
+  });
   it('CSRF: escrita de outra origem ou sem JSON é recusada', async () => {
     expect((await call(alice, 'PATCH', '/api/me', { bio: 'x' }, { origin: 'https://evil.com' })).status).toBe(
       403,

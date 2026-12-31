@@ -15,9 +15,9 @@ export async function startOidc({ port = 0, clientId = 'gamepro-lobby-web', redi
     etag: createHash('sha256').update(data).digest('hex').slice(0, 16),
   });
   let issuer = '';
-  const sign = (claims, { exp = '1h', aud = clientId, iss = issuer } = {}) =>
+  const sign = (claims, { exp = '1h', aud = clientId, iss = issuer, typ } = {}) =>
     new SignJWT(claims)
-      .setProtectedHeader({ alg: 'RS256', kid: 'test' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test', ...(typ ? { typ } : {}) })
       .setIssuer(iss)
       .setAudience(aud)
       .setIssuedAt()
