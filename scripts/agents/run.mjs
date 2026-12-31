@@ -229,7 +229,7 @@ const lookForPeople = async () => {
       `with said as (
          select id as topic_id, created_at from topics where author_id = any($1::uuid[]) and deleted_at is null
          union all select topic_id, created_at from replies where author_id = any($1::uuid[]) and deleted_at is null),
-       last as (select topic_id, max(created_at) as at from said where created_at > now() - interval '3 days' group by 1)
+       last as (select topic_id, max(created_at) as at from said where created_at > now() - interval '14 days' group by 1)
        select topic_id as id from last
         where (select count(*) from replies r where r.topic_id = last.topic_id and r.created_at > last.at) < 2
         order by at desc limit 6`,
@@ -571,10 +571,17 @@ async function turn(a) {
     ...((turns++ % 3 === 0 || !near.length) && extra.length
       ? [`Neste turno, uma das ações precisa ser "${extra[0]}", com um assunto que ainda não apareceu.`]
       : []),
+    // Deixado à escolha, ninguém pede amizade: em 31/12 foram zero em 864 turnos.
+    ...(turns % 10 === 5 && seen.P
+      ? [
+          `Neste turno, uma das ações precisa ser "friend", com ref P${1 + Math.floor(Math.random() * seen.P)}.`,
+        ]
+      : []),
     // Quem escreve formal continua formal, mas ainda no ritmo do turno.
     pick(RHYTHM),
-    ...(/cordial/.test(a.voice)
-      ? []
+    // Gíria em toda fala soa forçada: metade dos turnos sai sem.
+    ...(/cordial/.test(a.voice) || Math.random() < 0.5
+      ? ['Neste turno, fale sem gíria.']
       : [`Use pelo menos uma destas gírias, onde couber: ${some(TONGUE.slang.split(', '), 4).join(', ')}.`]),
     ...(TONGUE.last ? [TONGUE.last] : []),
   );
