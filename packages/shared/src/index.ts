@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emoteOf } from './emotes';
 import { gif } from './gif';
 
 export const LOCALES = ['pt-BR', 'pt-PT', 'en', 'es', 'fr'] as const;
@@ -393,7 +394,10 @@ export const input = {
       gif: gif.nullish(),
     })
     .refine((m) => m.body || m.images.length || m.gif),
-  react: z.object({ emoji: z.enum(REACTIONS) }),
+  /** Emoji comum ou de pacote. Figurinha é grande demais para reação. */
+  react: z.object({
+    emoji: z.union([z.enum(REACTIONS), z.string().refine((e) => Boolean(emoteOf(e)?.face))]),
+  }),
   lfg: z.object({
     gameId: z.string().max(40),
     title: text(3, 100),
@@ -502,4 +506,5 @@ export const input = {
 };
 
 export * from './avatar';
+export * from './emotes';
 export * from './gif';
