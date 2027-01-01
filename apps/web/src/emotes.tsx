@@ -59,7 +59,7 @@ export function Emote({ e, size, mute }: { e: Item; size: number; mute?: boolean
   const on = useMoving();
   return (
     <img
-      src={`/emotes/${e.id}.svg${on ? '' : '#still'}`}
+      src={`/emotes/${encodeURIComponent(e.id)}.svg${on ? '' : '#still'}`}
       alt={mute ? '' : name}
       title={name}
       width={size}
