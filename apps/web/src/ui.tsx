@@ -238,7 +238,7 @@ export const Loading = ({ rows = 4 }: { rows?: number }) => (
 );
 export function Empty({ text, children }: { text: string; children?: ReactNode }) {
   return (
-    <div className="grid justify-items-center gap-4 rounded-xl border border-dashed border-line px-6 py-12 text-center text-dim">
+    <div className="grid content-center justify-items-center gap-4 rounded-xl border border-dashed border-line px-6 py-12 text-center text-dim">
       <p className="max-w-md">{text}</p>
       {children}
     </div>
