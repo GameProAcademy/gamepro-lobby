@@ -1717,6 +1717,14 @@ try {
   };
   await it('página inicial de quem não entrou: demonstrações andam, obedecem ao toque e param', async () => {
     const guest = await person('visitante', { width: 1440, height: 900 });
+    // Link de uma conversa, sem login: a tela ocupa a altura toda, mas o botão não estica com ela.
+    await guest.goto(
+      `${ORIGIN}/chat/${(await sql.query('select id from conversations limit 1')).rows[0].id}`,
+    );
+    const enter = guest.locator('main').getByRole('button', { name: 'Entrar', exact: true });
+    await enter.waitFor();
+    assert.ok((await enter.boundingBox()).height < 60, 'botão Entrar com altura normal');
+    await guest.screenshot({ path: `${SHOTS}/chat-visitante-1440.png` });
     // O arquivo do App GamePro vem de outro endereço: se faltar, o Lobby não pode recarregar.
     await guest.route('https://id.gamepro.gg/**', (r) => r.fulfill({ status: 404, body: '' }));
     let loads = 0;
