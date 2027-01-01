@@ -286,6 +286,8 @@ export interface Celebration {
     action?: string;
     amount?: number;
     level?: number;
+    /** Nível de antes da subida. */
+    from?: number;
     tier?: string;
     id?: string;
     xp?: number;

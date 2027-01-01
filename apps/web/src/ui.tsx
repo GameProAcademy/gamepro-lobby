@@ -21,6 +21,7 @@ import {
 import { Link, NavLink } from 'react-router';
 import { api, ApiFailure, signIn, useApi, useGames, type Card } from './api';
 import { Art } from './art';
+import { withEmotes } from './emotes';
 import { hasKey, LocaleContext, useDates, useT, type Key } from './i18n';
 
 // ───────── Avisos curtos
@@ -631,33 +632,36 @@ export function Report({ type, id }: { type: string; id: string | number }) {
     </>
   );
 }
-/** Texto do usuário: só parágrafos, links http(s) e @menções. Nada de HTML. */
+/** Texto do usuário: só parágrafos, links http(s), @menções e, onde o servidor confere o nível, emojis de pacote. Nada de HTML. */
 /** Texto de gente: pode ser traduzido pelo navegador. A `key` refaz o trecho inteiro se ele mudar depois de traduzido. */
-export function Prose({ text }: { text: string }) {
+export function Prose({ text, emotes }: { text: string; emotes?: boolean }) {
   return (
     <div key={text} translate="yes" className="max-w-[72ch] leading-relaxed break-words whitespace-pre-wrap">
-      {text.split(/(https?:\/\/[^\s<>"]+|(?<=^|\s)@[a-z0-9_]{3,24})/g).map((p, i) =>
-        p.startsWith('@') ? (
-          <Link key={i} to={`/u/${p.slice(1)}`} className="font-medium text-lime hover:underline">
-            {p}
-          </Link>
-        ) : /^https?:\/\//.test(p) ? (
-          <a
-            key={i}
-            href={p}
-            target="_blank"
-            rel="noopener noreferrer nofollow ugc"
-            className="text-lime underline decoration-lime/40 hover:decoration-lime"
-          >
-            {p}
-          </a>
-        ) : (
-          p
-        ),
-      )}
+      {emotes ? withEmotes(text, links) : links(text)}
     </div>
   );
 }
+const links = (text: string, key = '') =>
+  text.split(/(https?:\/\/[^\s<>"]+|(?<=^|\s)@[a-z0-9_]{3,24})/g).map((p, n) => {
+    const i = `${key}${n}`;
+    return p.startsWith('@') ? (
+      <Link key={i} to={`/u/${p.slice(1)}`} className="font-medium text-lime hover:underline">
+        {p}
+      </Link>
+    ) : /^https?:\/\//.test(p) ? (
+      <a
+        key={i}
+        href={p}
+        target="_blank"
+        rel="noopener noreferrer nofollow ugc"
+        className="text-lime underline decoration-lime/40 hover:decoration-lime"
+      >
+        {p}
+      </a>
+    ) : (
+      p
+    );
+  });
 
 /** Login. Fica guardado o lugar, sem aparecer, até sabermos se a pessoa já entrou: nunca pisca para quem entrou. */
 export function SignIn({ className = '', label }: { className?: string; label?: string }) {

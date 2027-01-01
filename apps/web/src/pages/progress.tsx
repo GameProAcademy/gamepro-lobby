@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from 'react-router';
 import { ProgressHelp } from '../ai';
 import { useApi, useMe, type AchievementRow } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
+import { PackList } from '../emotes';
 import { useDates, useT, type Key } from '../i18n';
 import { MedalGuide } from './ranking';
 import { SignIn, Areas, Avatar, Empty, Head, Load, PageHead, XpBar } from '../ui';
@@ -40,7 +41,8 @@ export function Progress() {
         </Empty>
       </>
     );
-  if (area && !['achievements', 'history'].includes(area)) return <Navigate to="/progress" replace />;
+  if (area && !['achievements', 'emotes', 'history'].includes(area))
+    return <Navigate to="/progress" replace />;
   const level = levelForXp(me.xp);
   const tier = tierForLevel(level);
   return (
@@ -80,6 +82,7 @@ export function Progress() {
         list={[
           { to: '/progress', key: 'overview' },
           { to: '/progress/achievements', key: 'achievements' },
+          { to: '/progress/emotes', key: 'emotes' },
           { to: '/progress/history', key: 'history' },
         ]}
       />
@@ -87,6 +90,11 @@ export function Progress() {
         {(d) =>
           area === 'achievements' ? (
             <Achievements list={d.achievements} />
+          ) : area === 'emotes' ? (
+            <section>
+              <p className="mb-5 max-w-[72ch] text-dim">{t('emotesHelp')}</p>
+              <PackList />
+            </section>
           ) : area === 'history' ? (
             <History d={d} />
           ) : (

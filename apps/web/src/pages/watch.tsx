@@ -1,9 +1,10 @@
-import { mediaPage, REACTIONS } from '@lobby/shared';
-import { ExternalLink, LoaderCircle, Lock, MonitorPlay, Play, Users } from 'lucide-react';
+import { codeOf, mediaPage, REACTIONS } from '@lobby/shared';
+import { ExternalLink, LoaderCircle, Lock, MonitorPlay, Play, Smile, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, queryClient, useApi, useMe, type Card, type EventCard, type RoomCard } from '../api';
 import { Art } from '../art';
+import { EmotePicker, Reaction } from '../emotes';
 import { useDates, useT } from '../i18n';
 import { mountPlayer, type Player, type Source } from '../player';
 import { GameSelect } from '../game-picker';
@@ -276,6 +277,7 @@ function Cheers({
   send: (e: string) => void;
 }) {
   const t = useT();
+  const [more, setMore] = useState(false);
   return (
     <div className="relative mt-3 flex min-h-14 items-end gap-1" role="group" aria-label={t('k_reaction')}>
       {REACTIONS.map((e) => (
@@ -287,10 +289,31 @@ function Cheers({
           {e}
         </button>
       ))}
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 left-72 overflow-hidden">
+      <button
+        className="icon-btn"
+        aria-label={t('emotePick')}
+        title={t('emotePick')}
+        onClick={() => setMore(true)}
+      >
+        <Smile size={22} />
+      </button>
+      {more && (
+        <EmotePicker
+          faces
+          onClose={() => setMore(false)}
+          onPick={(e) => {
+            setMore(false);
+            send(codeOf(e.id));
+          }}
+        />
+      )}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 right-0 left-84 overflow-hidden max-sm:-top-24 max-sm:bottom-14 max-sm:left-0"
+      >
         {list.map((c) => (
           <span key={c.id} className="cheer absolute bottom-0 text-2xl" style={{ left: `${c.x}%` }}>
-            {c.emoji}
+            <Reaction code={c.emoji} size={44} />
           </span>
         ))}
       </span>

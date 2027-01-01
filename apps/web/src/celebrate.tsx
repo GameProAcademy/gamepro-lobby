@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { use, useEffect, useState } from 'react';
 import { api, useApi, type Celebration } from './api';
+import { NewPacks } from './emotes';
 import { Medal } from './ui';
 import { catalog, hasKey, LocaleContext, translate, useT } from './i18n';
 
@@ -189,6 +190,7 @@ export function Celebrations() {
             <span className="ml-2 font-medium whitespace-nowrap text-lime">+{p.xp} XP</span>
           )}
         </p>
+        {now.kind === 'level' && <NewPacks from={p.from ?? (p.level ?? 1) - 1} to={p.level ?? 1} />}
       </div>
       <button
         className="icon-btn absolute top-1 right-1"

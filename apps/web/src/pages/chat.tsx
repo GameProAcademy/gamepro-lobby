@@ -1,4 +1,4 @@
-import { REACTIONS, type Gif } from '@lobby/shared';
+import { codeOf, plainEmotes, REACTIONS, type Gif } from '@lobby/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -32,6 +32,7 @@ import {
   type Picture,
   ApiFailure,
 } from '../api';
+import { EmoteButton, EmotePicker, EmotePreview, insertEmote, Reaction } from '../emotes';
 import { GifPicker, GifView, useGifKey } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
@@ -256,7 +257,7 @@ export function ChatHub() {
                                 )}
                               </span>
                               <span className="block truncate text-sm text-dim">
-                                {c.preview === '' ? t('image') : (c.preview ?? t('chatEmpty'))}
+                                {c.preview === '' ? t('image') : plainEmotes(c.preview ?? t('chatEmpty'))}
                               </span>
                             </span>
                             <span className="grid shrink-0 justify-items-end gap-1 text-xs text-dim">
@@ -390,6 +391,8 @@ export function Room({
   const [editing, setEditing] = useState<Message | null>(null);
   const [removing, setRemoving] = useState<Message | null>(null);
   const [picker, setPicker] = useState<number | null>(null);
+  /** Mensagem que vai receber um emoji de pacote. */
+  const [more, setMore] = useState<Message | null>(null);
   const gifs = Boolean(useGifKey() ?? me?.gifsSoon);
   const [gifOpen, setGifOpen] = useState(false);
   const [group, setGroup] = useState(false);
@@ -704,7 +707,7 @@ export function Room({
                         {m.parent && (
                           <p className="truncate text-sm text-dim">
                             <ReplyIcon size={14} className="mr-1 inline" />
-                            {m.parent.name}: {m.parent.body || t('image')}
+                            {m.parent.name}: {plainEmotes(m.parent.body) || t('image')}
                           </p>
                         )}
                         {!grouped && (
@@ -722,7 +725,7 @@ export function Room({
                           <p className="text-dim italic">{t('removed')}</p>
                         ) : (
                           <>
-                            {m.body && <Prose text={m.body} />}
+                            {m.body && <Prose text={m.body} emotes />}
                             <Gallery images={m.images} by={m.author.name} />
                             {m.gif && <GifView of={m.client_id} gif={m.gif} by={m.author.name} />}
                             {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
@@ -735,9 +738,9 @@ export function Room({
                                 key={r.emoji}
                                 aria-pressed={r.users.includes(me?.id ?? '')}
                                 onClick={() => react(m, r.emoji)}
-                                className={`min-h-8 rounded-md border px-2 text-sm ${r.users.includes(me?.id ?? '') ? 'border-lime/60 bg-lime/10' : 'border-line'}`}
+                                className={`flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-sm ${r.users.includes(me?.id ?? '') ? 'border-lime/60 bg-lime/10' : 'border-line'}`}
                               >
-                                {r.emoji} {r.users.length}
+                                <Reaction code={r.emoji} /> {r.users.length}
                               </button>
                             ))}
                           </p>
@@ -755,11 +758,25 @@ export function Room({
                       {!m.deleted && c.canSend && (
                         <div className="absolute -top-4 right-2 hidden rounded-lg border border-line bg-panel group-focus-within:flex group-hover:flex">
                           {picker === m.id ? (
-                            REACTIONS.map((e) => (
-                              <button key={e} className="size-10 hover:bg-raise" onClick={() => react(m, e)}>
-                                {e}
+                            <>
+                              {REACTIONS.map((e) => (
+                                <button
+                                  key={e}
+                                  className="size-10 hover:bg-raise"
+                                  onClick={() => react(m, e)}
+                                >
+                                  {e}
+                                </button>
+                              ))}
+                              <button
+                                className="icon-btn size-10"
+                                aria-label={t('emotePick')}
+                                title={t('emotePick')}
+                                onClick={() => setMore(m)}
+                              >
+                                <Plus size={17} />
                               </button>
-                            ))
+                            </>
                           ) : (
                             <>
                               <button
@@ -837,7 +854,7 @@ export function Room({
                       <li key={p.clientId} className="mt-2 flex gap-3 px-2 opacity-70">
                         <span className="w-10 shrink-0">{me && <Avatar user={me} />}</span>
                         <div>
-                          {p.body && <Prose text={p.body} />}
+                          {p.body && <Prose text={p.body} emotes />}
                           <Gallery images={p.images} by={me?.name ?? ''} />
                           {p.gif && <GifView of={p.clientId} gif={p.gif} by={me?.name ?? ''} />}
                           {p.failed ? (
@@ -868,7 +885,7 @@ export function Room({
                     <span className="truncate">
                       {editing
                         ? t('edit')
-                        : `${t('replyTo')} ${replying?.author.name}: ${replying?.body || (replying?.gif ? 'GIF' : t('image'))}`}
+                        : `${t('replyTo')} ${replying?.author.name}: ${plainEmotes(replying?.body ?? '') || (replying?.gif ? 'GIF' : t('image'))}`}
                     </span>
                     <button
                       type="button"
@@ -889,12 +906,15 @@ export function Room({
                     <Picked images={images} />
                   </div>
                 )}
+                <EmotePreview text={text} />
                 <div className="flex items-end gap-2">
-                  {!editing && <PickButton images={images} className="icon-btn size-11 shrink-0" />}
+                  {!editing && (
+                    <PickButton images={images} className="icon-btn size-11 shrink-0 max-sm:w-9" />
+                  )}
                   {!editing && gifs && (
                     <button
                       type="button"
-                      className="icon-btn -ml-2 size-11 shrink-0 text-sm font-semibold"
+                      className="icon-btn -ml-2 size-11 shrink-0 text-sm font-semibold max-sm:w-9"
                       aria-label={t('gifPick')}
                       title={t('gifPick')}
                       onClick={() => setGifOpen(true)}
@@ -902,10 +922,31 @@ export function Room({
                       GIF
                     </button>
                   )}
+                  <EmoteButton
+                    className="icon-btn -ml-2 size-11 shrink-0 max-sm:w-9"
+                    onPick={(e) => {
+                      // Figurinha sai na hora, como o GIF. Emoji entra no texto.
+                      if (e.face || editing) {
+                        const field = document.getElementById('msg') as HTMLTextAreaElement | null;
+                        setText(insertEmote(field, text, e));
+                        return;
+                      }
+                      setReplying(null);
+                      stick.current = true;
+                      void deliver({
+                        clientId: crypto.randomUUID(),
+                        body: codeOf(e.id),
+                        replyTo: replying?.id ?? null,
+                        images: [],
+                        gif: null,
+                        failed: false,
+                      });
+                    }}
+                  />
                   <textarea
                     id="msg"
                     rows={1}
-                    className="field field-sizing-content max-h-40 resize-none"
+                    className="field field-sizing-content max-h-40 resize-none max-sm:px-3 max-sm:placeholder:text-sm"
                     maxLength={4000}
                     placeholder={t('writeMessage')}
                     aria-label={t('writeMessage')}
@@ -957,6 +998,16 @@ export function Room({
                     failed: false,
                   })
                 }
+              />
+            )}
+            {more && (
+              <EmotePicker
+                faces
+                onClose={() => setMore(null)}
+                onPick={(e) => {
+                  setMore(null);
+                  react(more, codeOf(e.id));
+                }}
               />
             )}
             {gifOpen && (
@@ -1020,6 +1071,7 @@ function Thread({
   const q = useApi<ChatPage>(`${base}?thread=${root}`);
   const [text, setText] = useState('');
   const end = useRef<HTMLLIElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const map = new Map((q.data?.messages ?? []).map((m) => [m.id, m]));
   for (const m of live) if (m.id === root || m.thread_id === root) map.set(m.id, m);
   const all = [...map.values()].sort((a, b) => a.id - b.id);
@@ -1056,7 +1108,7 @@ function Thread({
                     <p className="text-dim italic">{t('removed')}</p>
                   ) : (
                     <>
-                      {m.body && <Prose text={m.body} />}
+                      {m.body && <Prose text={m.body} emotes />}
                       <Gallery images={m.images} by={m.author.name} />
                       {m.gif && <GifView of={m.client_id} gif={m.gif} by={m.author.name} />}
                     </>
@@ -1076,7 +1128,12 @@ function Thread({
             send();
           }}
         >
+          <EmoteButton
+            className="icon-btn size-11 shrink-0"
+            onPick={(e) => (e.face ? setText(insertEmote(field.current, text, e)) : onSend(codeOf(e.id)))}
+          />
           <textarea
+            ref={field}
             rows={1}
             className="field field-sizing-content max-h-32 resize-none"
             maxLength={4000}

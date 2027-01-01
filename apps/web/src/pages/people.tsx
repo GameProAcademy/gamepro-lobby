@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, useApi, useGames, useMe, useSend, type Card, type Me, type Notice } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
+import { EmoteToggle } from '../emotes';
 import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
@@ -698,11 +699,10 @@ function SettingsForm({ me }: { me: Me }) {
       </Form>
       <section className="mt-12 border-t border-line pt-6">
         <h2 className="mb-4 text-xl">{t('privacy')}</h2>
-        {(me.gifs ?? me.gifsSoon) && (
-          <div className="panel mb-4">
-            <GifToggle />
-          </div>
-        )}
+        <div className="panel mb-4 divide-y divide-line/70">
+          <EmoteToggle />
+          {(me.gifs ?? me.gifsSoon) && <GifToggle />}
+        </div>
         <div className="flex flex-wrap gap-3">
           <a className="btn-soft" href="/api/me/export" download="gamepro-lobby.json">
             <Download size={18} />

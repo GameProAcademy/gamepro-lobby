@@ -1472,6 +1472,109 @@ try {
     await alice.getByRole('button', { name: 'Enviar', exact: true }).click();
     await bruno.getByText('Sem GIF, o chat segue.').waitFor();
   });
+  await it('emojis por nível: pacote fechado não sai, aberto vai no chat, na reação, no fórum e no Assistir Juntos', async () => {
+    const level = (name, n) =>
+      sql.query(
+        'update user_progress p set level = $2, xp = 50 * $2 * ($2 - 1) from users u where u.id = p.user_id and u.handle = $1',
+        [name, n],
+      );
+    const was = (
+      await sql.query(
+        'select u.handle, p.level, p.xp from user_progress p join users u on u.id = p.user_id where u.handle = any($1)',
+        [['alice', 'bruno']],
+      )
+    ).rows;
+    assert.equal(was.length, 2);
+    await level('alice', 10);
+    await level('bruno', 2);
+    const open = (p) => p.getByRole('button', { name: 'Emojis do Lobby' });
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await bruno.setViewportSize({ width: 390, height: 844 });
+    for (const p of [alice, bruno]) {
+      await p.goto(`${ORIGIN}/c/${slug}`);
+      await p.getByRole('link', { name: 'general' }).click();
+      await field(p, 'Escreva uma mensagem').waitFor();
+    }
+    // Nível 2: tudo fechado, com o nível que abre.
+    await open(bruno).last().click();
+    const closed = bruno.getByRole('dialog');
+    await closed.getByText('Abre no nível 3', { exact: true }).waitFor();
+    assert.equal(await closed.locator('button:enabled img').count(), 0);
+    await bruno.screenshot({ path: `${SHOTS}/emojis-fechados-390.png` });
+    await bruno.keyboard.press('Escape');
+    // Nível 10: raposa aberta, ninja fechado. O emoji entra no texto, com prévia; a figurinha sai na hora.
+    await field(alice, 'Escreva uma mensagem').fill('chegamos');
+    await open(alice).last().click();
+    const dlg = alice.getByRole('dialog');
+    assert.equal(await dlg.locator('[data-open=true]').count(), 3);
+    assert.ok(await dlg.getByRole('button', { name: 'Ninja: rindo' }).isDisabled());
+    await alice.waitForTimeout(400);
+    await alice.screenshot({ path: `${SHOTS}/emojis-1440.png` });
+    await dlg.getByRole('button', { name: 'Raposa: estiloso' }).click();
+    assert.equal(await field(alice, 'Escreva uma mensagem').inputValue(), 'chegamos :fox-cool: ');
+    await alice.locator('#msg:focus').waitFor();
+    await alice.keyboard.press('Enter');
+    await bruno.getByRole('log').getByRole('img', { name: 'Raposa: estiloso' }).waitFor();
+    await open(alice).last().click();
+    await dlg.getByRole('button', { name: 'Robô: GG' }).click();
+    const sticker = bruno.getByRole('log').getByRole('img', { name: 'Robô: GG' });
+    await sticker.waitFor();
+    assert.ok(await sticker.evaluate((i) => i.decode().then(() => i.naturalWidth > 0)), 'desenho carrega');
+    // Reação de pacote
+    const line = alice.getByRole('log').locator('li').filter({ hasText: 'chegamos' }).last();
+    await line.hover();
+    await line.getByRole('button', { name: 'Emoji', exact: true }).click();
+    await open(line).click();
+    assert.equal(await dlg.getByRole('button', { name: 'Robô: GG' }).count(), 0);
+    await dlg.getByRole('button', { name: 'Slime: apaixonado' }).click();
+    await bruno.getByRole('log').getByRole('img', { name: 'Slime: apaixonado' }).waitFor();
+    await alice.screenshot({ path: `${SHOTS}/emojis-chat-1440.png` });
+    await bruno.screenshot({ path: `${SHOTS}/emojis-chat-390.png` });
+    // Código escrito à mão, sem o nível: o servidor recusa.
+    const denied = await bruno.evaluate(
+      async (id) =>
+        (
+          await fetch(`/api/conversations/${id}/messages`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ clientId: crypto.randomUUID(), body: ':lion-goat:' }),
+          })
+        ).json(),
+      new URL(bruno.url()).pathname.split('/').at(-1),
+    );
+    assert.equal(denied.error, 'emote_locked');
+    // Fórum da comunidade
+    await alice.goto(ORIGIN + topic);
+    await open(alice).last().click();
+    await dlg.getByRole('button', { name: 'Raposa: NICE!' }).click();
+    await alice.locator('#reply').press('End');
+    await alice.getByRole('button', { name: 'Responder', exact: true }).last().click();
+    await bruno.goto(ORIGIN + topic);
+    await bruno.locator('article, li').getByRole('img', { name: 'Raposa: NICE!' }).first().waitFor();
+    await bruno.screenshot({ path: `${SHOTS}/emojis-topico-390.png`, fullPage: true });
+    // Assistir juntos: reação ao vivo; quem não tem o nível não passa nem falando direto com a sala.
+    const party = (
+      await sql.query(
+        'select event_id as id from watch_parties where event_id is not null and synced limit 1',
+      )
+    ).rows[0].id;
+    await alice.goto(`${ORIGIN}/watch/${party}`);
+    await bruno.goto(`${ORIGIN}/watch/${party}`);
+    await open(alice).first().click();
+    await dlg.getByRole('button', { name: 'Robô: com raiva' }).click();
+    await bruno.locator('.cheer img').first().waitFor({ state: 'attached' });
+    await bruno.screenshot({ path: `${SHOTS}/emojis-assistir-390.png` });
+    // Galeria
+    await alice.goto(`${ORIGIN}/progress/emotes`);
+    await alice.getByText('Abre no nível 60').waitFor();
+    assert.equal(await alice.locator('[data-pack]').count(), 9);
+    await alice.screenshot({ path: `${SHOTS}/emojis-galeria-1440.png`, fullPage: true });
+    for (const r of was)
+      await sql.query(
+        'update user_progress p set level = $2, xp = $3 from users u where u.id = p.user_id and u.handle = $1',
+        [r.handle, r.level, r.xp],
+      );
+  });
   await it('acessibilidade: nenhuma falha WCAG A ou AA nas telas principais, em mesa e celular', async () => {
     const guest = await person('visitante', { width: 390, height: 900 }, 'reduce');
     const found = [];
@@ -1516,6 +1619,8 @@ try {
           '/friends',
           '/progress',
           '/progress/achievements',
+          '/progress/emotes',
+          '/progress/emotes',
           '/ranking',
           '/progress/history',
           '/assistant',

@@ -1,4 +1,4 @@
-import { REACTIONS, TOPIC_CATEGORIES } from '@lobby/shared';
+import { codeOf, plainEmotes, REACTIONS, TOPIC_CATEGORIES } from '@lobby/shared';
 import {
   Bookmark,
   CircleCheck,
@@ -19,6 +19,7 @@ import { use, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DraftHelp, fill, TopicSummary } from '../ai';
 import { api, useApi, useMe, useSend, type CommunityCard, type TopicCard, type TopicPage } from '../api';
+import { EmoteButton, EmotePicker, EmotePreview, insertEmote, Reaction } from '../emotes';
 import { useDates, useT, type Key } from '../i18n';
 import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { GameSelect } from '../game-picker';
@@ -65,7 +66,7 @@ export function TopicRow({ t: x }: { t: TopicCard }) {
             {x.locked && <Lock size={16} className="mt-1 shrink-0 text-dim" aria-label={t('locked')} />}
             <span className="font-display text-lg leading-snug font-medium">{x.title}</span>
           </span>
-          <span className="mt-1 line-clamp-2 text-dim">{x.excerpt}</span>
+          <span className="mt-1 line-clamp-2 text-dim">{plainEmotes(x.excerpt)}</span>
           <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
             <GameTag id={x.game_id} />
             <span>{x.community}</span>
@@ -336,6 +337,7 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
         </Field>
         <Field label={t('text')}>
           <textarea
+            id="topic-body"
             name="body"
             className="field"
             rows={7}
@@ -345,7 +347,18 @@ export function NewTopic({ onClose, communityId }: { onClose: () => void; commun
             onChange={(e) => keep({ ...draft, body: e.target.value })}
           />
         </Field>
-        <PickButton images={images}>{t('addImage')}</PickButton>
+        <EmotePreview text={draft.body ?? ''} />
+        <div className="flex flex-wrap items-center gap-2">
+          <PickButton images={images}>{t('addImage')}</PickButton>
+          <EmoteButton
+            onPick={(e) =>
+              keep({
+                ...draft,
+                body: insertEmote(document.querySelector('#topic-body'), draft.body ?? '', e),
+              })
+            }
+          />
+        </div>
         <Picked images={images} />
         {draft.body && <p className="-mt-2 text-sm text-dim">{t('draftKept')}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -379,7 +392,9 @@ function Reactions({
   onPick: (e: string) => void;
   disabled: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {list.map((r) => (
@@ -390,7 +405,7 @@ function Reactions({
           onClick={() => onPick(r.emoji)}
           className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition-colors duration-300 ${r.mine ? 'border-lime/60 bg-lime/10' : 'border-line hover:border-dim/60'}`}
         >
-          {r.emoji}
+          <Reaction code={r.emoji} />
           <span className="tabular-nums">{r.n}</span>
         </button>
       ))}
@@ -418,7 +433,28 @@ function Reactions({
               {e}
             </button>
           ))}
+          <button
+            className="icon-btn size-10"
+            aria-label={t('emotePick')}
+            title={t('emotePick')}
+            onClick={() => {
+              setOpen(false);
+              setMore(true);
+            }}
+          >
+            <Plus size={18} />
+          </button>
         </span>
+      )}
+      {more && (
+        <EmotePicker
+          faces
+          onClose={() => setMore(false)}
+          onPick={(e) => {
+            setMore(false);
+            onPick(codeOf(e.id));
+          }}
+        />
       )}
     </div>
   );
@@ -495,7 +531,7 @@ export function Topic() {
                   }
                 />
               </div>
-              <Prose text={x.body} />
+              <Prose text={x.body} emotes />
               <Gallery images={x.images} by={x.author.name} />
               {x.tags.length > 0 && (
                 <p className="mt-4 flex flex-wrap gap-2">
@@ -651,7 +687,7 @@ export function Topic() {
                               </a>
                             </p>
                           )}
-                          <Prose text={r.body} />
+                          <Prose text={r.body} emotes />
                           <Gallery images={r.images} by={r.author.name} />
                           <div className="mt-3 flex flex-wrap items-center gap-1">
                             <Reactions
@@ -767,9 +803,23 @@ export function Topic() {
                       value={text}
                       onChange={(e) => setText(e.target.value)}
                     />
+                    <EmotePreview text={text} />
                     <Picked images={images} />
                     <div className="flex items-center justify-between gap-3">
-                      <PickButton images={images} className="icon-btn" />
+                      <div className="flex">
+                        <PickButton images={images} className="icon-btn" />
+                        <EmoteButton
+                          onPick={(e) =>
+                            setText(
+                              insertEmote(
+                                document.getElementById('reply') as HTMLTextAreaElement | null,
+                                text,
+                                e,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
                       <button
                         className="btn-main"
                         disabled={send.isPending || images.busy > 0 || !text.trim()}
@@ -796,7 +846,7 @@ export function Topic() {
                     <CircleCheck size={18} />
                     {t('solution')}
                   </span>
-                  <span className="line-clamp-6 text-dim">{answer.body}</span>
+                  <span className="line-clamp-6 text-dim">{plainEmotes(answer.body)}</span>
                 </a>
               )}
             </aside>
