@@ -13,6 +13,7 @@ import {
   push,
 } from '../access';
 import type { Db } from '../db';
+import { levelOf, mustOwnEmotes } from '../emotes';
 import { publisher } from '../human';
 import {
   after,
@@ -264,6 +265,7 @@ export function chatRoutes(app: Hono<App>) {
           )
         : undefined;
       if (p.replyTo && !parent) throw notFound();
+      await mustOwnEmotes(db, user.id, p.body);
       const row = await db.one<{ id: number }>(
         `insert into messages (conversation_id, author_id, client_id, body, reply_to, thread_id, gif) values ($1,$2,$3,$4,$5,$6,$7)
          on conflict (conversation_id, author_id, client_id) do nothing returning id`,
@@ -347,6 +349,7 @@ export function chatRoutes(app: Hono<App>) {
       if (p.body !== undefined) {
         if (m.author_id !== user.id) throw forbidden();
         if (access) mustCan(access, 'reply');
+        await mustOwnEmotes(db, user.id, p.body, m.body);
         await db.q(`insert into edit_history (target_type, target_id, previous) values ('message',$1,$2)`, [
           m.id,
           m.body,
@@ -401,7 +404,7 @@ export function chatRoutes(app: Hono<App>) {
   });
 
   // ───────────── WebSockets: autenticados pelo cookie, com checagem de Origin (contra sequestro entre sites)
-  const upgrade = (c: Parameters<typeof me>[0]) => {
+  const upgrade = (c: Parameters<typeof me>[0], level = 1) => {
     if (c.req.header('upgrade') !== 'websocket') throw new ApiError(426, 'upgrade_required');
     if (c.req.header('origin') !== c.env.APP_ORIGIN) throw forbidden('origin');
     const user = me(c);
@@ -412,6 +415,7 @@ export function chatRoutes(app: Hono<App>) {
           upgrade: 'websocket',
           'x-lobby-user': user.id,
           'x-lobby-name': encodeURIComponent(user.display_name),
+          'x-lobby-level': String(level),
         },
       }),
     };
@@ -423,9 +427,11 @@ export function chatRoutes(app: Hono<App>) {
     return c.env.HUBS.getByName(user.id).fetch(req);
   });
   app.get('/ws/rooms/:id', async (c) => {
-    const { user, req } = upgrade(c);
+    const { user } = upgrade(c);
     if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
-    const { conv } = await conversationAccess(c.get('db'), uuid(c.req.param('id')), user);
+    const db = c.get('db');
+    const { conv } = await conversationAccess(db, uuid(c.req.param('id')), user);
+    const { req } = upgrade(c, await levelOf(db, user.id));
     if (!c.env.ROOMS) throw new ApiError(503, 'realtime_unavailable');
     await c.env.HUBS?.getByName(user.id).entered(conv.id);
     return c.env.ROOMS.getByName(conv.id).fetch(req);

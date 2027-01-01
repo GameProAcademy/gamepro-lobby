@@ -1,4 +1,4 @@
-import { AI } from '@lobby/shared';
+import { plainEmotes, AI } from '@lobby/shared';
 import type { z } from 'zod';
 import { connect, type Db } from './db';
 import type { Env } from './env';
@@ -34,7 +34,7 @@ const workersAi = (model: string, input: number, output: number): Provider => ({
       {
         messages: [
           { role: 'system', content: ask.system },
-          { role: 'user', content: ask.content },
+          { role: 'user', content: plainEmotes(ask.content) },
         ],
         max_tokens: ask.maxTokens,
         temperature: 0.2,

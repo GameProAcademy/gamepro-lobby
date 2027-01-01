@@ -66,7 +66,11 @@ export async function credit(
   await db.q('update user_progress set xp = $2, level = $3 where user_id = $1', [userId, xp, level]);
   if (action !== 'achievement' && amount > 0) await celebrate(db, userId, 'xp', { action, amount });
   if (level > (before?.level ?? 1))
-    await celebrate(db, userId, 'level', { level, tier: tierForLevel(level).id });
+    await celebrate(db, userId, 'level', {
+      level,
+      from: before?.level ?? 1,
+      tier: tierForLevel(level).id,
+    });
   return true;
 }
 

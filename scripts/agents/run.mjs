@@ -433,6 +433,7 @@ async function think(a, prompt, kinds) {
 // ───────────── Um turno: olhar em volta, decidir, agir
 const cut = (s, n) =>
   String(s ?? '')
+    .replace(/:[a-z]+-[a-z0-9]{2,6}:/g, '')
     .replace(/\s+/g, ' ')
     .slice(0, n);
 let spin = 0;
