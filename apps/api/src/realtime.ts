@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { REACTIONS } from '@lobby/shared';
+import { emoteOf, REACTIONS } from '@lobby/shared';
 import type { Env } from './env';
 import { remind } from './reminders';
 
@@ -10,6 +10,8 @@ import { remind } from './reminders';
 interface Who {
   id: string;
   name: string;
+  /** Nível ao entrar: decide quais emojis de pacote a pessoa manda ao vivo. */
+  level?: number;
   typingAt?: number;
   reactedAt?: number;
   /** Reautorização obrigatória: depois disso o cliente reconecta e passa de novo pela checagem do Worker. */
@@ -34,6 +36,7 @@ abstract class Sockets extends DurableObject<Env> {
     const who: Who = {
       id,
       name: decodeURIComponent(req.headers.get('x-lobby-name') ?? ''),
+      level: Number(req.headers.get('x-lobby-level')) || 1,
       exp: Date.now() + TTL,
     };
     server.serializeAttachment(who);
@@ -99,13 +102,16 @@ export class Room extends Sockets {
     });
   }
   override webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
-    // Do cliente só entram sinais que não são guardados: "digitando" e reação ao vivo (lista fixa de emojis).
+    // Do cliente só entram sinais que não são guardados: "digitando" e reação ao vivo (lista fixa de emojis e pacotes do nível).
     // Mensagens entram por HTTP, onde há validação e gravação.
-    const emoji = REACTIONS.find((e) => raw === `react:${e}`);
+    const sent = typeof raw === 'string' && raw.startsWith('react:') ? raw.slice(6) : '';
+    const special = emoteOf(sent);
+    const emoji = special?.face ? sent : REACTIONS.find((e) => e === sent);
     if (raw !== 'typing' && !emoji) return ws.close(1008, 'policy');
     const who = ws.deserializeAttachment() as Who;
     if (who.exp < Date.now()) return ws.close(4001, 'reauth');
     if (emoji) {
+      if (special && (who.level ?? 1) < special.level) return;
       if (who.reactedAt && Date.now() - who.reactedAt < 700) return;
       ws.serializeAttachment({ ...who, reactedAt: Date.now() });
       return this.send({ t: 'cheer', emoji });

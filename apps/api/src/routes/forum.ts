@@ -13,6 +13,7 @@ import {
   notify,
 } from '../access';
 import type { Db } from '../db';
+import { mustOwnEmotes } from '../emotes';
 import { publisher } from '../human';
 import {
   after,
@@ -136,6 +137,7 @@ export function forumRoutes(app: Hono<App>) {
         [user.id, p.title],
       );
       if (dup) throw new ApiError(429, 'slow_down');
+      await mustOwnEmotes(db, user.id, p.body);
       const t = await db.one<{ id: number }>(
         `insert into topics (community_id, author_id, game_id, category, title, body, tags) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
         [a.community.id, user.id, a.community.game_id, p.category, p.title, p.body, [...new Set(p.tags)]],
@@ -219,6 +221,7 @@ export function forumRoutes(app: Hono<App>) {
       if (p.title !== undefined || p.body !== undefined) {
         if (topic.author_id !== user.id) throw forbidden();
         mustCan(access, 'publish');
+        await mustOwnEmotes(db, user.id, p.body ?? '', topic.body);
         await db.q(`insert into edit_history (target_type, target_id, previous) values ('topic',$1,$2)`, [
           topic.id,
           `${topic.title}\n\n${topic.body}`,
@@ -276,6 +279,7 @@ export function forumRoutes(app: Hono<App>) {
         )
       )
         throw new ApiError(429, 'slow_down');
+      await mustOwnEmotes(db, user.id, p.body);
       const r = await db.one<{ id: number }>(
         'insert into replies (topic_id, author_id, parent_id, body) values ($1,$2,$3,$4) returning id',
         [topic.id, user.id, p.parentId ?? null, p.body],
@@ -315,6 +319,7 @@ export function forumRoutes(app: Hono<App>) {
       const { reply, access } = await replyAccess(db, int(c.req.param('id')), user);
       if (reply.author_id !== user.id) throw forbidden();
       mustCan(access, 'reply');
+      await mustOwnEmotes(db, user.id, p.body, reply.body);
       await db.q(`insert into edit_history (target_type, target_id, previous) values ('reply',$1,$2)`, [
         reply.id,
         reply.body,
@@ -433,6 +438,8 @@ export function forumRoutes(app: Hono<App>) {
         'delete from reactions where target_type = $1 and target_id = $2 and user_id = $3 and emoji = $4 returning 1 as ok',
         [type, id, user.id, emoji],
       );
+      // Tirar a própria reação vale sempre; pôr exige o nível, mesmo que outra pessoa já tenha posto.
+      if (!gone) await mustOwnEmotes(db, user.id, emoji);
       if (!gone)
         await db.q('insert into reactions (target_type, target_id, user_id, emoji) values ($1,$2,$3,$4)', [
           type,

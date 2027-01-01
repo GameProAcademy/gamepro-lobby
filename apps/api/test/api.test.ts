@@ -1,4 +1,4 @@
-import { countsForMedal, medalsFor } from '@lobby/shared';
+import { countsForMedal, medalsFor, xpForLevel } from '@lobby/shared';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -1359,6 +1359,73 @@ describe('central de chat, avisos, progresso e jogos', () => {
     expect((await call('', 'GET', '/api/home')).body.ready).toBe(h.ready + 1);
     expect((await call(carla, 'GET', '/api/home')).body.ready).toBe(h.ready);
     await call(carla, 'DELETE', '/api/play/availability', {});
+  });
+});
+
+describe('pacotes de emojis por nível', () => {
+  const at = async (id: string, level: number, run: () => Promise<void>) => {
+    const { xp, level: was } = (
+      await sql.query('select xp, level from user_progress where user_id = $1', [id])
+    ).rows[0];
+    const set = (x: number, l: number) =>
+      sql.query('update user_progress set xp = $2, level = $3 where user_id = $1', [id, x, l]);
+    await set(xpForLevel(level), level);
+    await run().finally(() => set(xp, was));
+  };
+  const say = (body: string) =>
+    call(alice, 'POST', `/api/conversations/${channel}/messages`, { clientId: randomUUID(), body });
+  const post = (title: string, body: string) =>
+    call(alice, 'POST', '/api/topics', { communityId, title, body, category: 'general' });
+  const rest = () => sql.query(`update topics set created_at = created_at - interval '1 hour'`);
+
+  it('sem o nível, o servidor recusa em mensagem, tópico, resposta, edição e reação', async () => {
+    await rest();
+    await at(A.id, 4, async () => {
+      for (const r of [
+        await say(':fox-laugh:'),
+        await say('oi :lion-goat:'),
+        await post('Raposa', ':fox-nice: oi'),
+      ])
+        expect([r.status, r.body.error]).toEqual([403, 'emote_locked']);
+      const ok = await say('boa :slime-laugh: :nada-nada:');
+      expect(ok.status).toBe(201);
+      const id = ok.body.message.id as number;
+      const edit = (body: string) => call(alice, 'PATCH', `/api/messages/${id}`, { body });
+      expect((await edit(':fox-cool:')).body.error).toBe('emote_locked');
+      expect((await edit('mudei :slime-laugh:')).status).toBe(200);
+      const react = (emoji: string) => call(alice, 'PUT', `/api/reactions/message/${id}`, { emoji });
+      expect((await react(':fox-love:')).body.error).toBe('emote_locked');
+      expect((await react(':slime-love:')).status).toBe(200);
+      // Figurinha não serve de reação, e código inventado também não.
+      for (const e of [':slime-glhf:', ':slime-nada:', 'texto']) expect((await react(e)).status).toBe(422);
+      const topic = (await post('Slime no fórum', 'Olha só :slime-hello:')).body.id as number;
+      expect(topic).toBeGreaterThan(0);
+      const answer = (body: string) => call(alice, 'POST', `/api/topics/${topic}/replies`, { body });
+      expect((await answer('resposta :fox-wow:')).body.error).toBe('emote_locked');
+    });
+  });
+  it('com o nível, usa; quem perde o nível ainda edita o que já tinha e tira a própria reação', async () => {
+    let id = 0;
+    await at(A.id, 5, async () => {
+      const r = await say(':fox-nice:');
+      expect(r.status).toBe(201);
+      id = r.body.message.id;
+      expect((await call(alice, 'PUT', `/api/reactions/message/${id}`, { emoji: ':fox-love:' })).status).toBe(
+        200,
+      );
+      expect((await say(':robot-gg:')).body.error).toBe('emote_locked');
+    });
+    await at(A.id, 1, async () => {
+      expect((await call(alice, 'PATCH', `/api/messages/${id}`, { body: 'editei :fox-nice:' })).status).toBe(
+        200,
+      );
+      expect((await call(alice, 'PUT', `/api/reactions/message/${id}`, { emoji: ':fox-love:' })).status).toBe(
+        200,
+      );
+      expect(
+        (await call(alice, 'PUT', `/api/reactions/message/${id}`, { emoji: ':fox-love:' })).body.error,
+      ).toBe('emote_locked');
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import { plainEmotes } from '@lobby/shared';
 import type { Ctx } from './http';
 
 /** Tópico público recebe título, descrição e texto no HTML para indexação e prévia de link. */
@@ -19,7 +20,8 @@ export async function publicPage(c: Ctx): Promise<Response> {
     res.headers.set('x-robots-tag', 'noindex');
     return res;
   }
-  const description = t.body.replace(/\s+/g, ' ').slice(0, 180);
+  const text = plainEmotes(t.body);
+  const description = text.replace(/\s+/g, ' ').slice(0, 180);
   const meta = (name: string, value: string) => (el: Element) => {
     const prop = name.startsWith('og:') ? 'property' : 'name';
     el.append(`<meta ${prop}="${name}" content="${escape(value)}">`, { html: true });
@@ -37,7 +39,7 @@ export async function publicPage(c: Ctx): Promise<Response> {
     .on('#root', {
       element: (el) =>
         void el.setInnerContent(
-          `<article><h1>${escape(t.title)}</h1><p>${escape(t.body.slice(0, 5000))}</p></article>`,
+          `<article><h1>${escape(t.title)}</h1><p>${escape(text.slice(0, 5000))}</p></article>`,
           { html: true },
         ),
     })
