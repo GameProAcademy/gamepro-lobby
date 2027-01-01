@@ -1893,6 +1893,10 @@ try {
       'ninguém viu a resposta da pessoa',
     );
     assert.ok(
+      model.seen.prompts.some((p) => /precisa ser "friend", com ref P\d/.test(p)),
+      'nunca pede amizade',
+    );
+    assert.ok(
       read.some((p) => /^P\d+ .*alice/im.test(p)),
       'a pessoa não aparece entre os jogadores',
     );
