@@ -129,7 +129,18 @@ function Measure() {
       location.origin,
     );
   }, [ready, screen]);
-  return <iframe ref={frame} src="/measure" title="" hidden aria-hidden tabIndex={-1} />;
+  // Sem origem: o endereço verdadeiro da tela não chega ao Google nem como página de origem.
+  return (
+    <iframe
+      ref={frame}
+      src="/measure"
+      title=""
+      referrerPolicy="no-referrer"
+      hidden
+      aria-hidden
+      tabIndex={-1}
+    />
+  );
 }
 /** De onde a pessoa veio: só o site, sem a página. */
 function outside() {

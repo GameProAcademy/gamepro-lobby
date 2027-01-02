@@ -1,4 +1,4 @@
-/* global addEventListener, parent, location, window */
+/* global addEventListener, document, parent, location, window */
 // Roda só dentro de /measure, a página isolada que carrega o Google Analytics. Ela não enxerga o Lobby: recebe
 // do app apenas o nome genérico da tela ("/chat", "/u/:perfil"), nunca endereços, nomes nem conteúdo.
 const ID = 'G-8TSYRQ6D0B';
@@ -8,7 +8,6 @@ function gtag() {
 }
 const off = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
 gtag('consent', 'default', { ...off, analytics_storage: 'granted' });
-gtag('js', new Date());
 let ready = false;
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== parent || typeof e.data?.page_location !== 'string')
@@ -18,7 +17,13 @@ addEventListener('message', (e) => {
   gtag('set', view);
   if (!ready) {
     ready = true;
+    gtag('js', new Date());
     gtag('config', ID, { send_page_view: false, allow_google_signals: false });
+    // O script do Google só entra com tudo configurado: antes disso ele contaria esta página por conta própria.
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = `https://www.googletagmanager.com/gtag/js?id=${ID}`;
+    document.head.append(script);
   }
   gtag('event', 'page_view', view);
 });

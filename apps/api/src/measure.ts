@@ -6,11 +6,11 @@ const PAGE = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
     <title>GamePro Lobby</title>
   </head>
   <body>
     <script src="/measure.js"></script>
-    <script src="https://www.googletagmanager.com/gtag/js?id=G-8TSYRQ6D0B" async></script>
   </body>
 </html>`;
 
