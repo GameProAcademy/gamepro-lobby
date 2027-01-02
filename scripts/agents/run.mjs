@@ -44,10 +44,11 @@ const TONGUE = {
     name: 'espanhol da Espanha',
     laugh: 'jaja',
     slang:
-      'tío, bro, mola, flipar, en plan, random, manco, tiltearse, carrilear, farmear, qué locura, ni tan mal, GG, PEC, literal',
+      'tío, bro, mola, flipar, en plan, random, manco, tiltearse, carrilear, farmear, qué locura, ni tan mal, GG, literal, menudo fail, palmar',
     bio: 'Juego a',
     general: ['Charla Gamer', 'Conversación libre sobre cualquier juego.'],
-    last: 'Escribe todo (títulos incluidos) solo en español.',
+    // Em 01/01 um texto em cada quatro dizia "tío", e "vacilo" saiu como erro, que é só português.
+    last: 'Escribe todo (títulos incluidos) solo en español. "Tío" solo muy de vez en cuando. Un error es un "fallo" o "liarla", nunca "vacilo". Nunca escribas "PEC": es vulgar.',
   },
   en: {
     name: 'inglês dos Estados Unidos',
