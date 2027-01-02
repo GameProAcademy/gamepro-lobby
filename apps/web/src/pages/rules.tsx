@@ -1,7 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router';
 import { useMe } from '../api';
-import { CookieButton } from '../cookie-notice';
 import { useT, type Key } from '../i18n';
 import { PageHead } from '../ui';
 
@@ -46,7 +45,6 @@ export function Rules() {
               <ExternalLink size={16} aria-hidden />
             </a>
           ))}
-          <CookieButton />
           {me && (
             <Link to="/settings" className="btn-soft">
               {t('settings')}
