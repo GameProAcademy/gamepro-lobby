@@ -36,8 +36,8 @@ export function Planet({ size }: { size: number }) {
   );
 }
 
-/** 30 dias no Buks Space. O endereço vem do servidor, e só para quem completou metade das conquistas. */
-export function BooksPrize({ won, need, url }: { won: number; need: number; url: string | null }) {
+/** 30 dias no Buks Space. O endereço vem do servidor, e só para quem já tem uma conquista. */
+export function BooksPrize({ url }: { url: string | null }) {
   const t = useT();
   return (
     <section
@@ -55,21 +55,10 @@ export function BooksPrize({ won, need, url }: { won: number; need: number; url:
         {url ? (
           <p className="mt-2 max-w-[68ch] text-sm text-[#c9bde6]">{t('booksTerms')}</p>
         ) : (
-          <>
-            <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-[#c9bde6]">
-              <Lock size={15} aria-hidden />
-              <span>{t('booksHow')}</span>
-              <span className="font-medium text-text tabular-nums">
-                {won} / {need}
-              </span>
-            </p>
-            <div className="mt-2 h-2 max-w-md overflow-hidden rounded-full bg-ink">
-              <div
-                className="h-full rounded-full bg-[#a78bfa] transition-[width] duration-1000 ease-glide"
-                style={{ width: `${Math.min(100, (won / need) * 100)}%` }}
-              />
-            </div>
-          </>
+          <p className="mt-3 flex items-center gap-2 text-sm text-[#c9bde6]">
+            <Lock size={15} aria-hidden />
+            {t('booksHow')}
+          </p>
         )}
       </div>
       {url && (

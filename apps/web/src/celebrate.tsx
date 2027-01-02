@@ -18,7 +18,7 @@ import { Link } from 'react-router';
 import { api, useApi, type Celebration } from './api';
 import { NewPacks } from './emotes';
 import { Planet } from './prize';
-import { Medal } from './ui';
+import { Medal, PassMedal } from './ui';
 import { catalog, hasKey, LocaleContext, translate, useT } from './i18n';
 
 const ICONS = {
@@ -144,14 +144,16 @@ export function Celebrations() {
         : medal
           ? [t(`m_${medal.id}`), t(`m_${medal.id}_how`)]
           : now.kind === 'prize'
-            ? [t('booksTitle'), t('booksBody')]
+            ? p.prize === 'pass'
+              ? [t('passPrize'), t('passPrizeBody')]
+              : [t('booksTitle'), t('booksBody')]
             : ['', ''];
   const color =
     now.kind === 'achievement' && p.rarity !== 'common'
       ? RARITY[p.rarity ?? 'common']
       : now.kind === 'level' && tier.id !== 'rookie'
         ? tier.color
-        : (medal?.color ?? (now.kind === 'prize' ? '#a78bfa' : '#a4ee65'));
+        : (medal?.color ?? (now.kind === 'prize' && p.prize !== 'pass' ? '#a78bfa' : '#a4ee65'));
   const heading = t(
     now.kind === 'achievement'
       ? 'popAchievement'
@@ -179,7 +181,7 @@ export function Celebrations() {
     >
       {now.kind === 'achievement' && <Badge id={p.id ?? ''} rarity={p.rarity ?? 'common'} color={color} />}
       {medal && <Medal n={p.medal ?? 1} size={52} />}
-      {now.kind === 'prize' && <Planet size={60} />}
+      {now.kind === 'prize' && (p.prize === 'pass' ? <PassMedal size={56} /> : <Planet size={60} />)}
       {now.kind === 'level' && (
         <span
           className="hex grid h-[60px] w-14 shrink-0 place-items-center font-display text-xl font-bold text-ink"

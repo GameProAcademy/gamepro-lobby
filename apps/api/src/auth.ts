@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+import { setPass } from './xp';
 import { pickLocale } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -217,6 +218,16 @@ async function accountEvent(
         throw err;
       }
       return { result: 'deleted', drop: user.id };
+    }
+    case 'entitlements.update': {
+      // Aviso de antes desta versão não traz o campo: nada muda.
+      if (!('pass' in data)) return { result: 'ignored' };
+      const version = Number(data.version);
+      if (!Number.isSafeInteger(version) || version <= 0) return { result: 'invalid' };
+      const pass = data.pass === 'subscriber' || data.pass === 'access' ? data.pass : null;
+      const user = await find();
+      if (!user) return { result: 'not_found' };
+      return { result: (await db.tx((tx) => setPass(tx, user.id, pass, version))) ? 'updated' : 'unchanged' };
     }
     default:
       return { result: 'ignored' };

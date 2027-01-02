@@ -2,6 +2,7 @@ import { passFor, passUrl, PASS_SUBJECTS, type PassSubject } from '@lobby/shared
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, X } from 'lucide-react';
 import { use, useSyncExternalStore } from 'react';
+import { useMe } from './api';
 import { LocaleContext, useT } from './i18n';
 import { ToastContext } from './ui';
 
@@ -102,8 +103,9 @@ export function PassHint({
   const toast = use(ToastContext);
   useSyncExternalStore(listen, () => raw);
   const off = read();
+  const covered = useMe()?.covered === true;
   const pick = subject ?? passFor(game, text, seed);
-  const on = pick !== null && !off.all && !(Number(off[place]) > Date.now());
+  const on = pick !== null && !covered && !off.all && !(Number(off[place]) > Date.now());
   const days = useTrial(on);
   if (!on || !pick) return null;
   const { product } = PASS_SUBJECTS[pick];

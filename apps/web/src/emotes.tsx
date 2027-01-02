@@ -2,18 +2,20 @@ import {
   codeOf,
   emoteOf,
   levelForXp,
+  ownsPack,
+  passPlans,
   packsBetween,
   PACKS,
   EMOTES,
   splitEmotes,
   type Emote as Item,
 } from '@lobby/shared';
-import { Lock, Smile } from 'lucide-react';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ArrowUpRight, Lock, Smile } from 'lucide-react';
+import { use, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useMe } from './api';
-import { useT } from './i18n';
-import { Modal, Toggle } from './ui';
+import { LocaleContext, useT } from './i18n';
+import { Modal, PassMedal, Toggle } from './ui';
 
 // ───────────── Animar ou não, por aparelho. Quem pediu menos movimento no sistema já vê tudo parado (regra no próprio desenho).
 const KEY = 'lobby.emotes';
@@ -116,20 +118,25 @@ export function EmotePicker({
 }
 export function PackList({ faces, onPick }: { faces?: boolean | undefined; onPick?: (e: Item) => void }) {
   const t = useT();
-  const level = levelForXp(useMe()?.xp ?? 0);
+  const me = useMe();
+  const { locale } = use(LocaleContext);
+  const who = { level: levelForXp(me?.xp ?? 0), pass: me?.pass === true };
+  // O do Passe vem primeiro: é o mais especial, e sozinho no fim da lista ninguém acharia.
+  const packs = [...PACKS].sort((a, b) => a.level - b.level);
   return (
     <ul className={onPick ? 'grid gap-5' : 'grid gap-4 xl:grid-cols-2'}>
-      {PACKS.map((p) => {
-        const open = level >= p.level;
+      {packs.map((p) => {
+        const open = ownsPack(p, who);
+        const pass = p.id === 'wolf';
         const items = [...EMOTES.values()].filter((e) => e.pack === p.id && (e.face || !faces));
         return (
           <li
             key={p.id}
             data-pack={p.id}
             data-open={open}
-            className={onPick ? '' : 'panel p-4 sm:p-5'}
+            className={onPick ? '' : `panel p-4 sm:p-5 ${pass ? 'xl:col-span-2' : ''}`}
             style={
-              onPick || !open
+              onPick || !(open || pass)
                 ? {}
                 : {
                     borderColor: `${p.color}66`,
@@ -138,14 +145,29 @@ export function PackList({ faces, onPick }: { faces?: boolean | undefined; onPic
             }
           >
             <p className="mb-2 flex items-baseline justify-between gap-3">
-              <span className="font-display text-lg font-medium" style={open ? { color: p.color } : {}}>
+              <span
+                className="flex items-center gap-2 font-display text-lg font-medium"
+                style={open ? { color: p.color } : {}}
+              >
+                {pass && <PassMedal size={24} />}
                 {t(`pk_${p.id}`)}
               </span>
               <span className={`flex items-center gap-1.5 text-sm ${open ? 'text-lime' : 'text-dim'}`}>
                 {!open && <Lock size={14} />}
-                {open ? t('emoteOpen') : t('emoteAt').replace('{n}', String(p.level))}
+                {open ? t('emoteOpen') : pass ? t('passOnly') : t('emoteAt').replace('{n}', String(p.level))}
               </span>
             </p>
+            {pass && !onPick && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-[62ch] text-dim">{t(open ? 'passPackMine' : 'passPackHelp')}</p>
+                {!open && !me?.covered && (
+                  <a className="btn-main" href={passPlans(locale, 'emotes')} target="_blank" rel="noopener">
+                    {t('passSee')}
+                    <ArrowUpRight size={17} aria-hidden />
+                  </a>
+                )}
+              </div>
+            )}
             {[items.filter((e) => e.face), items.filter((e) => !e.face)].map((row, i) => (
               <div
                 key={i}

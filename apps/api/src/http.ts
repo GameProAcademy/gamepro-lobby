@@ -101,4 +101,5 @@ export const NAMES_ME = (body: string, viewer = '$1') =>
 export const USER_CARD = (u: string) =>
   `json_build_object('id', ${u}.id, 'handle', ${u}.handle, 'name', ${u}.display_name, 'avatar', ${u}.avatar_url,
     'level', coalesce((select level from user_progress up where up.user_id = ${u}.id), 1),
-    'medal', coalesce((select medal from user_progress up where up.user_id = ${u}.id), 0))`;
+    'medal', coalesce((select medal from user_progress up where up.user_id = ${u}.id), 0),
+    'pass', ${u}.pass is not distinct from 'subscriber')`;

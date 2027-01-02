@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useApi, useMe, type Card } from '../api';
 import { useDates, useT } from '../i18n';
 import { CommunityRank, Place, RankList } from '../rank';
-import { Empty, Load, Medal, Medals, PageHead, Person, SignIn } from '../ui';
+import { Empty, Load, Medal, Medals, PassMedal, PageHead, Person, SignIn } from '../ui';
 
 interface Row {
   card: Card;
@@ -123,10 +123,10 @@ function General() {
   );
 }
 
-export function MedalGuide({ won = 4 }: { won?: number }) {
+export function MedalGuide({ won = 4, pass = true }: { won?: number; pass?: boolean }) {
   const t = useT();
   return (
-    <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+    <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
       {MEDALS.map((m, i) => (
         <li key={m.id} className={`panel flex items-center gap-3 p-3 ${i < won ? '' : 'opacity-45'}`}>
           <Medal n={i + 1} size={32} />
@@ -136,6 +136,13 @@ export function MedalGuide({ won = 4 }: { won?: number }) {
           </span>
         </li>
       ))}
+      <li className={`panel flex items-center gap-3 p-3 max-md:col-span-2 ${pass ? '' : 'opacity-45'}`}>
+        <PassMedal size={34} />
+        <span>
+          <span className="block font-medium">{t('passMedal')}</span>
+          <span className="block text-sm text-dim">{t('passMedalHow')}</span>
+        </span>
+      </li>
     </ul>
   );
 }
