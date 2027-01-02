@@ -1,4 +1,4 @@
-import type { Clock, Room, UserHub } from './realtime';
+import type { Board, Clock, Room, UserHub } from './realtime';
 
 export interface Env {
   DATABASE_URL: string;
@@ -17,6 +17,7 @@ export interface Env {
   ROOMS?: DurableObjectNamespace<Room>;
   CLOCKS?: DurableObjectNamespace<Clock>;
   HUBS?: DurableObjectNamespace<UserHub>;
+  BOARD?: DurableObjectNamespace<Board>;
   IMAGES?: R2Bucket;
   /** Workers AI (binding `AI`), só com o que usamos. */
   AI?: { run(model: string, input: object, options?: object): Promise<unknown> };

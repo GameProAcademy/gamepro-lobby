@@ -41,7 +41,6 @@ import {
   PageHead,
   Avatar,
   Confirm,
-  Dot,
   Empty,
   Field,
   Form,
@@ -239,13 +238,7 @@ export function ChatHub() {
                                   {c.team ? <Swords size={19} /> : <Users size={19} />}
                                 </span>
                               ) : (
-                                other && <Avatar user={other} size={42} />
-                              )}
-                              {presence && presence !== 'offline' && (
-                                <Dot
-                                  presence={presence}
-                                  className="absolute right-0 bottom-0 ring-3 ring-panel"
-                                />
+                                other && <Avatar user={other} size={42} presence={presence} />
                               )}
                             </span>
                             <span className="min-w-0 flex-1">

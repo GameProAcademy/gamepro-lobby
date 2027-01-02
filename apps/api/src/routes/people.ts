@@ -14,6 +14,7 @@ import { disconnect, sessionHash } from '../auth';
 import { deliver, publicKey, pushService } from '../push';
 import { publisher } from '../human';
 import {
+  seen,
   IN_MY_LANGUAGE,
   after,
   ApiError,
@@ -167,6 +168,12 @@ export function peopleRoutes(app: Hono<App>) {
       );
       if (done) await award(db, c.env, user.id, 'profile_completed', 'profile');
     });
+    if (p.presence !== undefined || p.isPrivate !== undefined) {
+      user.presence = p.presence ?? user.presence;
+      user.is_private = p.isPrivate ?? user.is_private;
+      seen(c, user, true);
+      after(c, async () => c.env.HUBS?.getByName(user.id).mark(user.presence, user.is_private));
+    }
     celebrateSoon(c, user.id);
     return c.json({ ok: true });
   });
@@ -318,15 +325,15 @@ export function peopleRoutes(app: Hono<App>) {
           limited: true,
         },
       });
-    const online =
-      presence !== 'invisible' && (self || relation === 'friend')
-        ? ((await c.env.HUBS?.getByName(u.id).online()) ?? false)
-        : false;
+    // Quem entrou no Lobby vê o status de todos; o de perfil privado, só os amigos (o bloco acima já barrou os demais).
+    const status = viewer
+      ? ((await c.env.BOARD?.getByName('all').of([u.id]))?.[u.id] ?? 'offline')
+      : undefined;
     return c.json({
       user: {
         ...pub,
         relation,
-        status: online ? presence : 'offline',
+        status: self && presence === 'invisible' ? presence : status,
         xpFloor: xpForLevel(u.level),
         xpNext: xpForLevel(u.level + 1),
         games: await db.q('select game_id as "gameId", rank, role from user_games where user_id = $1', [
@@ -366,22 +373,17 @@ export function peopleRoutes(app: Hono<App>) {
   // ───────────── Amigos e bloqueios
   app.get('/api/friends', async (c) => {
     const user = me(c);
-    const rows = await c
-      .get('db')
-      .q<{ card: { id: string }; presence: string; status: string; incoming: boolean }>(
-        `select ${USER_CARD('u')} as card, u.presence, f.status, f.requested_by <> $1 as incoming
+    const rows = await c.get('db').q<{ card: { id: string }; status: string; incoming: boolean }>(
+      `select ${USER_CARD('u')} as card, f.status, f.requested_by <> $1 as incoming
          from friendships f join users u on u.id = case when f.user_a = $1 then f.user_b else f.user_a end
         where $1 in (f.user_a, f.user_b) order by u.display_name limit 200`,
-        [user.id],
-      );
-    const list = await Promise.all(
-      rows.map(async ({ presence, ...f }, i) => {
-        // Presença só entre amigos aceitos; limite evita leque grande de chamadas.
-        const visible = f.status === 'accepted' && presence !== 'invisible' && i < 40;
-        const online = visible && ((await c.env.HUBS?.getByName(f.card.id).online()) ?? false);
-        return { ...f, presence: online ? presence : 'offline' };
-      }),
+      [user.id],
     );
+    const friends = rows.filter((f) => f.status === 'accepted').map((f) => f.card.id);
+    const online: Record<string, string> = friends.length
+      ? ((await c.env.BOARD?.getByName('all').of(friends)) ?? {})
+      : {};
+    const list = rows.map((f) => ({ ...f, presence: online[f.card.id] ?? 'offline' }));
     const blocked = await c
       .get('db')
       .q(

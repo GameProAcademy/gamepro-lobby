@@ -1692,6 +1692,66 @@ try {
     await sql.query(`update users set locale = 'pt-BR' where handle = 'bruno'`);
     await sql.query('update topics set deleted_at = now() where title = $1', [title]);
   });
+  await it('online e offline: bolinha na foto, sem cobrir a medalha, e etiqueta no perfil', async () => {
+    await sql.query(
+      `update user_progress set medal = 2 where user_id = (select id from users where handle = 'bruno')`,
+    );
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await bruno.goto(`${ORIGIN}/`);
+    await alice.goto(`${ORIGIN}/u/bruno`);
+    const tag = alice.getByTestId('status');
+    await tag.getByText('Online').waitFor();
+    const face = alice.locator('#main').locator('[data-presence=online]').first();
+    await face.waitFor();
+    const medal = alice.locator('#main').getByRole('img', { name: 'Medalha: Prata' }).first();
+    const [d, m] = [await face.boundingBox(), await medal.boundingBox()];
+    assert.ok(d.x + d.width < m.x, `bolinha longe da medalha: ${JSON.stringify([d, m])}`);
+    await alice.screenshot({ path: `${SHOTS}/online-perfil-1440.png` });
+    await alice.goto(`${ORIGIN}/c/${slug}`);
+    await alice.getByRole('tab', { name: 'Membros' }).click();
+    await alice.locator('#main [data-presence=online]').first().waitFor();
+    await alice.waitForTimeout(700);
+    await alice.screenshot({ path: `${SHOTS}/online-membros-1440.png` });
+    // Bruno fecha o Lobby: some para os outros assim que o aparelho pergunta de novo.
+    await alice.goto(`${ORIGIN}/u/bruno`);
+    await tag.getByText('Online').waitFor();
+    await bruno.goto('about:blank');
+    await alice.waitForTimeout(2500);
+    await alice.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await alice.locator('#main [data-presence=offline]').first().waitFor();
+    await alice.reload();
+    await tag.getByText('Offline').waitFor();
+    await alice.waitForTimeout(700);
+    await alice.screenshot({ path: `${SHOTS}/offline-perfil-1440.png` });
+    // Invisível: conectado, mas aparece offline para os outros.
+    await bruno.goto(`${ORIGIN}/settings`);
+    await bruno.evaluate(() =>
+      fetch('/api/me', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: '{"presence":"invisible"}',
+      }),
+    );
+    await alice.reload();
+    await tag.getByText('Offline').waitFor();
+    await bruno.evaluate(() =>
+      fetch('/api/me', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: '{"presence":"online"}',
+      }),
+    );
+    await alice.reload();
+    await tag.getByText('Online').waitFor();
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await alice.waitForTimeout(700);
+    await alice.screenshot({ path: `${SHOTS}/online-perfil-390.png` });
+    await alice.goto(`${ORIGIN}/c/${slug}`);
+    await alice.getByRole('link', { name: 'general' }).click();
+    await alice.getByRole('log').locator('[data-presence]').first().waitFor();
+    await alice.waitForTimeout(700);
+    await alice.screenshot({ path: `${SHOTS}/online-chat-390.png` });
+  });
   await it('acessibilidade: nenhuma falha WCAG A ou AA nas telas principais, em mesa e celular', async () => {
     const guest = await person('visitante', { width: 390, height: 900 }, 'reduce');
     const found = [];

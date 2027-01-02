@@ -4,7 +4,7 @@ import type { Env } from './env';
 import { daily } from './health';
 import { purgeImages } from './routes/images';
 
-export { Clock, Room, UserHub } from './realtime';
+export { Board, Clock, Room, UserHub } from './realtime';
 const app = createApp();
 export default {
   fetch: app.fetch,
