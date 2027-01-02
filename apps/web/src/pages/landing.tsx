@@ -7,6 +7,7 @@ import { Art } from '../art';
 import { Logo } from '../brand';
 import { Badge, useAchievementText } from '../celebrate';
 import { useGameSearch } from '../game-picker';
+import { CookieButton } from '../cookie-notice';
 import { useDates, useT, type Key } from '../i18n';
 import { Language } from '../language';
 import { Avatar, SignIn } from '../ui';
@@ -853,6 +854,7 @@ export function Landing() {
               {t(k)}
             </Link>
           ))}
+          <CookieButton className="inline-flex min-h-11 items-center hover:text-text" />
           <p className="w-full text-sm">{l('marks')}</p>
         </div>
       </footer>

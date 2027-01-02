@@ -7,6 +7,7 @@ import { ApiError, type App } from './http';
 import { agentRoutes } from './routes/agents';
 import { aiRoutes } from './routes/ai';
 import { humanRoutes } from './human';
+import { measureRoutes } from './measure';
 import { appealRoutes } from './routes/appeals';
 import { countError, routeOf } from './health';
 import { chatRoutes } from './routes/chat';
@@ -74,16 +75,20 @@ export function createApp() {
     // Verificação contra robôs: página à parte, que só o próprio Lobby pode embutir.
     const human = c.req.path === '/human';
     const cloudflare = 'https://challenges.cloudflare.com';
+    // Google Analytics: também à parte, sem acesso às telas do Lobby.
+    const measure = c.req.path === '/measure';
+    const google = 'https://www.googletagmanager.com';
+    const collect = 'https://*.google-analytics.com https://*.analytics.google.com';
     const scripts = room
       ? ` ${app} https://www.youtube.com https://player.twitch.tv`
-      : ` ${human ? cloudflare : app}`;
+      : ` ${human ? cloudflare : measure ? google : app}`;
     const frames = room
       ? "frame-src 'self' https://www.youtube.com https://player.twitch.tv https://player.kick.com; "
       : human
         ? `frame-src ${cloudflare}; `
         : '';
     const h: Record<string, string> = {
-      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${c.env.OIDC_ISSUER} ${GIF_MEDIA}; connect-src 'self' ${c.env.OIDC_ISSUER} ${ws} https://api.klipy.com; frame-ancestors ${human ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${measure ? `${google} ${collect}` : `${c.env.OIDC_ISSUER} ${GIF_MEDIA}`}; connect-src 'self' ${measure ? `${google} ${collect}` : `${c.env.OIDC_ISSUER} ${ws} https://api.klipy.com`}; frame-ancestors ${human || measure ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
       'strict-transport-security': 'max-age=31536000',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
@@ -174,6 +179,7 @@ export function createApp() {
   imageRoutes(app);
   aiRoutes(app);
   humanRoutes(app);
+  measureRoutes(app);
   appealRoutes(app);
   searchRoutes(app);
   agentRoutes(app);
