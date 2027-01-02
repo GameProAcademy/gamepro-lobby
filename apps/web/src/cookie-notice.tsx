@@ -23,9 +23,16 @@ export function CookieNotice() {
   const open = useCookieWindow();
   useEffect(() => void startCookies(), []);
   const ask = cookies.region === 'ask';
+  const shown = Boolean(cookies.region && !cookies.choice);
+  // Com o aviso na tela, o fim da página continua ao alcance.
+  useEffect(() => {
+    if (!shown) return;
+    document.body.style.paddingBottom = '13rem';
+    return () => void (document.body.style.paddingBottom = '');
+  }, [shown]);
   return (
     <>
-      {cookies.region && !cookies.choice && !open && (
+      {shown && !open && (
         <section
           aria-label={t('cookies')}
           className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-xl rounded-2xl border border-line bg-panel p-4 shadow-2xl shadow-black"
