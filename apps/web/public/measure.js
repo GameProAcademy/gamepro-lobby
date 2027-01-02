@@ -15,16 +15,15 @@ addEventListener('message', (e) => {
   const { page_location, page_title, page_referrer } = e.data;
   const view = { page_location, page_title, page_referrer };
   gtag('set', view);
-  if (!ready) {
-    ready = true;
-    gtag('js', new Date());
-    gtag('config', ID, { send_page_view: false, allow_google_signals: false });
-    // O script do Google só entra com tudo configurado: antes disso ele contaria esta página por conta própria.
-    const script = document.createElement('script');
-    script.async = true;
-    script.src = `https://www.googletagmanager.com/gtag/js?id=${ID}`;
-    document.head.append(script);
-  }
-  gtag('event', 'page_view', view);
+  if (ready) return gtag('event', 'page_view', view);
+  ready = true;
+  // A primeira tela é contada pelo próprio config (o script do Google a envia mesmo com send_page_view: false).
+  gtag('js', new Date());
+  gtag('config', ID, { allow_google_signals: false });
+  // O script só entra com tudo configurado: antes disso ele contaria esta página por conta própria.
+  const script = document.createElement('script');
+  script.async = true;
+  script.src = `https://www.googletagmanager.com/gtag/js?id=${ID}`;
+  document.head.append(script);
 });
 parent.postMessage({ measure: 'ready' }, location.origin);

@@ -2252,7 +2252,7 @@ try {
       assert.equal(await frame.evaluate(() => document.referrer), '', 'origem verdadeira na medição');
       // O Google não pode carregar antes da configuração, senão conta a página interna sozinho.
       const order = await frame.evaluate(() => window.dataLayer.map((a) => a[0]).join(' '));
-      assert.match(order, /^consent set js config event/);
+      assert.equal(order, 'consent set js config', 'a primeira tela é contada uma vez só, pelo config');
       assert.ok(!(await (await ctx.request.get(`${ORIGIN}/measure`)).text()).includes('googletagmanager'));
       await page.goto(`${ORIGIN}/rules`);
       await page.getByRole('button', { name: 'Preferências de cookies' }).click();
