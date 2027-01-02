@@ -1,4 +1,4 @@
-import { countsForMedal, medalsFor, xpForLevel } from '@lobby/shared';
+import { BOOKS_URL, booksPrize, countsForMedal, medalsFor, xpForLevel } from '@lobby/shared';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -1498,6 +1498,41 @@ describe('ranking geral, medalhas e foto', () => {
       D.id,
     ]);
     expect(pops.rows).toEqual([{ payload: { medal: 1 } }]);
+    // Metade das conquistas também abre o prêmio, anunciado uma vez só.
+    const prize = async () =>
+      (
+        await sql.query(
+          `select (select count(*)::int from celebrations where user_id = $1 and kind = 'prize') as pop,
+                  (select count(*)::int from notifications where user_id = $1 and dedupe_key = 'prize:books') as note`,
+          [D.id],
+        )
+      ).rows[0];
+    expect(await prize()).toEqual({ pop: 1, note: 1 });
+    expect((await call(cookie, 'GET', '/api/progress')).body.books).toEqual({
+      won: 6,
+      need: 6,
+      url: BOOKS_URL,
+    });
+    await sql.query(`delete from achievement_unlocks where user_id = $1 and achievement_id = 'first_step'`, [
+      D.id,
+    ]);
+    // Sem a metade, o servidor não entrega o endereço.
+    expect((await call(cookie, 'GET', '/api/progress')).body.books).toEqual({ won: 5, need: 6, url: null });
+    await call(cookie, 'PATCH', '/api/me', { bio: 'Outra biografia longa o bastante.' });
+    expect(await prize()).toEqual({ pop: 1, note: 1 });
+  });
+  it('prêmio: metade exata já vale, com Membro Fundador só para quem o tem', () => {
+    const list = [
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `c${i}`, active: true })),
+      { id: 'founding_member', active: true },
+      { id: 'desligada', active: false },
+    ];
+    const has = (n: number, ...more: string[]) =>
+      booksPrize(list, new Set([...Array.from({ length: n }, (_, i) => `c${i}`), ...more]));
+    expect(has(4, 'desligada')).toEqual({ won: 4, need: 5, open: false });
+    expect(has(5)).toEqual({ won: 5, need: 5, open: true });
+    expect(has(4, 'founding_member')).toEqual({ won: 5, need: 6, open: false });
+    expect(has(5, 'founding_member').open).toBe(true);
   });
   it('foto: busca no GamePro ID, acompanha troca e remoção, e aviso falso não muda nada', async () => {
     const id = (await call(alice, 'GET', '/api/me')).body.user.gamepro_id as string;

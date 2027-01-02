@@ -1,5 +1,6 @@
 import {
   ACHIEVEMENTS,
+  booksPrize,
   countsForMedal,
   levelForXp,
   medalsFor,
@@ -81,6 +82,15 @@ const celebrate = (db: Db, userId: string, kind: string, payload: object) =>
     JSON.stringify(payload),
   ]);
 
+const notice = (db: Db, userId: string, link: string, data: object, key: string) =>
+  db.q(
+    `insert into notifications (user_id, category, link, data, dedupe_key)
+     select $1, 'achievement', $2, $3, $4
+      where not exists (select 1 from notification_prefs where user_id = $1 and category = 'achievement' and not enabled)
+     on conflict (user_id, dedupe_key) do nothing`,
+    [userId, link, JSON.stringify(data), key],
+  );
+
 export async function metrics(db: Db, env: Env, userId: string): Promise<Record<Metric, number>> {
   const row = await db.one<Record<Metric, number>>(
     `select
@@ -129,13 +139,7 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
     news = true;
     await celebrate(db, userId, 'achievement', { id: a.id, xp: a.xp, rarity: a.rarity, goal: a.goal });
     // Também fica na central de avisos, para quem não viu o popup. Sem som: a comemoração já aparece na tela.
-    await db.q(
-      `insert into notifications (user_id, category, link, data, dedupe_key)
-       select $1, 'achievement', '/progress/achievements', $2, $3
-        where not exists (select 1 from notification_prefs where user_id = $1 and category = 'achievement' and not enabled)
-       on conflict (user_id, dedupe_key) do nothing`,
-      [userId, JSON.stringify({ achievement: a.id }), `achievement:${a.id}`],
-    );
+    await notice(db, userId, '/progress/achievements', { achievement: a.id }, `achievement:${a.id}`);
     if (a.xp) await credit(db, userId, 'achievement', a.id, a.xp);
   }
   if (!news) return;
@@ -150,6 +154,14 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
     medal,
   ]);
   if (medal > (before?.medal ?? 0)) await celebrate(db, userId, 'medal', { medal });
+  // Uma vez só: a comemoração gravada é a prova de que o prêmio já foi anunciado.
+  if (
+    booksPrize(all, have).open &&
+    !(await db.one(`select 1 as ok from celebrations where user_id = $1 and kind = 'prize'`, [userId]))
+  ) {
+    await celebrate(db, userId, 'prize', { prize: 'books' });
+    await notice(db, userId, '/progress/emotes', { prize: 'books' }, 'prize:books');
+  }
 }
 
 /** Conquistas com os ajustes da administração por cima do padrão. */

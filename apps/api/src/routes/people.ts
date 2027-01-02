@@ -1,4 +1,12 @@
-import { input, LOCALES, NOTICES, NOTIFICATION_CATEGORIES, xpForLevel } from '@lobby/shared';
+import {
+  BOOKS_URL,
+  booksPrize,
+  input,
+  LOCALES,
+  NOTICES,
+  NOTIFICATION_CATEGORIES,
+  xpForLevel,
+} from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { blockedBetween, celebrateSoon, communityAccess, mustRead, notify, push } from '../access';
@@ -563,7 +571,11 @@ export function peopleRoutes(app: Hono<App>) {
          from users u left join user_progress p on p.user_id = u.id where u.id = $1`,
       [user.id],
     );
+    const list = await achievements(db);
+    const { open, ...books } = booksPrize(list, new Set(unlocks.map((u) => u.id)));
     return c.json({
+      // O endereço só vai para quem ganhou.
+      books: { ...books, url: open ? BOOKS_URL : null },
       stats: {
         ...place,
         communities: m.communities,
@@ -574,7 +586,7 @@ export function peopleRoutes(app: Hono<App>) {
         events: m.events,
       },
       rules: Object.fromEntries(Object.entries(await rules(db)).filter(([, r]) => r.xp && r.daily)),
-      achievements: (await achievements(db))
+      achievements: list
         .map(({ active, ...a }) => ({
           ...a,
           active,

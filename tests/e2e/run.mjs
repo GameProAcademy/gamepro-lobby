@@ -1567,6 +1567,50 @@ try {
     // Galeria
     await alice.goto(`${ORIGIN}/progress/emotes`);
     await alice.getByText('Abre no nível 60').waitFor();
+    // Prêmio de livros: fechado mostra quanto falta e não tem link; com metade das conquistas, o link aparece.
+    const books = (p) => p.locator('[data-prize=books]');
+    const go = (p) => books(p).getByRole('link', { name: 'Ativar meus 30 dias' });
+    const ids = `select x from unnest(array['social_player','first_topic','talker','game_explorer','veteran','event_hunter']) x`;
+    const own = (
+      await sql.query(
+        `select achievement_id as id from achievement_unlocks where user_id = (select id from users where handle = 'alice')`,
+      )
+    ).rows.map((r) => r.id);
+    await sql.query(
+      `delete from achievement_unlocks where user_id = (select id from users where handle = 'alice') and achievement_id <> 'founding_member'`,
+    );
+    await alice.reload();
+    await books(alice).getByText('Complete metade das conquistas para ganhar').waitFor();
+    assert.equal(await go(alice).count(), 0);
+    await alice.screenshot({ path: `${SHOTS}/premio-fechado-1440.png` });
+    await sql.query(
+      `insert into achievement_unlocks select (select id from users where handle = 'alice'), x from (${ids}) q on conflict do nothing`,
+    );
+    await alice.reload();
+    await go(alice).waitFor();
+    assert.equal(await go(alice).getAttribute('href'), 'https://buks.space/ativar/');
+    await alice.waitForTimeout(900);
+    await alice.screenshot({ path: `${SHOTS}/premio-aberto-1440.png` });
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await sql.query(
+      `insert into celebrations (user_id, kind, payload) select id, 'prize', '{"prize":"books"}' from users where handle = 'alice'`,
+    );
+    await alice.reload();
+    await alice.getByTestId('celebration').getByRole('link', { name: 'Ver meu prêmio' }).waitFor();
+    await alice.waitForTimeout(900);
+    await alice.screenshot({ path: `${SHOTS}/premio-popup-390.png` });
+    await alice.getByTestId('celebration').getByRole('link', { name: 'Ver meu prêmio' }).click();
+    await books(alice).scrollIntoViewIfNeeded();
+    await alice.waitForTimeout(900);
+    await alice.screenshot({ path: `${SHOTS}/premio-aberto-390.png` });
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await sql.query(
+      `delete from achievement_unlocks where user_id = (select id from users where handle = 'alice')`,
+    );
+    await sql.query(
+      `insert into achievement_unlocks select (select id from users where handle = 'alice'), unnest($1::text[])`,
+      [own],
+    );
     assert.equal(await alice.locator('[data-pack]').count(), 9);
     await alice.screenshot({ path: `${SHOTS}/emojis-galeria-1440.png`, fullPage: true });
     for (const r of was)

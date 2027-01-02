@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from 'react-router';
 import { ProgressHelp } from '../ai';
 import { useApi, useMe, type AchievementRow } from '../api';
 import { Badge, RARITY, useAchievementText } from '../celebrate';
+import { BooksPrize } from '../prize';
 import { PackList } from '../emotes';
 import { useDates, useT, type Key } from '../i18n';
 import { MedalGuide } from './ranking';
@@ -19,6 +20,7 @@ interface ProgressData {
     matches: number;
     events: number;
   };
+  books: { won: number; need: number; url: string | null };
   rules: Record<string, { xp: number; daily: number }>;
   achievements: AchievementRow[];
   history: { id: number; action: string; amount: number; created_at: string }[];
@@ -82,16 +84,21 @@ export function Progress() {
         list={[
           { to: '/progress', key: 'overview' },
           { to: '/progress/achievements', key: 'achievements' },
-          { to: '/progress/emotes', key: 'emotes' },
+          { to: '/progress/emotes', key: 'prizes' },
           { to: '/progress/history', key: 'history' },
         ]}
       />
       <Load q={q}>
         {(d) =>
           area === 'achievements' ? (
-            <Achievements list={d.achievements} />
+            <>
+              <BooksPrize {...d.books} />
+              <Achievements list={d.achievements} />
+            </>
           ) : area === 'emotes' ? (
             <section>
+              <BooksPrize {...d.books} />
+              <h2 className="mb-2 text-xl">{t('emotes')}</h2>
               <p className="mb-5 max-w-[72ch] text-dim">{t('emotesHelp')}</p>
               <PackList />
             </section>

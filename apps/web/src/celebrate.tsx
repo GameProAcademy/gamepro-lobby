@@ -14,8 +14,10 @@ import {
   X,
 } from 'lucide-react';
 import { use, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api, useApi, type Celebration } from './api';
 import { NewPacks } from './emotes';
+import { Planet } from './prize';
 import { Medal } from './ui';
 import { catalog, hasKey, LocaleContext, translate, useT } from './i18n';
 
@@ -141,13 +143,15 @@ export function Celebrations() {
         ? [`${t('level')} ${p.level}`, t(`t_${tier.id}`)]
         : medal
           ? [t(`m_${medal.id}`), t(`m_${medal.id}_how`)]
-          : ['', ''];
+          : now.kind === 'prize'
+            ? [t('booksTitle'), t('booksBody')]
+            : ['', ''];
   const color =
     now.kind === 'achievement' && p.rarity !== 'common'
       ? RARITY[p.rarity ?? 'common']
       : now.kind === 'level' && tier.id !== 'rookie'
         ? tier.color
-        : (medal?.color ?? '#a4ee65');
+        : (medal?.color ?? (now.kind === 'prize' ? '#a78bfa' : '#a4ee65'));
   const heading = t(
     now.kind === 'achievement'
       ? 'popAchievement'
@@ -155,7 +159,9 @@ export function Celebrations() {
         ? 'popLevel'
         : medal
           ? 'popMedal'
-          : 'popXp',
+          : now.kind === 'prize'
+            ? 'popPrize'
+            : 'popXp',
   ).replace('{n}', String(p.amount ?? 0));
   const reason = `x_${p.action}`;
   return (
@@ -173,6 +179,7 @@ export function Celebrations() {
     >
       {now.kind === 'achievement' && <Badge id={p.id ?? ''} rarity={p.rarity ?? 'common'} color={color} />}
       {medal && <Medal n={p.medal ?? 1} size={52} />}
+      {now.kind === 'prize' && <Planet size={60} />}
       {now.kind === 'level' && (
         <span
           className="hex grid h-[60px] w-14 shrink-0 place-items-center font-display text-xl font-bold text-ink"
@@ -190,6 +197,15 @@ export function Celebrations() {
             <span className="ml-2 font-medium whitespace-nowrap text-lime">+{p.xp} XP</span>
           )}
         </p>
+        {now.kind === 'prize' && (
+          <Link
+            to="/progress/emotes"
+            className="mt-1.5 inline-block font-medium text-lime hover:underline"
+            onClick={() => dismiss(now.id)}
+          >
+            {t('booksSee')}
+          </Link>
+        )}
         {now.kind === 'level' && <NewPacks from={p.from ?? (p.level ?? 1) - 1} to={p.level ?? 1} />}
       </div>
       <button
