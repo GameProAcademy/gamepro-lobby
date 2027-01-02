@@ -1,9 +1,10 @@
-import type { AI_VERDICTS } from '@lobby/shared';
+import type { AI_VERDICTS, PassSubject } from '@lobby/shared';
 import { Bot, LoaderCircle, PenLine } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, useApi, useMe, useSend, type AiState } from './api';
 import { useDates, useT, type Key } from './i18n';
+import { PassHint } from './pass';
 import { Empty, Field, Form, Load, PageHead, str, useAct } from './ui';
 
 /** Uma chamada por clique. Nada aqui roda sozinho. */
@@ -204,6 +205,7 @@ export function Assistant() {
     answer: string | null;
     topics: { id: number; title: string; community: string }[];
     communities: { slug: string; name: string }[];
+    course?: PassSubject | null;
   }>('/api/ai/ask');
   const d = ai.data;
   return (
@@ -270,6 +272,7 @@ export function Assistant() {
                   )}
                 </Made>
               )}
+              {d?.course && !ai.busy && <PassHint place="ai" game={null} subject={d.course} />}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-4 text-sm text-dim">
                 <p>
                   {t('aiLeft')}: {num(s.left)} / {num(s.perDay)}

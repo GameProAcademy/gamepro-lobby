@@ -179,6 +179,7 @@ export interface ChatPage {
     name: string | null;
     community: string | null;
     communityName: string | null;
+    gameId: string | null;
     team: string | null;
     canSend: boolean;
     canModerate: boolean;

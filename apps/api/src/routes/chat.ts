@@ -208,6 +208,7 @@ export function chatRoutes(app: Hono<App>) {
         kind: conv.kind,
         name: conv.name,
         communityName: access?.community.name ?? null,
+        gameId: access?.community.game_id ?? null,
         team:
           conv.kind === 'group'
             ? ((await db.one<{ id: string }>('select id from teams where conversation_id = $1', [conv.id]))

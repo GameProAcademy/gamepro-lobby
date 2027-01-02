@@ -88,7 +88,7 @@ export function createApp() {
         ? `frame-src ${cloudflare}; `
         : '';
     const h: Record<string, string> = {
-      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${measure ? `${google} ${collect}` : `${c.env.OIDC_ISSUER} ${GIF_MEDIA}`}; connect-src 'self' ${measure ? `${google} ${collect}` : `${c.env.OIDC_ISSUER} ${ws} https://api.klipy.com`}; frame-ancestors ${human || measure ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      'content-security-policy': `default-src 'self'; script-src 'self'${scripts}; ${frames}style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${measure ? `${google} ${collect}` : `${c.env.OIDC_ISSUER} ${GIF_MEDIA}`}; connect-src 'self' ${measure ? `${google} ${collect}` : `https://id.gamepro.gg ${c.env.OIDC_ISSUER} ${ws} https://api.klipy.com`}; frame-ancestors ${human || measure ? "'self'" : "'none'"}; base-uri 'none'; form-action 'self'; object-src 'none'`,
       'strict-transport-security': 'max-age=31536000',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',

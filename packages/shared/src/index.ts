@@ -517,4 +517,5 @@ export const input = {
 
 export * from './avatar';
 export * from './emotes';
+export * from './pass';
 export * from './gif';

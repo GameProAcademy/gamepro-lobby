@@ -18,6 +18,7 @@ import {
 } from '../api';
 import { Art } from '../art';
 import { Badge, useAchievementText } from '../celebrate';
+import { PassHint, day } from '../pass';
 import { useDates, useT } from '../i18n';
 import { SignIn, Avatar, Empty, Head, Load, Person, XpBar } from '../ui';
 import { CommunityTile } from './community';
@@ -207,6 +208,7 @@ export function Home() {
             </div>
             <aside className="grid content-start gap-8 *:min-w-0 max-xl:md:grid-cols-2">
               {me && <MyCorner />}
+              {me?.games.some((g) => g.gameId === 'cs2') && <PassHint place="home" game="cs2" seed={day()} />}
               {(x.sessions.length > 0 || me) && (
                 <section>
                   <Head title={t('openTeams')} to="/play/matches" />

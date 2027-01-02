@@ -32,6 +32,7 @@ import {
   type PlayGame,
 } from '../api';
 import { Art } from '../art';
+import { PassHint } from '../pass';
 import { LocaleContext, useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
 import { Lang, LangSelect } from '../language';
@@ -690,85 +691,88 @@ function TeamArea({ pick, setPick }: { pick: Card[]; setPick: (l: Card[]) => voi
           )}
         </Load>
       </section>
-      <section className="panel h-fit p-5 sm:p-6">
-        <h2 className="mb-1 text-xl">{t('buildTeam')}</h2>
-        <p className="mb-5 text-dim">{t('buildTeamText')}</p>
-        {g && (
-          <Form
-            key={g.id}
-            action={t('createTeam')}
-            onSubmit={async (f) => {
-              let id = '';
-              const ok = await act(async () => {
-                id = (
-                  await send.mutateAsync({
-                    name: str(f, 'name'),
-                    gameId: g.id,
-                    size: Number(str(f, 'size')),
-                    roles: f.getAll('roles'),
-                    note: str(f, 'note'),
-                    invite: pick.map((c) => c.id),
-                  })
-                ).id;
-              });
-              if (!ok) return;
-              setPick([]);
-              void go(`/play/team/${id}`);
-            }}
-          >
-            <Field label={t('teamName')}>
-              <input name="name" className="field" required minLength={3} maxLength={60} />
-            </Field>
-            <div className="grid grid-cols-[2fr_1fr] gap-4">
-              <Field label={t('game')}>
-                <GameSelect value={g.id} onChange={setChosen} any={false} />
+      <div className="grid h-fit gap-6 *:min-w-0">
+        <section className="panel h-fit p-5 sm:p-6">
+          <h2 className="mb-1 text-xl">{t('buildTeam')}</h2>
+          <p className="mb-5 text-dim">{t('buildTeamText')}</p>
+          {g && (
+            <Form
+              key={g.id}
+              action={t('createTeam')}
+              onSubmit={async (f) => {
+                let id = '';
+                const ok = await act(async () => {
+                  id = (
+                    await send.mutateAsync({
+                      name: str(f, 'name'),
+                      gameId: g.id,
+                      size: Number(str(f, 'size')),
+                      roles: f.getAll('roles'),
+                      note: str(f, 'note'),
+                      invite: pick.map((c) => c.id),
+                    })
+                  ).id;
+                });
+                if (!ok) return;
+                setPick([]);
+                void go(`/play/team/${id}`);
+              }}
+            >
+              <Field label={t('teamName')}>
+                <input name="name" className="field" required minLength={3} maxLength={60} />
               </Field>
-              <Field label={t('teamSize')}>
-                <select name="size" className="field" defaultValue={max}>
-                  {Array.from({ length: max - 1 }, (_, i) => i + 2)
-                    .filter((n) => n > pick.length)
-                    .map((n) => (
-                      <option key={n}>{n}</option>
+              <div className="grid grid-cols-[2fr_1fr] gap-4">
+                <Field label={t('game')}>
+                  <GameSelect value={g.id} onChange={setChosen} any={false} />
+                </Field>
+                <Field label={t('teamSize')}>
+                  <select name="size" className="field" defaultValue={max}>
+                    {Array.from({ length: max - 1 }, (_, i) => i + 2)
+                      .filter((n) => n > pick.length)
+                      .map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
+                  </select>
+                </Field>
+              </div>
+              <Roles game={g} />
+              <Field label={t('teamNote')}>
+                <input name="note" className="field" maxLength={300} />
+              </Field>
+              <div>
+                <p className="label">{t('teamWho')}</p>
+                {pick.length ? (
+                  <ul className="grid gap-2">
+                    {pick.map((c) => (
+                      <li key={c.id} className="flex items-center gap-2 rounded-lg bg-coal p-2">
+                        <div className="min-w-0 flex-1">
+                          <Person user={c} size={34} />
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`${t('remove')}: ${c.name}`}
+                          onClick={() => setPick(pick.filter((x) => x.id !== c.id))}
+                        >
+                          <X size={17} />
+                        </button>
+                      </li>
                     ))}
-                </select>
-              </Field>
-            </div>
-            <Roles game={g} />
-            <Field label={t('teamNote')}>
-              <input name="note" className="field" maxLength={300} />
-            </Field>
-            <div>
-              <p className="label">{t('teamWho')}</p>
-              {pick.length ? (
-                <ul className="grid gap-2">
-                  {pick.map((c) => (
-                    <li key={c.id} className="flex items-center gap-2 rounded-lg bg-coal p-2">
-                      <div className="min-w-0 flex-1">
-                        <Person user={c} size={34} />
-                      </div>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`${t('remove')}: ${c.name}`}
-                        onClick={() => setPick(pick.filter((x) => x.id !== c.id))}
-                      >
-                        <X size={17} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-dim">
-                  {t('teamWhoNone')}{' '}
-                  <Link to="/play" className="text-lime hover:underline">
-                    {t('playersArea')}
-                  </Link>
-                </p>
-              )}
-            </div>
-          </Form>
-        )}
-      </section>
+                  </ul>
+                ) : (
+                  <p className="text-sm text-dim">
+                    {t('teamWhoNone')}{' '}
+                    <Link to="/play" className="text-lime hover:underline">
+                      {t('playersArea')}
+                    </Link>
+                  </p>
+                )}
+              </div>
+            </Form>
+          )}
+        </section>
+        {g?.id === 'cs2' && <PassHint place="team" game="cs2" subject="team" />}
+      </div>
     </div>
   );
 }
