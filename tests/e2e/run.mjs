@@ -2381,10 +2381,7 @@ try {
          join users a on a.id = f.requested_by and a.automated`,
     );
     assert.ok(pending.n <= 4, `pedidos de amizade demais: ${pending.n}`);
-    const did = (await sql.query('select detail from agent_runs')).rows.flatMap((r) =>
-      Object.keys(r.detail.actions),
-    );
-    for (const kind of [
+    const kinds = [
       'reply',
       'message',
       'react',
@@ -2405,8 +2402,15 @@ try {
       'group',
       'chat',
       'channel',
-    ])
-      assert.ok(did.includes(kind), `ninguém fez: ${kind}`);
+    ];
+    const undone = async () => {
+      const { rows } = await sql.query('select detail from agent_runs');
+      const did = rows.flatMap((r) => Object.keys(r.detail.actions));
+      return kinds.filter((kind) => !did.includes(kind));
+    };
+    // As ações são sorteadas: o que o acaso deixou de fora ganha mais rodadas, mas todas têm de acontecer.
+    for (let i = 0; i < 3 && (await undone()).length; i++) await go({ LOCALE: 'pt-BR' });
+    assert.deepEqual(await undone(), [], 'ações que ninguém fez');
     assert.deepEqual((await sql.query('select detail from agent_runs where failures > 0')).rows, []);
     // Comunidade de um jogo não recebe assunto de outro: sem jogo definido, vai para a geral.
     assert.deepEqual(
