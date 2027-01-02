@@ -15,6 +15,8 @@ export interface User {
   suspended_until: Date | null;
   ai_enabled: boolean;
   human_until: Date | null;
+  presence: string;
+  is_private: boolean;
 }
 export type App = {
   Bindings: Env;
@@ -40,12 +42,24 @@ export function me(c: Ctx): User {
   return user;
 }
 
+/** Quem publica, reage ou responde está online, mesmo com a conexão ao vivo caída. No máximo um sinal a cada dois minutos. */
+const told = new Map<string, number>();
+export function seen(c: Ctx, user: User, now = false): void {
+  const last = told.get(user.id) ?? 0;
+  if (!c.env.BOARD || (!now && Date.now() - last < 120_000)) return;
+  if (told.size > 5000) told.clear();
+  told.set(user.id, Date.now());
+  // Lido só na hora de enviar: se este mesmo pedido mudou o status, vale o novo.
+  after(c, async () => c.env.BOARD?.getByName('all').beat(user.id, user.presence, user.is_private));
+}
+
 /** Usuário apto a escrever: autenticado, não suspenso e dentro do limite de escrita. */
 export async function writer(c: Ctx): Promise<User> {
   const user = me(c);
   if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
   if (c.env.RL_WRITE && !(await c.env.RL_WRITE.limit({ key: user.id })).success)
     throw new ApiError(429, 'rate_limited');
+  seen(c, user);
   return user;
 }
 

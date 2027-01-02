@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { api, queryClient, useApi, useMe, type Card, type EventCard, type RoomCard } from '../api';
 import { Art } from '../art';
 import { EmotePicker, Reaction } from '../emotes';
+import { NameDot } from '../online';
 import { useDates, useT } from '../i18n';
 import { mountPlayer, type Player, type Source } from '../player';
 import { GameSelect } from '../game-picker';
@@ -536,6 +537,7 @@ function Screen({ p }: { p: Party }) {
           <span>
             {t('hostedBy')}{' '}
             <Link to={`/u/${p.host.handle}`} className="text-text hover:text-lime">
+              <NameDot id={p.host.id} />
               {p.host.name}
             </Link>
           </span>
@@ -631,7 +633,10 @@ export function RoomTile({ r }: { r: RoomCard }) {
           <span className="line-clamp-2">{r.title}</span>
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-x-3 text-sm text-text/80">
-          <span>{r.host.name}</span>
+          <span>
+            <NameDot id={r.host.id} />
+            {r.host.name}
+          </span>
           <GameTag id={r.game_id} />
           {r.kind === 'event' && <span>{t('roomOfEvent')}</span>}
         </span>

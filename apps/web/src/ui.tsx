@@ -22,6 +22,7 @@ import { Link, NavLink } from 'react-router';
 import { api, ApiFailure, signIn, useApi, useGames, type Card } from './api';
 import { Art } from './art';
 import { withEmotes } from './emotes';
+import { Dot, useOnline } from './online';
 import { hasKey, LocaleContext, useDates, useT, type Key } from './i18n';
 
 // ───────── Avisos curtos
@@ -131,10 +132,16 @@ export function Medals({ n, size = 22 }: { n: number; size?: number }) {
 export function Avatar({
   user,
   size = 40,
+  presence,
 }: {
   user: Pick<Card, 'name' | 'avatar' | 'level'> & { id?: string; medal?: number };
   size?: number;
+  /** Status já conhecido pela tela (amigo de perfil privado); nulo não mostra nada. */
+  presence?: string | null | undefined;
 }) {
+  const known = useOnline(user.id);
+  const status = presence === undefined ? known : presence;
+  const dot = Math.round(Math.max(9, Math.min(20, size * 0.24)));
   const tier = tierForLevel(user.level);
   const face = user.avatar ?? portrait(user.id ?? user.name);
   // Foto trocada ou fora do ar: o desenho aparece no lugar da imagem quebrada.
@@ -159,6 +166,10 @@ export function Avatar({
           />
         </span>
       </span>
+      {/* Do lado oposto ao da medalha. */}
+      {status && (
+        <Dot presence={status} size={dot} className="absolute bottom-[14%] -left-[3%] ring-2 ring-panel" />
+      )}
       {!!user.medal && (
         <span className="absolute -right-1.5 -bottom-1">
           <Medal n={user.medal} size={Math.round(Math.max(15, Math.min(34, size * 0.4)))} />
@@ -167,10 +178,20 @@ export function Avatar({
     </span>
   );
 }
-export function Person({ user, size = 32, sub }: { user: Card; size?: number; sub?: ReactNode }) {
+export function Person({
+  user,
+  size = 32,
+  sub,
+  presence,
+}: {
+  user: Card;
+  size?: number;
+  sub?: ReactNode;
+  presence?: string;
+}) {
   return (
     <Link to={`/u/${user.handle}`} className="group flex min-w-0 items-center gap-2.5">
-      <Avatar user={user} size={size} />
+      <Avatar user={user} size={size} presence={presence} />
       <span className="min-w-0">
         <span className="block truncate font-medium group-hover:text-lime">{user.name}</span>
         {sub !== undefined && <span className="block truncate text-sm text-dim">{sub}</span>}
@@ -383,13 +404,6 @@ export function Head({ title, to, more }: { title: string; to?: string; more?: s
     </div>
   );
 }
-const PRESENCE: Record<string, string> = { online: 'bg-lime', offline: 'bg-line' };
-export const Dot = ({ presence, className = '' }: { presence: string; className?: string }) => (
-  <span
-    aria-hidden
-    className={`size-2.5 shrink-0 rounded-full ${PRESENCE[presence] ?? 'bg-gold'} ${className}`}
-  />
-);
 export interface AuditRow {
   id: number;
   action: string;

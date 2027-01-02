@@ -16,6 +16,7 @@ import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
 import { Lang } from '../language';
+import { Dot, StatusTag, useOnline } from '../online';
 import { OwnLanguageToggle } from '../own-language';
 import { PhotoEditor } from '../photo';
 import {
@@ -55,8 +56,10 @@ interface ProfileData extends Card {
   xp: number | null;
   relation: 'self' | 'friend' | 'sent' | 'received' | 'none';
   limited?: boolean;
+  is_private?: boolean;
   blocked?: boolean;
-  status: string;
+  /** Ausente para visitante. */
+  status?: string;
   games: { gameId: string; rank: string | null; role: string | null }[];
   achievements: { id: string; unlocked_at: string }[];
   communities: { slug: string; name: string }[];
@@ -76,6 +79,10 @@ export function Profile() {
   const q = useApi<{ user: ProfileData }>(`/api/users/${handle}`);
   const send = useSend((v: [string, string]) => api(v[0], v[1]), ['/api/users', '/api/friends']);
   const run = (path: string, method: string) => void act(() => send.mutateAsync([path, method]));
+  const live = useOnline(q.data?.user.id);
+  /** O quadro ao vivo acompanha a tela aberta; o da página vale para amigo de perfil privado e para quem está invisível. */
+  const status = (u: ProfileData) =>
+    u.is_private || u.status === 'invisible' ? u.status : (live ?? u.status);
   useEffect(() => {
     document.title = `@${handle} · GamePro Lobby`;
   }, [handle]);
@@ -92,7 +99,7 @@ export function Profile() {
           <div className="grid gap-6 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
             <section className="panel min-w-0 p-5 sm:p-8 xl:col-span-2">
               <div className="flex flex-wrap items-center gap-5">
-                <Avatar user={u} size={112} />
+                <Avatar user={u} size={112} presence={u.limited ? null : status(u)} />
                 <div className="min-w-36 flex-1">
                   <h1 className="text-3xl break-words sm:text-4xl">{u.name}</h1>
                   <p className="mt-1 text-dim">
@@ -113,8 +120,10 @@ export function Profile() {
                       <Medals n={u.medal} size={26} />
                     </p>
                   )}
-                  {!u.limited && u.relation !== 'none' && (
-                    <p className="mt-1 text-sm text-dim">{t(`p_${u.status}` as Key)}</p>
+                  {!u.limited && status(u) && (
+                    <p className="mt-2">
+                      <StatusTag presence={status(u) ?? 'offline'} />
+                    </p>
                   )}
                 </div>
                 {me && u.relation !== 'self' && (
@@ -370,11 +379,10 @@ export function Friends() {
                             <Person
                               user={f.card}
                               size={40}
+                              presence={f.presence}
                               sub={
                                 <span className="flex items-center gap-1.5">
-                                  <span
-                                    className={`size-2 rounded-full ${f.presence === 'online' ? 'bg-lime' : f.presence === 'offline' ? 'bg-line' : 'bg-gold'}`}
-                                  />
+                                  <Dot presence={f.presence} size={9} />
                                   {t(`p_${f.presence}` as Key)}
                                 </span>
                               }
@@ -688,6 +696,7 @@ function SettingsForm({ me }: { me: Me }) {
                 </option>
               ))}
             </select>
+            <span className="mt-1.5 block text-sm text-dim">{t('statusHelp')}</span>
           </Field>
           <Field label={t('dmPolicy')}>
             <select name="dm" className="field" defaultValue={me.dm_policy}>

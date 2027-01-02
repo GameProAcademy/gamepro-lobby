@@ -12,6 +12,10 @@ interface Who {
   name: string;
   /** Nível ao entrar: decide quais emojis de pacote a pessoa manda ao vivo. */
   level?: number;
+  /** Como a pessoa escolheu aparecer, e se só amigos podem saber. */
+  presence?: string;
+  hidden?: boolean;
+  askedAt?: number;
   typingAt?: number;
   reactedAt?: number;
   /** Reautorização obrigatória: depois disso o cliente reconecta e passa de novo pela checagem do Worker. */
@@ -37,6 +41,8 @@ abstract class Sockets extends DurableObject<Env> {
       id,
       name: decodeURIComponent(req.headers.get('x-lobby-name') ?? ''),
       level: Number(req.headers.get('x-lobby-level')) || 1,
+      presence: req.headers.get('x-lobby-presence') ?? 'online',
+      hidden: req.headers.get('x-lobby-hidden') === '1',
       exp: Date.now() + TTL,
     };
     server.serializeAttachment(who);
@@ -137,16 +143,89 @@ export class UserHub extends Sockets {
   }
   /** Fecha tudo o que a pessoa tem aberto. Quem ainda tem sessão válida volta sozinho; quem não tem, não volta. */
   async reauth(userId: string): Promise<void> {
+    const id = this.who()?.id ?? userId;
     for (const ws of this.live()) ws.close(4001, 'reauth');
+    await this.board()?.leave(id);
     const rooms = Object.keys((await this.ctx.storage.get<Record<string, number>>('rooms')) ?? {});
     await this.ctx.storage.delete('rooms');
     await Promise.allSettled(rooms.map(async (r) => this.env.ROOMS?.getByName(r).reauth(userId)));
   }
-  online(): boolean {
-    return this.live().length > 0;
+  private board = () => this.env.BOARD?.getByName('all');
+  private who = () => this.live()[0]?.deserializeAttachment() as Who | undefined;
+  protected override joined(): void {
+    const who = this.who();
+    if (who) this.ctx.waitUntil(this.beat(who));
   }
-  override webSocketMessage(ws: WebSocket): void {
-    ws.close(1008, 'policy');
+  private async beat(who: Who): Promise<void> {
+    await this.board()?.beat(who.id, who.presence ?? 'online', who.hidden ?? false);
+  }
+  /** Mudou nas configurações: vale na hora, sem reconectar. */
+  async mark(presence: string, hidden: boolean): Promise<void> {
+    for (const ws of this.live())
+      ws.serializeAttachment({ ...(ws.deserializeAttachment() as Who), presence, hidden });
+    const who = this.who();
+    if (who) await this.beat(who);
+  }
+  /** A única coisa que o aparelho pergunta: quem está online. A pergunta também diz que ele continua aqui. */
+  override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (raw !== 'online') return ws.close(1008, 'policy');
+    const who = ws.deserializeAttachment() as Who;
+    if (who.askedAt && Date.now() - who.askedAt < 2000) return;
+    ws.serializeAttachment({ ...who, askedAt: Date.now() });
+    await this.beat(who);
+    const users = (await this.board()?.list()) ?? {};
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'online', users }));
+  }
+  override async webSocketClose(ws: WebSocket): Promise<void> {
+    const who = ws.deserializeAttachment() as Who;
+    if (!this.live().some((x) => x !== ws)) await this.board()?.leave(who.id);
+  }
+}
+
+/** Quanto vale um sinal de vida. O aparelho dá um a cada dois minutos; celular congelado some sozinho. */
+const ONLINE = 5 * 60_000;
+/**
+ * O quadro de quem está online, um só para o Lobby inteiro. Não usa o Postgres, para ele poder dormir, e guarda em disco
+ * porque a memória se perde quando o objeto hiberna.
+ */
+export class Board extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec(
+      'create table if not exists seen (id text primary key, presence text not null, hidden integer not null, until integer not null) without rowid',
+    );
+  }
+  beat(id: string, presence: string, hidden: boolean): void {
+    // Invisível é como estar fora: nem entra no quadro.
+    if (presence === 'invisible') return this.leave(id);
+    this.ctx.storage.sql.exec(
+      'insert into seen values (?, ?, ?, ?) on conflict (id) do update set presence = excluded.presence, hidden = excluded.hidden, until = excluded.until',
+      id,
+      presence,
+      hidden ? 1 : 0,
+      Date.now() + ONLINE,
+    );
+  }
+  leave(id: string): void {
+    this.ctx.storage.sql.exec('delete from seen where id = ?', id);
+  }
+  /** Para qualquer pessoa conectada: perfil privado fica de fora. */
+  list(): Record<string, string> {
+    this.ctx.storage.sql.exec('delete from seen where until < ?', Date.now());
+    return this.read('where hidden = 0 order by until desc limit 3000');
+  }
+  /** Para amigos e para a própria pessoa: vale também o perfil privado. */
+  of(ids: string[]): Record<string, string> {
+    const all = this.read('where until >= ?', Date.now());
+    return Object.fromEntries(ids.flatMap((id) => (all[id] ? [[id, all[id]]] : [])));
+  }
+  private read(where: string, ...args: number[]): Record<string, string> {
+    return Object.fromEntries(
+      this.ctx.storage.sql
+        .exec<{ id: string; presence: string }>(`select id, presence from seen ${where}`, ...args)
+        .toArray()
+        .map((r) => [r.id, r.presence]),
+    );
   }
 }
 
