@@ -459,6 +459,7 @@ export function Notifications() {
   const about = (n: Notice) => {
     if (n.category === 'achievement' && typeof n.data.achievement === 'string')
       return words(n.data.achievement)[0];
+    if (n.data.prize === 'books') return t('booksTitle');
     return [n.data.title, n.data.reason, n.data.community].find((x) => typeof x === 'string') ?? '';
   };
   return (

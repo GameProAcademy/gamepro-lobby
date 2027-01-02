@@ -281,7 +281,7 @@ export interface AchievementRow {
 }
 export interface Celebration {
   id: number;
-  kind: 'xp' | 'level' | 'achievement' | 'medal';
+  kind: 'xp' | 'level' | 'achievement' | 'medal' | 'prize';
   payload: {
     action?: string;
     amount?: number;

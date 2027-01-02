@@ -205,6 +205,15 @@ export function medalsFor(won: number, total: number): number {
 export const countsForMedal = (id: string, have: ReadonlySet<string>) =>
   id !== 'founding_member' || have.has(id);
 
+/** Prêmio por metade das conquistas: 30 dias grátis no Buks Space. Conta como a medalha conta. */
+export const BOOKS_URL = 'https://buks.space/ativar/';
+export function booksPrize(list: readonly { id: string; active: boolean }[], have: ReadonlySet<string>) {
+  const goals = list.filter((a) => a.active && countsForMedal(a.id, have));
+  const won = goals.filter((a) => have.has(a.id)).length;
+  const need = Math.max(1, Math.ceil(goals.length / 2));
+  return { won, need, open: won >= need };
+}
+
 export type AchievementId = (typeof ACHIEVEMENTS)[number]['id'];
 
 export const REACTIONS = ['🔥', '👏', '😂', '❤️', '🎯', '👀'] as const;
