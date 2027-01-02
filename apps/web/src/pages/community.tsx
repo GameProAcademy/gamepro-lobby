@@ -15,6 +15,7 @@ import {
 } from '../api';
 import { Art } from '../art';
 import { GifView } from '../gif';
+import { PassHint, day } from '../pass';
 import { useDates, useT, type Key } from '../i18n';
 import { CoverPick, Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { RankList } from '../rank';
@@ -499,6 +500,12 @@ export function Community() {
                           <Head title={t('chat')} to={`/c/${slug}?tab=chat`} />
                           <Channels d={d} member={member} max={5} />
                         </section>
+                        <PassHint
+                          place="community"
+                          game={c.game_id}
+                          text={[c.name, c.description]}
+                          seed={day()}
+                        />
                         <ComingUp slug={slug} />
                         <section>
                           <Head title={t('memberList')} to={`/c/${slug}?tab=memberList`} />

@@ -1100,10 +1100,15 @@ try {
       answer: 'Segure o ângulo e <b>espere</b> o passo.',
       topics: [{ id: Number(topic), title: 'Tópico de origem', community: 'Comunidade' }],
       communities: [],
+      course: 'aim',
     });
     await alice.getByLabel('O que você quer saber?').fill('Como seguro a ponte?');
     await alice.getByRole('button', { name: 'Perguntar' }).click();
     await alice.getByText('<b>espere</b>').waitFor();
+    assert.match(
+      await alice.locator('[data-pass=aim]').getByRole('link').getAttribute('href'),
+      /treinamento-cs2.*ai_aim/,
+    );
     await alice.screenshot({ path: `${SHOTS}/ia-pergunta.png` });
     await fake(alice, 'topics/*/summary', {
       summary: 'A discussão é sobre segurar a ponte.',
@@ -1161,6 +1166,98 @@ try {
     assert.equal(await alice.getByRole('button', { name: 'Resumir com IA' }).count(), 0);
     await carla.getByRole('button', { name: 'Ligar para todos' }).click();
     await carla.getByText('está ligada para quem').waitFor();
+  });
+  await it('indicação do Passe: robô entre os comentários de CS2, no canal, na equipe e na IA; some quando a pessoa pede', async () => {
+    const one = async (q, v) => (await sql.query(q, v)).rows[0]?.id;
+    const user = await one(`select id from users where handle = 'bruno'`);
+    const community = async (name, game) =>
+      one(
+        `insert into communities (slug, name, description, game_id, owner_id) values ($1, $2, '', $3, $4) returning id`,
+        [name.toLowerCase().replaceAll(' ', '-'), name, game, user],
+      );
+    const [cs, other] = [await community('Passe CS', 'cs2'), await community('Passe Outro', 'valorant')];
+    const topic = async (where, game) => {
+      const id = await one(
+        `insert into topics (community_id, author_id, title, body, category, game_id) values ($1, $2, 'Smoke da janela na Mirage', 'Como faço?', 'questions', $3) returning id`,
+        [where, user, game],
+      );
+      for (let i = 1; i <= 5; i++)
+        await sql.query('insert into replies (topic_id, author_id, body) values ($1, $2, $3)', [
+          id,
+          user,
+          `Comentário ${i}`,
+        ]);
+      return id;
+    };
+    const [inCs, inOther] = [await topic(cs, 'cs2'), await topic(other, 'valorant')];
+    const channel = await one(
+      `insert into conversations (kind, community_id, name) values ('channel', $1, 'demos') returning id`,
+      [cs],
+    );
+    for (let i = 1; i <= 6; i++)
+      await sql.query(
+        'insert into messages (conversation_id, author_id, client_id, body) values ($1, $2, gen_random_uuid(), $3)',
+        [channel, user, `mensagem ${i}`],
+      );
+    const page = await person('dora', { width: 1440, height: 1000 }, 'reduce');
+    await page.route('https://id.gamepro.gg/offer.json', (r) => r.fulfill({ json: { trial_days: 7 } }));
+    const robot = page.locator('[data-pass]');
+    await page.goto(`${ORIGIN}/t/${inCs}`);
+    await robot.waitFor();
+    assert.equal(await robot.count(), 1);
+    assert.equal(await robot.getAttribute('data-pass'), 'utility');
+    await robot.getByText('Indicação da GamePro').waitFor();
+    await robot.getByText('7 dias grátis').waitFor();
+    // Logo depois do terceiro comentário, e fora da contagem.
+    const order = await page.locator('ol > li').allInnerTexts();
+    assert.match(order[2], /Comentário 3/);
+    assert.match(order[3], /Robô da GamePro/);
+    assert.match(order[4], /Comentário 4/);
+    const link = new URL(await robot.getByRole('link').getAttribute('href'));
+    assert.equal(link.origin + link.pathname, 'https://gamepro.gg/pt-br/treinamento-cs2/');
+    assert.equal(link.searchParams.get('utm_source'), 'gamepro_lobby');
+    assert.equal(link.searchParams.get('utm_content'), 'topic_utility_pt-br');
+    assert.deepEqual(await audit(page), [], 'acessibilidade: indicação');
+    await page.screenshot({ path: `${SHOTS}/passe-topico-1440.png`, fullPage: true });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await robot.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    assert.ok((await overflow(page)) <= 0, 'rolagem lateral com o robô');
+    await page.screenshot({ path: `${SHOTS}/passe-topico-360.png` });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await sql.query(
+      `with r as (insert into community_roles (community_id, name, permissions, is_default) values ($1, 'Member', '{publish,reply}', true) returning id)
+       insert into memberships (community_id, user_id, role_id) select $1, u.id, r.id from r, users u where u.handle = 'dora'`,
+      [cs],
+    );
+    // Outro jogo, com o mesmo texto: nada de CS2.
+    await page.goto(`${ORIGIN}/t/${inOther}`);
+    await page.getByText('Comentário 5').waitFor();
+    assert.equal(await robot.count(), 0);
+    await page.goto(`${ORIGIN}/c/passe-cs/chat/${channel}`);
+    await page.getByText('mensagem 6').waitFor();
+    await robot.waitFor();
+    assert.equal(await robot.getAttribute('data-pass'), 'demos');
+    await page.screenshot({ path: `${SHOTS}/passe-chat-1440.png` });
+    // Esconder vale só para aquele lugar; "Já tenho o Passe" vale para todos, e continua depois de recarregar.
+    await robot.getByRole('button', { name: 'Esconder por 7 dias' }).click();
+    await robot.waitFor({ state: 'detached' });
+    await page.goto(`${ORIGIN}/games/cs2`);
+    await robot.waitFor();
+    await page.screenshot({ path: `${SHOTS}/passe-jogo-1440.png`, fullPage: true });
+    await page.goto(`${ORIGIN}/c/passe-cs`);
+    await robot.waitFor();
+    await page.screenshot({ path: `${SHOTS}/passe-comunidade-1440.png`, fullPage: true });
+    await page.goto(`${ORIGIN}/play/team`);
+    await robot.waitFor();
+    assert.match(await robot.getByRole('link').getAttribute('href'), /equipes-cs2.*passe_times/);
+    await page.screenshot({ path: `${SHOTS}/passe-equipe-1440.png`, fullPage: true });
+    await robot.getByRole('button', { name: 'Já tenho o Passe' }).click();
+    await robot.waitFor({ state: 'detached' });
+    await page.goto(`${ORIGIN}/t/${inCs}`);
+    await page.getByText('Comentário 5').waitFor();
+    assert.equal(await robot.count(), 0);
+    await sql.query('delete from communities where id = any($1)', [[cs, other]]);
   });
   await it('avisos no aparelho: liga, chega com o Lobby fechado, abre no lugar certo e some ao sair da conta', async () => {
     const dora = await person('dora', { width: 390, height: 844 });

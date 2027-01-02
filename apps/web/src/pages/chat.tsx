@@ -17,7 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   api,
@@ -35,6 +35,7 @@ import {
 import { EmoteButton, EmotePicker, EmotePreview, insertEmote, Reaction } from '../emotes';
 import { GifPicker, GifView, useGifKey } from '../gif';
 import { OwnLanguageNote } from '../own-language';
+import { PassHint } from '../pass';
 import { useDates, useT, type Key } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
 import {
@@ -606,6 +607,10 @@ export function Room({
       {(d) => {
         const c = d.conversation;
         const title = c.name ?? c.others.map((o) => o.name).join(', ');
+        // Só em canal de comunidade, nunca em conversa privada. O texto é lido aqui no aparelho e não sai dele.
+        const near = c.community && !embedded && find === null ? d.messages.slice(-12) : [];
+        const at = near.at(-4)?.id;
+        const hint = at ? { at, text: [near.map((m) => m.body).join(' '), c.name ?? ''] } : null;
         const shown = find !== null && found.data ? found.data.messages : list;
         return (
           <section
@@ -703,155 +708,159 @@ export function Room({
                     !m.parent;
                   const mine = m.author.id === me?.id;
                   return (
-                    <li
-                      key={m.id}
-                      className={`group relative flex gap-3 rounded-lg px-2 hover:bg-raise/40 focus-within:bg-raise/40 ${grouped ? 'py-0.5' : 'mt-3 py-1'}`}
-                    >
-                      <span className="w-10 shrink-0">
-                        {!grouped && <Avatar user={m.author} size={40} />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        {m.parent && (
-                          <p className="truncate text-sm text-dim">
-                            <ReplyIcon size={14} className="mr-1 inline" />
-                            {m.parent.name}: {plainEmotes(m.parent.body) || t('image')}
-                          </p>
-                        )}
-                        {!grouped && (
-                          <p className="flex items-baseline gap-2">
-                            <Link to={`/u/${m.author.handle}`} className="font-medium hover:text-lime">
-                              {m.author.name}
-                            </Link>
-                            <time className="text-sm text-dim" dateTime={m.created_at}>
-                              {clock(m.created_at)}
-                            </time>
-                            {m.pinned && <Pin size={14} className="text-lime" aria-label={t('pin')} />}
-                          </p>
-                        )}
-                        {m.deleted ? (
-                          <p className="text-dim italic">{t('removed')}</p>
-                        ) : (
-                          <>
-                            {m.body && <Prose text={m.body} emotes />}
-                            <Gallery images={m.images} by={m.author.name} />
-                            {m.gif && <GifView of={m.client_id} gif={m.gif} by={m.author.name} />}
-                            {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
-                          </>
-                        )}
-                        {m.reactions.length > 0 && !m.deleted && (
-                          <p className="mt-1 flex flex-wrap gap-1">
-                            {m.reactions.map((r) => (
-                              <button
-                                key={r.emoji}
-                                aria-pressed={r.users.includes(me?.id ?? '')}
-                                onClick={() => react(m, r.emoji)}
-                                className={`flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-sm ${r.users.includes(me?.id ?? '') ? 'border-lime/60 bg-lime/10' : 'border-line'}`}
-                              >
-                                <Reaction code={r.emoji} /> {r.users.length}
-                              </button>
-                            ))}
-                          </p>
-                        )}
-                        {m.replies > 0 && (
-                          <button
-                            className="mt-1 flex min-h-8 items-center gap-1.5 text-sm text-lime hover:underline"
-                            onClick={() => setThread(m.id)}
-                          >
-                            <MessagesSquare size={15} />
-                            {m.replies === 1 ? t('oneReply') : `${m.replies} ${t('replies')}`}
-                          </button>
-                        )}
-                      </div>
-                      {!m.deleted && c.canSend && (
-                        <div className="absolute -top-4 right-2 hidden rounded-lg border border-line bg-panel group-focus-within:flex group-hover:flex">
-                          {picker === m.id ? (
-                            <>
-                              {REACTIONS.map((e) => (
-                                <button
-                                  key={e}
-                                  className="size-10 hover:bg-raise"
-                                  onClick={() => react(m, e)}
-                                >
-                                  {e}
-                                </button>
-                              ))}
-                              <button
-                                className="icon-btn size-10"
-                                aria-label={t('emotePick')}
-                                title={t('emotePick')}
-                                onClick={() => setMore(m)}
-                              >
-                                <Plus size={17} />
-                              </button>
-                            </>
+                    <Fragment key={m.id}>
+                      <li
+                        className={`group relative flex gap-3 rounded-lg px-2 hover:bg-raise/40 focus-within:bg-raise/40 ${grouped ? 'py-0.5' : 'mt-3 py-1'}`}
+                      >
+                        <span className="w-10 shrink-0">
+                          {!grouped && <Avatar user={m.author} size={40} />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          {m.parent && (
+                            <p className="truncate text-sm text-dim">
+                              <ReplyIcon size={14} className="mr-1 inline" />
+                              {m.parent.name}: {plainEmotes(m.parent.body) || t('image')}
+                            </p>
+                          )}
+                          {!grouped && (
+                            <p className="flex items-baseline gap-2">
+                              <Link to={`/u/${m.author.handle}`} className="font-medium hover:text-lime">
+                                {m.author.name}
+                              </Link>
+                              <time className="text-sm text-dim" dateTime={m.created_at}>
+                                {clock(m.created_at)}
+                              </time>
+                              {m.pinned && <Pin size={14} className="text-lime" aria-label={t('pin')} />}
+                            </p>
+                          )}
+                          {m.deleted ? (
+                            <p className="text-dim italic">{t('removed')}</p>
                           ) : (
                             <>
-                              <button
-                                className="icon-btn size-10"
-                                aria-label="Emoji"
-                                onClick={() => setPicker(m.id)}
-                              >
-                                <SmilePlus size={17} />
-                              </button>
-                              <button
-                                className="icon-btn size-10"
-                                aria-label={t('reply')}
-                                onClick={() => {
-                                  setReplying(m);
-                                  document.getElementById('msg')?.focus();
-                                }}
-                              >
-                                <ReplyIcon size={17} />
-                              </button>
-                              <button
-                                className="icon-btn size-10"
-                                aria-label={t('openThread')}
-                                title={t('openThread')}
-                                onClick={() => setThread(m.thread_id ?? m.id)}
-                              >
-                                <MessagesSquare size={16} />
-                              </button>
-                              {mine && m.body && (
+                              {m.body && <Prose text={m.body} emotes />}
+                              <Gallery images={m.images} by={m.author.name} />
+                              {m.gif && <GifView of={m.client_id} gif={m.gif} by={m.author.name} />}
+                              {m.edited_at && <span className="text-sm text-dim">({t('edited')})</span>}
+                            </>
+                          )}
+                          {m.reactions.length > 0 && !m.deleted && (
+                            <p className="mt-1 flex flex-wrap gap-1">
+                              {m.reactions.map((r) => (
+                                <button
+                                  key={r.emoji}
+                                  aria-pressed={r.users.includes(me?.id ?? '')}
+                                  onClick={() => react(m, r.emoji)}
+                                  className={`flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-sm ${r.users.includes(me?.id ?? '') ? 'border-lime/60 bg-lime/10' : 'border-line'}`}
+                                >
+                                  <Reaction code={r.emoji} /> {r.users.length}
+                                </button>
+                              ))}
+                            </p>
+                          )}
+                          {m.replies > 0 && (
+                            <button
+                              className="mt-1 flex min-h-8 items-center gap-1.5 text-sm text-lime hover:underline"
+                              onClick={() => setThread(m.id)}
+                            >
+                              <MessagesSquare size={15} />
+                              {m.replies === 1 ? t('oneReply') : `${m.replies} ${t('replies')}`}
+                            </button>
+                          )}
+                        </div>
+                        {!m.deleted && c.canSend && (
+                          <div className="absolute -top-4 right-2 hidden rounded-lg border border-line bg-panel group-focus-within:flex group-hover:flex">
+                            {picker === m.id ? (
+                              <>
+                                {REACTIONS.map((e) => (
+                                  <button
+                                    key={e}
+                                    className="size-10 hover:bg-raise"
+                                    onClick={() => react(m, e)}
+                                  >
+                                    {e}
+                                  </button>
+                                ))}
                                 <button
                                   className="icon-btn size-10"
-                                  aria-label={t('edit')}
+                                  aria-label={t('emotePick')}
+                                  title={t('emotePick')}
+                                  onClick={() => setMore(m)}
+                                >
+                                  <Plus size={17} />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  className="icon-btn size-10"
+                                  aria-label="Emoji"
+                                  onClick={() => setPicker(m.id)}
+                                >
+                                  <SmilePlus size={17} />
+                                </button>
+                                <button
+                                  className="icon-btn size-10"
+                                  aria-label={t('reply')}
                                   onClick={() => {
-                                    setEditing(m);
-                                    setText(m.body);
+                                    setReplying(m);
                                     document.getElementById('msg')?.focus();
                                   }}
                                 >
-                                  <Pencil size={16} />
+                                  <ReplyIcon size={17} />
                                 </button>
-                              )}
-                              {(c.canModerate || c.kind === 'dm' || c.kind === 'group') && (
                                 <button
                                   className="icon-btn size-10"
-                                  aria-label={t(m.pinned ? 'unpin' : 'pin')}
-                                  onClick={() =>
-                                    void act(() =>
-                                      api(`/api/messages/${m.id}`, 'PATCH', { pinned: !m.pinned }),
-                                    )
-                                  }
+                                  aria-label={t('openThread')}
+                                  title={t('openThread')}
+                                  onClick={() => setThread(m.thread_id ?? m.id)}
                                 >
-                                  <Pin size={16} />
+                                  <MessagesSquare size={16} />
                                 </button>
-                              )}
-                              {(mine || c.canModerate) && (
-                                <button
-                                  className="icon-btn size-10 hover:text-danger"
-                                  aria-label={t('remove')}
-                                  onClick={() => setRemoving(m)}
-                                >
-                                  <Trash2 size={16} />
-                                </button>
-                              )}
-                              {!mine && <Report type="message" id={m.id} />}
-                            </>
-                          )}
-                        </div>
+                                {mine && m.body && (
+                                  <button
+                                    className="icon-btn size-10"
+                                    aria-label={t('edit')}
+                                    onClick={() => {
+                                      setEditing(m);
+                                      setText(m.body);
+                                      document.getElementById('msg')?.focus();
+                                    }}
+                                  >
+                                    <Pencil size={16} />
+                                  </button>
+                                )}
+                                {(c.canModerate || c.kind === 'dm' || c.kind === 'group') && (
+                                  <button
+                                    className="icon-btn size-10"
+                                    aria-label={t(m.pinned ? 'unpin' : 'pin')}
+                                    onClick={() =>
+                                      void act(() =>
+                                        api(`/api/messages/${m.id}`, 'PATCH', { pinned: !m.pinned }),
+                                      )
+                                    }
+                                  >
+                                    <Pin size={16} />
+                                  </button>
+                                )}
+                                {(mine || c.canModerate) && (
+                                  <button
+                                    className="icon-btn size-10 hover:text-danger"
+                                    aria-label={t('remove')}
+                                    onClick={() => setRemoving(m)}
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                )}
+                                {!mine && <Report type="message" id={m.id} />}
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                      {m.id === hint?.at && (
+                        <PassHint as="li" compact place="chat" game={c.gameId} text={hint.text} seed={m.id} />
                       )}
-                    </li>
+                    </Fragment>
                   );
                 })}
                 {find === null &&

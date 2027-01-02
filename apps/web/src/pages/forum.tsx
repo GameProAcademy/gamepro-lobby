@@ -15,7 +15,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { use, useEffect, useRef, useState } from 'react';
+import { Fragment, use, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DraftHelp, fill, TopicSummary } from '../ai';
 import { api, useApi, useMe, useSend, type CommunityCard, type TopicCard, type TopicPage } from '../api';
@@ -23,6 +23,7 @@ import { EmoteButton, EmotePicker, EmotePreview, insertEmote, Reaction } from '.
 import { useDates, useT, type Key } from '../i18n';
 import { Gallery, mediaUrl, Picked, PickButton, useImages } from '../images';
 import { GameSelect } from '../game-picker';
+import { PassHint } from '../pass';
 import {
   SignIn,
   Avatar,
@@ -508,6 +509,14 @@ export function Topic() {
           d.reactions.filter((r) => r.target_type === type && r.target_id === target);
         const votes = Object.values(d.poll?.votes ?? {}).reduce((a, b) => a + b, 0);
         const answer = d.replies.find((r) => r.id === x.solution_id);
+        // Robô do Passe no meio dos comentários: depois do terceiro, ou no fim quando há menos. Só na primeira página.
+        const hint = after.length ? null : Math.min(2, d.replies.length - 1);
+        const pass = {
+          place: 'topic',
+          game: x.game_id,
+          text: [`${x.title} ${x.tags.join(' ')}`, x.body, d.community.name],
+          seed: x.id,
+        } as const;
         return (
           <div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_20rem]">
             <article className="min-w-0">
@@ -648,105 +657,108 @@ export function Topic() {
                 {t('k_reply')} <span className="text-dim tabular-nums">{num(x.reply_count)}</span>
               </h2>
               <ol className="grid gap-4">
-                {d.replies.map((r) => {
+                {d.replies.map((r, i) => {
                   const to = d.replies.find((p) => p.id === r.parent_id);
                   const solved = r.id === x.solution_id;
                   return (
-                    <li
-                      key={r.id}
-                      id={`r${r.id}`}
-                      className={`panel scroll-mt-24 p-4 ${solved ? 'border-lime/60' : ''} ${to ? 'sm:ml-10' : ''}`}
-                    >
-                      {r.deleted ? (
-                        <p className="text-dim italic">{t('removed')}</p>
-                      ) : (
-                        <>
-                          <div className="mb-3 flex items-center justify-between gap-3">
-                            <Person
-                              user={r.author}
-                              size={34}
-                              sub={
-                                <>
-                                  {ago(r.created_at)}
-                                  {r.edited_at && `, ${t('edited')}`}
-                                </>
-                              }
-                            />
-                            {solved && (
-                              <span className="flex items-center gap-1.5 font-medium text-lime">
-                                <CircleCheck size={18} />
-                                {t('solution')}
-                              </span>
-                            )}
-                          </div>
-                          {to && !to.deleted && (
-                            <p className="mb-2 truncate text-sm text-dim">
-                              {t('replyTo')}{' '}
-                              <a href={`#r${to.id}`} className="text-text hover:text-lime">
-                                {to.author.name}
-                              </a>
-                            </p>
-                          )}
-                          <Prose text={r.body} emotes />
-                          <Gallery images={r.images} by={r.author.name} />
-                          <div className="mt-3 flex flex-wrap items-center gap-1">
-                            <Reactions
-                              list={rx('reply', r.id)}
-                              disabled={!d.can.reply}
-                              onPick={(emoji) => void run(`/api/reactions/reply/${r.id}`, 'PUT', { emoji })}
-                            />
-                            <span className="ml-auto flex">
-                              {d.can.own && !solved && (
-                                <button
-                                  className="icon-btn hover:text-lime"
-                                  aria-label={t('markSolution')}
-                                  title={t('markSolution')}
-                                  onClick={() => void run(`/api/topics/${id}/solution/${r.id}`, 'PUT')}
-                                >
+                    <Fragment key={r.id}>
+                      <li
+                        id={`r${r.id}`}
+                        className={`panel scroll-mt-24 p-4 ${solved ? 'border-lime/60' : ''} ${to ? 'sm:ml-10' : ''}`}
+                      >
+                        {r.deleted ? (
+                          <p className="text-dim italic">{t('removed')}</p>
+                        ) : (
+                          <>
+                            <div className="mb-3 flex items-center justify-between gap-3">
+                              <Person
+                                user={r.author}
+                                size={34}
+                                sub={
+                                  <>
+                                    {ago(r.created_at)}
+                                    {r.edited_at && `, ${t('edited')}`}
+                                  </>
+                                }
+                              />
+                              {solved && (
+                                <span className="flex items-center gap-1.5 font-medium text-lime">
                                   <CircleCheck size={18} />
-                                </button>
+                                  {t('solution')}
+                                </span>
                               )}
-                              {d.can.reply && (
-                                <button
-                                  className="icon-btn"
-                                  aria-label={t('reply')}
-                                  title={t('reply')}
-                                  onClick={() => {
-                                    setParent({ id: r.id, name: r.author.name });
-                                    document.getElementById('reply')?.focus();
-                                  }}
-                                >
-                                  <ReplyIcon size={18} />
-                                </button>
-                              )}
-                              {r.author.id === me?.id && (
-                                <button
-                                  className="icon-btn"
-                                  aria-label={t('edit')}
-                                  title={t('edit')}
-                                  onClick={() => setEditing({ type: 'replies', id: r.id, body: r.body })}
-                                >
-                                  <Pencil size={17} />
-                                </button>
-                              )}
-                              {(r.author.id === me?.id || d.can.moderate) && (
-                                <button
-                                  className="icon-btn hover:text-danger"
-                                  aria-label={t('remove')}
-                                  title={t('remove')}
-                                  onClick={() => setRemoving({ type: 'replies', id: r.id })}
-                                >
-                                  <Trash2 size={17} />
-                                </button>
-                              )}
-                              {me && r.author.id !== me.id && <Report type="reply" id={r.id} />}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </li>
+                            </div>
+                            {to && !to.deleted && (
+                              <p className="mb-2 truncate text-sm text-dim">
+                                {t('replyTo')}{' '}
+                                <a href={`#r${to.id}`} className="text-text hover:text-lime">
+                                  {to.author.name}
+                                </a>
+                              </p>
+                            )}
+                            <Prose text={r.body} emotes />
+                            <Gallery images={r.images} by={r.author.name} />
+                            <div className="mt-3 flex flex-wrap items-center gap-1">
+                              <Reactions
+                                list={rx('reply', r.id)}
+                                disabled={!d.can.reply}
+                                onPick={(emoji) => void run(`/api/reactions/reply/${r.id}`, 'PUT', { emoji })}
+                              />
+                              <span className="ml-auto flex">
+                                {d.can.own && !solved && (
+                                  <button
+                                    className="icon-btn hover:text-lime"
+                                    aria-label={t('markSolution')}
+                                    title={t('markSolution')}
+                                    onClick={() => void run(`/api/topics/${id}/solution/${r.id}`, 'PUT')}
+                                  >
+                                    <CircleCheck size={18} />
+                                  </button>
+                                )}
+                                {d.can.reply && (
+                                  <button
+                                    className="icon-btn"
+                                    aria-label={t('reply')}
+                                    title={t('reply')}
+                                    onClick={() => {
+                                      setParent({ id: r.id, name: r.author.name });
+                                      document.getElementById('reply')?.focus();
+                                    }}
+                                  >
+                                    <ReplyIcon size={18} />
+                                  </button>
+                                )}
+                                {r.author.id === me?.id && (
+                                  <button
+                                    className="icon-btn"
+                                    aria-label={t('edit')}
+                                    title={t('edit')}
+                                    onClick={() => setEditing({ type: 'replies', id: r.id, body: r.body })}
+                                  >
+                                    <Pencil size={17} />
+                                  </button>
+                                )}
+                                {(r.author.id === me?.id || d.can.moderate) && (
+                                  <button
+                                    className="icon-btn hover:text-danger"
+                                    aria-label={t('remove')}
+                                    title={t('remove')}
+                                    onClick={() => setRemoving({ type: 'replies', id: r.id })}
+                                  >
+                                    <Trash2 size={17} />
+                                  </button>
+                                )}
+                                {me && r.author.id !== me.id && <Report type="reply" id={r.id} />}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </li>
+                      {i === hint && <PassHint as="li" {...pass} />}
+                    </Fragment>
                   );
                 })}
+                {hint === -1 && <PassHint as="li" {...pass} />}
               </ol>
               <div className="mt-4 flex justify-center gap-2">
                 {after.length > 0 && (

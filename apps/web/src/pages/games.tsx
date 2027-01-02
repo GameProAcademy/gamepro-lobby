@@ -13,6 +13,7 @@ import {
 } from '../api';
 import { Art } from '../art';
 import { useGameSearch, useGenre } from '../game-picker';
+import { PassHint, day } from '../pass';
 import { useDates, useT } from '../i18n';
 import { Areas, Banner, Empty, Head, Load, spine } from '../ui';
 import { CommunityTile } from './community';
@@ -226,6 +227,7 @@ export function GamePage() {
                 </section>
               </div>
               <aside className="grid content-start gap-8">
+                <PassHint place="game" game={id} seed={day()} />
                 <section>
                   <Head title={t('openTeams')} to={`/play/matches?game=${id}`} />
                   {d.sessions.length ? (

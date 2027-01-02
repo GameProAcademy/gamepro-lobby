@@ -1,4 +1,14 @@
-import { AI, AI_VERDICTS, input, LOCALES, xpForLevel } from '@lobby/shared';
+import {
+  AI,
+  AI_VERDICTS,
+  input,
+  LOCALES,
+  passFor,
+  PASS_KEYS,
+  PASS_SUBJECTS,
+  saysCs2,
+  xpForLevel,
+} from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { aiUser, generate, languageOf, NO_NAMES, sha256, wrap } from '../ai';
@@ -29,6 +39,7 @@ const answer = z.object({
   answer: line(1500).nullable(),
   topics: z.array(z.number()).catch([]),
   communities: z.array(z.number()).catch([]),
+  course: z.enum(PASS_KEYS).nullable().catch(null),
 });
 const maybe = z.string().max(60).nullable().catch(null);
 const wanted = z.object({
@@ -49,6 +60,7 @@ const DRAFT = {
   event: { what: 'a community event description', title: 100, text: 4000 },
   lfg: { what: 'a short post looking for teammates', title: 100, text: 1000 },
 } as const;
+const COURSES = PASS_KEYS.map((k) => `"${k}"`).join(', ');
 const MAX_READ = 16_000;
 const COMMON = new Set(
   'para como que com uma por mais mas dos das qual quais onde quando quem isso esse essa este esta tem ter ser não sim the and for with what where when who how which are you para los las del una uno como cual donde quien est les des une pour avec dans que qui quel quelle comment'.split(
@@ -167,15 +179,19 @@ export function aiRoutes(app: Hono<App>) {
     const db = c.get('db');
     // Dentro de uma comunidade, só o conteúdo dela, com a mesma regra de quem pode ler.
     let only: string | null = null;
+    let game: string | null = saysCs2(question) ? 'cs2' : null;
     if (community) {
       const a = await communityAccess(db, { slug: community }, user);
       mustRead(a, user);
       only = a.community.id;
+      game = a.community.game_id ?? game;
     }
     const words = [
       ...new Set((question.toLowerCase().match(/[\p{L}\p{Nd}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))),
     ].slice(0, 12);
-    const none = { answer: null, topics: [], communities: [] };
+    // Sem resposta no Lobby, a indicação do Passe sai do assunto da pergunta, sem gastar a cota.
+    const course = passFor(game, question, question.length);
+    const none = { answer: null, topics: [], communities: [], course };
     if (!words.length) return c.json(none);
     const topics = await db.q<{
       id: number;
@@ -217,10 +233,10 @@ export function aiRoutes(app: Hono<App>) {
       c,
       user,
       'ask',
-      '{"answer": string | null, "topics": number[], "communities": number[]}',
+      '{"answer": string | null, "topics": number[], "communities": number[], "course": string | null}',
       answer,
       {
-        task: `answer the QUESTION in ${languageOf(user)}, in at most 120 words, using only the numbered TOPIC and COMMUNITY entries. "topics": numbers of the topics you used. "communities": numbers of the communities worth recommending for this question, or empty. If the entries do not answer it, "answer" must be null. ${NO_NAMES}`,
+        task: `answer the QUESTION in ${languageOf(user)}, in at most 120 words, using only the numbered TOPIC and COMMUNITY entries. "topics": numbers of the topics you used. "communities": numbers of the communities worth recommending for this question, or empty. If the entries do not answer it, "answer" must be null. "course": the GamePro training that best helps with the QUESTION, one of ${COURSES}; or null when none clearly fits. Never mention it in "answer". ${NO_NAMES}`,
         content: wrap(
           [
             `QUESTION: ${question}`,
@@ -246,6 +262,8 @@ export function aiRoutes(app: Hono<App>) {
       answer: r.answer,
       topics: pick(topics, r.topics, (t) => ({ id: t.id, title: t.title, community: t.community })),
       communities: pick(communities, r.communities, (x) => ({ slug: x.slug, name: x.name })),
+      // Curso de CS2 só para quem falou de CS2; o modelo escolhe da lista, nunca escreve nome nem link.
+      course: r.course && (game === 'cs2' || 'any' in PASS_SUBJECTS[r.course]) ? r.course : course,
     });
   });
 

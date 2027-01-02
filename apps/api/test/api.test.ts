@@ -2318,6 +2318,20 @@ describe('GamePro AI', () => {
     expect((await call(bruno, 'POST', '/api/ai/ask', { question: `' | !!) & (` })).status).toBe(200);
     expect(asks).toHaveLength(0);
   });
+  it('pergunta: indica curso só da lista, de CS2 só para quem falou de CS2, e sem gastar quando não há resposta', async () => {
+    const ask = (question: string) => call(bruno, 'POST', '/api/ai/ask', { question });
+    const base = { answer: 'ok', topics: [1], communities: [] };
+    reply = () => say({ ...base, course: 'aim' });
+    expect((await ask('zorblax no CS2, treino de mira')).body.course).toBe('aim');
+    expect(asks[0]?.system).toContain('"utility"');
+    expect((await ask('zorblax no fogo')).body.course).toBeNull();
+    reply = () => say({ ...base, course: 'https://golpe.example' });
+    expect((await ask('zorblax no CS2, treino de mira')).body.course).toBe('aim');
+    asks = [];
+    const none = await ask('qwertyuiop smoke cs2');
+    expect(none.body).toMatchObject({ course: 'utility' });
+    expect(asks.length).toBeLessThanOrEqual(1);
+  });
   it('pergunta dentro da comunidade: lê só ela, e privada só para quem é membro', async () => {
     reply = () => say({ answer: 'ok', topics: [1], communities: [] });
     const ask = (who: string, community: string) =>
