@@ -71,6 +71,19 @@ export function int(value: string | undefined): number {
 /** Efeitos em tempo real só depois do commit e sem atrasar a resposta. */
 export const after = (c: Ctx, fn: () => Promise<unknown>) => void c.get('after').push(fn);
 
+/**
+ * "Ver só no meu idioma": nulo para quem não ligou (ou é visitante), e aí nada é filtrado.
+ * Subconsulta sem relação com a linha: o banco a resolve uma vez por consulta.
+ */
+export const OWN_LANGUAGE = (viewer = '$1') =>
+  `(select locale from users where id = ${viewer} and own_language)`;
+/** O que a pessoa publicou sempre aparece para ela, em qualquer idioma. */
+export const IN_MY_LANGUAGE = (lang: string, author: string, viewer = '$1') =>
+  `(${author} = ${viewer} or coalesce(${lang} = ${OWN_LANGUAGE(viewer)}, true))`;
+/** Quem foi chamado pelo nome precisa ler, mesmo noutro idioma: o aviso leva até ali. */
+export const NAMES_ME = (body: string, viewer = '$1') =>
+  `coalesce(strpos(lower(${body}), '@' || (select handle from users where id = ${viewer})) > 0, false)`;
+
 export const USER_CARD = (u: string) =>
   `json_build_object('id', ${u}.id, 'handle', ${u}.handle, 'name', ${u}.display_name, 'avatar', ${u}.avatar_url,
     'level', coalesce((select level from user_progress up where up.user_id = ${u}.id), 1),

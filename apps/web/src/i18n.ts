@@ -78,6 +78,28 @@ const M = {
   ],
   loadMore: ['Carregar mais', 'Carregar mais', 'Load more', 'Cargar más', 'Charger plus'],
   search: ['Buscar', 'Pesquisar', 'Search', 'Buscar', 'Rechercher'],
+  ownLang: [
+    'Ver só no meu idioma',
+    'Ver só no meu idioma',
+    'Show only my language',
+    'Ver solo en mi idioma',
+    'Voir seulement ma langue',
+  ],
+  ownLangOn: ['Mostrando só', 'A mostrar só', 'Showing only', 'Mostrando solo', 'Affichage limité à'],
+  ownLangOff: [
+    'Mostrando todos os idiomas',
+    'A mostrar todos os idiomas',
+    'Showing all languages',
+    'Mostrando todos los idiomas',
+    'Toutes les langues sont affichées',
+  ],
+  ownLangAll: [
+    'Ver todos os idiomas',
+    'Ver todos os idiomas',
+    'Show all languages',
+    'Ver todos los idiomas',
+    'Voir toutes les langues',
+  ],
   prizes: ['Prêmios', 'Prémios', 'Rewards', 'Premios', 'Récompenses'],
   popPrize: [
     'Prêmio desbloqueado',

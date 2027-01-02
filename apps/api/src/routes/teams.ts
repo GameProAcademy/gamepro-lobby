@@ -11,6 +11,7 @@ import {
   forbidden,
   me,
   notFound,
+  OWN_LANGUAGE,
   USER_CARD,
   uuid,
   writer,
@@ -77,7 +78,9 @@ export async function listPlayers(db: Db, user: User, f: PlayerFilter, limit = 6
         and exists (select 1 from availability_games x left join user_games ug on ug.user_id = x.user_id and ug.game_id = x.game_id
               where x.user_id = a.user_id and ($2::text is null or x.game_id = $2) and ($3::text is null or ug.rank = $3)
                 and ($4::text is null or ug.role = $4) and ($5::text is null or x.region = $5) and ($6::text is null or x.mode = $6))
-        and ($7::text is null or $7 = any(a.languages)) and ($8::text is null or a.style in ('any', $8))
+        and ($7::text is null or $7 = any(a.languages))
+        and ($7 is not null or coalesce(${OWN_LANGUAGE()} = any(case when a.languages = '{}' then array[u.locale] else a.languages end), true))
+        and ($8::text is null or a.style in ('any', $8))
         and (not $9 or a.starts_at <= now()) and (not $10 or a.mic)
       order by a.starts_at <= now() desc, a.starts_at, a.updated_at desc limit 200`,
     [

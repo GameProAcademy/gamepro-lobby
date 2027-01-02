@@ -41,6 +41,7 @@ import {
 import { api, openSocket, queryClient, useApi, useMe, type Me } from './api';
 import { Logo } from './brand';
 import { Celebrations } from './celebrate';
+import { OwnLanguageNote } from './own-language';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
 import { openGameProApp, useGameProApp } from './gameproApp';
 import { Language } from './language';
@@ -361,7 +362,11 @@ function Shell() {
               </Link>
             </p>
           )}
-          <div key={pathname.split('/')[1]} className="page-in">
+          {FILTERED.test(pathname) && <OwnLanguageNote />}
+          <div
+            key={`${pathname.split('/')[1]}${me?.own_language && (FILTERED.test(pathname) || pathname.startsWith('/chat')) ? me.locale : ''}`}
+            className="page-in"
+          >
             <Suspense fallback={<Loading />}>
               <Outlet />
             </Suspense>
@@ -411,6 +416,8 @@ function Shell() {
     </div>
   );
 }
+/** Telas com publicações de outras pessoas. O chat tem o próprio aviso, dentro do canal. */
+const FILTERED = /^\/($|discussions|t\/|communities|c\/|play|lfg\/|events|watch|games\/|search)/;
 const SEEN = 'lobby.in';
 function hasSeen() {
   try {

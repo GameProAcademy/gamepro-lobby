@@ -1362,6 +1362,125 @@ describe('central de chat, avisos, progresso e jogos', () => {
   });
 });
 
+describe('ver só no meu idioma', () => {
+  const locale = (id: string, l: string) => sql.query('update users set locale = $2 where id = $1', [id, l]);
+  const only = (on: boolean) => call(alice, 'PATCH', '/api/me', { ownLanguage: on });
+  const ids = (rows: Json[]) => rows.map((r) => r.id);
+  const was: Json[] = [];
+  beforeAll(async () => {
+    was.push(...(await sql.query('select id, locale from users')).rows);
+    await sql.query(`update topics set created_at = created_at - interval '1 hour'`);
+  });
+  afterAll(async () => {
+    await only(false);
+    await sql.query(`update communities set deleted_at = now() where name = 'Charla de prueba'`);
+    for (const u of was) await locale(u.id, u.locale);
+  });
+
+  it('desligada por padrão; ligada, esconde o que é de outro idioma e acompanha a troca', async () => {
+    await locale(A.id, 'pt-BR');
+    await locale(B.id, 'es');
+    expect((await call(alice, 'GET', '/api/me')).body.user.own_language).toBe(false);
+    const made = await call(bruno, 'POST', '/api/topics', {
+      communityId,
+      title: 'Dragones en español',
+      body: 'Texto suficiente para un tema nuevo.',
+      category: 'general',
+    });
+    expect(made.status).toBe(201);
+    const topic = made.body.id as number;
+    // Trocar de idioma depois não muda o que já foi publicado.
+    await locale(B.id, 'fr');
+    expect((await sql.query('select lang from topics where id = $1', [topic])).rows[0].lang).toBe('es');
+    await locale(B.id, 'es');
+    const group = (
+      await call(bruno, 'POST', '/api/communities', { name: 'Charla de prueba', description: 'Solo prueba' })
+    ).body;
+    const seen = async (cookie: string) => ({
+      list: ids((await call(cookie, 'GET', '/api/topics?sort=new')).body.topics).includes(topic),
+      home: ids((await call(cookie, 'GET', '/api/home')).body.topics).includes(topic),
+      search: ids((await call(cookie, 'GET', '/api/search?q=Dragones')).body.results.topics.items).includes(
+        topic,
+      ),
+      place: (await call(cookie, 'GET', '/api/communities')).body.communities.some(
+        (c: Json) => c.slug === group.slug,
+      ),
+    });
+    const all = { list: true, home: true, search: true, place: true };
+    const none = { list: false, home: false, search: false, place: false };
+    expect(await seen(alice)).toEqual(all);
+    expect((await only(true)).status).toBe(200);
+    expect((await call(alice, 'GET', '/api/me')).body.user.own_language).toBe(true);
+    expect(await seen(alice)).toEqual(none);
+    // Visitante e quem escreveu não são afetados; o link direto continua abrindo.
+    expect(await seen('')).toEqual(all);
+    expect(await seen(bruno)).toEqual(all);
+    expect((await call(alice, 'GET', `/api/topics/${topic}`)).status).toBe(200);
+    // Muda de idioma: passa a ver o novo e deixa de ver o antigo.
+    await call(alice, 'PATCH', '/api/me', { locale: 'es' });
+    expect(await seen(alice)).toEqual(all);
+    const mixed = (await call(alice, 'GET', '/api/topics?sort=new')).body.topics as Json[];
+    const langs = (
+      await sql.query('select distinct lang from topics where id = any($1) and author_id <> $2', [
+        ids(mixed),
+        A.id,
+      ])
+    ).rows;
+    expect(langs).toEqual([{ lang: 'es' }]);
+    await call(alice, 'PATCH', '/api/me', { locale: 'pt-BR' });
+    expect(await seen(alice)).toEqual(none);
+    // Salvo por ela: aparece nos favoritos mesmo noutro idioma.
+    await sql.query('insert into favorites (user_id, topic_id) values ($1,$2)', [A.id, topic]);
+    expect(ids((await call(alice, 'GET', '/api/topics?favorites=1')).body.topics)).toContain(topic);
+    await sql.query('delete from favorites where user_id = $1', [A.id]);
+  });
+  it('canal e respostas: some o de outro idioma, menos o que é dirigido a mim; conversa direta nunca filtra', async () => {
+    await locale(A.id, 'pt-BR');
+    await locale(B.id, 'es');
+    const say = async (cookie: string, room: string, body: string, replyTo?: number) => {
+      const r = await call(cookie, 'POST', `/api/conversations/${room}/messages`, {
+        clientId: randomUUID(),
+        body,
+        ...(replyTo ? { replyTo } : {}),
+      });
+      expect(r.status).toBe(201);
+      return r.body.message.id as number;
+    };
+    const mine = await say(alice, channel, 'minha mensagem no canal');
+    const other = await say(bruno, channel, 'mensaje cualquiera del canal');
+    const answer = await say(bruno, channel, 'respuesta para ti', mine);
+    const named = await say(bruno, channel, `hola @${A.handle}, mira esto`);
+    const read = async (room: string) =>
+      ids((await call(alice, 'GET', `/api/conversations/${room}/messages`)).body.messages);
+    const unread = async () =>
+      (await call(alice, 'GET', '/api/conversations')).body.channels.find((c: Json) => c.id === channel)
+        .unread;
+    await sql.query(
+      `insert into read_states (conversation_id, user_id, last_read_id) values ($1,$2,$3)
+       on conflict (conversation_id, user_id) do update set last_read_id = excluded.last_read_id`,
+      [channel, A.id, mine],
+    );
+    await only(false);
+    expect(await unread()).toBe(3);
+    await only(true);
+    const shown = await read(channel);
+    expect([mine, other, answer, named].map((id) => shown.includes(id))).toEqual([true, false, true, true]);
+    expect(await unread()).toBe(1);
+    const dm = (
+      await sql.query(
+        `with v as (insert into conversations (kind, name) values ('group', 'Teste') returning id),
+              m as (insert into conversation_members (conversation_id, user_id) select v.id, x from v, unnest($1::uuid[]) x)
+         select id from v`,
+        [[A.id, B.id]],
+      )
+    ).rows[0].id as string;
+    const private_ = await say(bruno, dm, 'esto es privado');
+    expect(await read(dm)).toContain(private_);
+    await only(false);
+    expect(await read(channel)).toContain(other);
+  });
+});
+
 describe('pacotes de emojis por nível', () => {
   const at = async (id: string, level: number, run: () => Promise<void>) => {
     const { xp, level: was } = (

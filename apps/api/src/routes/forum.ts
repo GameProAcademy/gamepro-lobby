@@ -20,7 +20,9 @@ import {
   ApiError,
   body,
   forbidden,
+  IN_MY_LANGUAGE,
   int,
+  NAMES_ME,
   notFound,
   USER_CARD,
   writer,
@@ -88,7 +90,8 @@ export function listTopics(
       where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')}
         and ($2 = '' or t.search @@ find_words($2)) and ($3::text is null or t.game_id = $3)
         and ($4::text is null or c.slug = $4) and ($5::text is null or t.category = $5) and ($6::text is null or $6 = any(t.tags))
-        and (not $7 or exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $1))
+        and case when $7 then exists (select 1 from favorites f where f.topic_id = t.id and f.user_id = $1)
+                 else ${IN_MY_LANGUAGE('t.lang', 't.author_id')} end
       order by ${f.community ? 't.pinned desc,' : ''} ${order} limit $8 offset $9`,
     [
       user?.id ?? null,
@@ -174,8 +177,12 @@ export function forumRoutes(app: Hono<App>) {
               case when r.deleted_at is null then ${IMAGES_OF('reply', 'r.id')} else '[]' end as images,
               r.created_at, r.edited_at, ${USER_CARD('u')} as author
          from replies r join users u on u.id = r.author_id
-        where r.topic_id = $2 and r.id > $3 and ${NOT_BLOCKED('r.author_id')} order by r.id limit 51`,
-      [user?.id ?? null, topic.id, cursor],
+        where r.topic_id = $2 and r.id > $3 and ${NOT_BLOCKED('r.author_id')}
+          -- No próprio tópico, em resposta a mim ou me chamando: aparece em qualquer idioma.
+          and ($4 or ${IN_MY_LANGUAGE('r.lang', 'r.author_id')} or ${NAMES_ME('r.body')}
+               or r.parent_id in (select id from replies where topic_id = $2 and author_id = $1))
+        order by r.id limit 51`,
+      [user?.id ?? null, topic.id, cursor, topic.author_id === user?.id],
     );
     const reactions = await db.q(
       `select target_type, target_id, emoji, count(*) as n, coalesce(bool_or(user_id = $1), false) as mine from reactions

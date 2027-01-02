@@ -1,6 +1,6 @@
 import { SEARCH, SEARCH_TYPES, type SearchType } from '@lobby/shared';
 import type { Hono } from 'hono';
-import { ApiError, USER_CARD, type App } from '../http';
+import { ApiError, IN_MY_LANGUAGE, USER_CARD, type App } from '../http';
 import { NOT_BLOCKED, READABLE } from './forum';
 
 /** Nenhum dos dois bloqueou o outro ($1 = quem busca). */
@@ -18,7 +18,7 @@ const QUERIES: Record<SearchType, string> = {
            (select i.id from images i where i.community_id = c.id) as cover
       from communities c left join games g on g.id = c.game_id left join memberships m on m.community_id = c.id and m.user_id = $1
      where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
-       and (${HAS(`c.name || ' ' || c.description`)} or ${GAME})
+       and (${HAS(`c.name || ' ' || c.description`)} or ${GAME}) and (m.status is not null or ${IN_MY_LANGUAGE('c.lang', 'c.owner_id')})
      order by ${STARTS('c.name')} desc, ${HAS('c.name')} desc, c.member_count desc, c.id`,
   topics: `
     select t.id, t.title, left(t.body, 400) as excerpt, t.category, t.tags, t.game_id, t.pinned, t.locked,
@@ -27,13 +27,14 @@ const QUERIES: Record<SearchType, string> = {
            c.slug, c.name as community, ${USER_CARD('u')} as author
       from topics t join communities c on c.id = t.community_id join users u on u.id = t.author_id
      where t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('t.author_id')} and t.search @@ find_words($3)
+       and ${IN_MY_LANGUAGE('t.lang', 't.author_id')}
      order by ${HAS('t.title')} desc, ts_rank(t.search, find_words($3)) desc, t.last_activity_at desc, t.id desc`,
   replies: `
     select r.id, r.topic_id, t.title, t.game_id, left(r.body, 400) as excerpt, r.created_at, r.id = t.solution_id as solution,
            c.name as community, ${USER_CARD('u')} as author
       from replies r join topics t on t.id = r.topic_id join communities c on c.id = t.community_id join users u on u.id = r.author_id
      where r.deleted_at is null and t.deleted_at is null and ${READABLE} and ${NOT_BLOCKED('r.author_id')}
-       and ${NOT_BLOCKED('t.author_id')} and r.search @@ find_words($3)
+       and ${NOT_BLOCKED('t.author_id')} and r.search @@ find_words($3) and ${IN_MY_LANGUAGE('r.lang', 'r.author_id')}
      order by ts_rank(r.search, find_words($3)) desc, r.id desc`,
   players: `
     select ${USER_CARD('u')} as card, u.bio
@@ -47,14 +48,14 @@ const QUERIES: Record<SearchType, string> = {
            (select count(*) from lfg_applications a where a.session_id = s.id and a.status = 'accepted') as filled
       from lfg_sessions s join users u on u.id = s.host_id join games g on g.id = s.game_id
      where s.status = 'open' and s.starts_at > now() - interval '1 hour' and ${NO_BLOCKS('s.host_id')}
-       and (${HAS(`s.title || ' ' || s.description`)} or ${GAME})
+       and (${HAS(`s.title || ' ' || s.description`)} or ${GAME}) and ${IN_MY_LANGUAGE('s.language', 's.host_id')}
      order by ${HAS('s.title')} desc, s.starts_at, s.id`,
   events: `
     select e.id, e.kind, e.title, e.description, e.game_id, e.starts_at, e.ends_at, e.capacity, e.participant_count, e.cover,
            c.name as community, c.slug as community_slug
       from events e left join communities c on c.id = e.community_id left join games g on g.id = e.game_id
      where e.canceled_at is null and e.ends_at > now() and (c.id is null or ${READABLE}) and ${NOT_BLOCKED('e.host_id')}
-       and (${HAS(`e.title || ' ' || e.description`)} or ${GAME})
+       and (${HAS(`e.title || ' ' || e.description`)} or ${GAME}) and ${IN_MY_LANGUAGE('e.lang', 'e.host_id')}
      order by ${HAS('e.title')} desc, e.starts_at, e.id`,
   games: `
     select g.id, g.name, g.accent, g.genre from games g

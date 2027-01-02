@@ -18,6 +18,7 @@ import {
   ApiError,
   body,
   forbidden,
+  IN_MY_LANGUAGE,
   me,
   notFound,
   USER_CARD,
@@ -84,6 +85,7 @@ export const listCommunities = (
       where c.deleted_at is null and (c.visibility <> 'invite' or m.status = 'active') and m.status is distinct from 'banned'
         and ($2 = '' or fold(c.name || ' ' || c.description) like '%' || fold($2) || '%')
         and ($3::text is null or c.game_id = $3) and (not $4 or m.status = 'active')
+        and (m.status is not null or ${IN_MY_LANGUAGE('c.lang', 'c.owner_id')})
       order by c.featured desc, (c.game_id in (select game_id from user_games where user_id = $1)) desc nulls last,
                c.member_count desc, c.created_at desc limit ${limit}`,
     [user?.id ?? null, (f.q ?? '').replace(/[\\%_]/g, '\\$&'), f.game ?? null, Boolean(f.mine)],

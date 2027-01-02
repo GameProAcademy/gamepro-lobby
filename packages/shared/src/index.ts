@@ -343,6 +343,7 @@ export const input = {
       isPrivate: z.boolean(),
       dmPolicy: z.enum(['everyone', 'friends', 'nobody']),
       aiEnabled: z.boolean(),
+      ownLanguage: z.boolean(),
       links: z.partialRecord(z.enum(LINK_KINDS), z.string().regex(/^[\w.#-]{2,40}$/)),
       games: z
         .array(

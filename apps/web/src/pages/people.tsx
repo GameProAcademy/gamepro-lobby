@@ -16,6 +16,7 @@ import { GifToggle } from '../gif';
 import { useDates, useT, type Key } from '../i18n';
 import { GameList, GameSelect } from '../game-picker';
 import { Lang } from '../language';
+import { OwnLanguageToggle } from '../own-language';
 import { PhotoEditor } from '../photo';
 import {
   Avatar,
@@ -170,9 +171,14 @@ export function Profile() {
                   </div>
                 )}
                 {u.relation === 'self' && (
-                  <Link to="/settings" className="btn-soft">
-                    {t('settings')}
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-3 max-sm:w-full">
+                    <div className="rounded-lg border border-line bg-ink/40 max-sm:w-full">
+                      <OwnLanguageToggle />
+                    </div>
+                    <Link to="/settings" className="btn-soft max-sm:w-full">
+                      {t('settings')}
+                    </Link>
+                  </div>
                 )}
               </div>
               {u.xp !== null && (
@@ -701,6 +707,7 @@ function SettingsForm({ me }: { me: Me }) {
       <section className="mt-12 border-t border-line pt-6">
         <h2 className="mb-4 text-xl">{t('privacy')}</h2>
         <div className="panel mb-4 divide-y divide-line/70">
+          <OwnLanguageToggle />
           <EmoteToggle />
           {(me.gifs ?? me.gifsSoon) && <GifToggle />}
         </div>

@@ -14,6 +14,7 @@ import { disconnect, sessionHash } from '../auth';
 import { deliver, publicKey, pushService } from '../push';
 import { publisher } from '../human';
 import {
+  IN_MY_LANGUAGE,
   after,
   ApiError,
   body,
@@ -77,7 +78,7 @@ export function peopleRoutes(app: Hono<App>) {
       away: boolean;
     }>(
       `select u.last_seen_at < now() - interval '1 hour' as stale, u.last_seen_at < now() - interval '12 hours' as away, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.locale, u.presence, u.gamepro_id,
-              u.is_private, u.dm_policy, u.ai_enabled, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
+              u.is_private, u.dm_policy, u.ai_enabled, u.own_language, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
               coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level, coalesce(p.medal, 0) as medal,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
               (select count(*) from conversation_members cm join conversations v on v.id = cm.conversation_id and v.kind in ('dm','group') and v.deleted_at is null
@@ -133,7 +134,8 @@ export function peopleRoutes(app: Hono<App>) {
       await db.q(
         `update users set display_name = coalesce($2, display_name), handle = coalesce($3, handle), bio = coalesce($4, bio),
            locale = coalesce($5, locale), presence = coalesce($6, presence), is_private = coalesce($7, is_private),
-           dm_policy = coalesce($8, dm_policy), ai_enabled = coalesce($9, ai_enabled), links = coalesce($10, links) where id = $1`,
+           dm_policy = coalesce($8, dm_policy), ai_enabled = coalesce($9, ai_enabled), links = coalesce($10, links),
+           own_language = coalesce($11, own_language) where id = $1`,
         [
           user.id,
           p.displayName,
@@ -145,6 +147,7 @@ export function peopleRoutes(app: Hono<App>) {
           p.dmPolicy,
           p.aiEnabled,
           p.links ? JSON.stringify(p.links) : null,
+          p.ownLanguage,
         ],
       );
       if (p.games) {
@@ -183,7 +186,7 @@ export function peopleRoutes(app: Hono<App>) {
     const list = (sql: string) => db.q(sql, [user.id]);
     return c.json({
       profile: await list(
-        'select handle, display_name, bio, links, country, locale, gamepro_id, created_at from users where id = $1',
+        'select handle, display_name, bio, links, country, locale, own_language, gamepro_id, created_at from users where id = $1',
       ),
       games: await list('select game_id, rank, role from user_games where user_id = $1'),
       availability: await list(
@@ -257,6 +260,7 @@ export function peopleRoutes(app: Hono<App>) {
            from user_games mine join user_games g on g.game_id = mine.game_id and g.user_id <> $1 join users u on u.id = g.user_id
           where mine.user_id = $1 and not u.is_private and u.iss <> 'deleted' and u.dm_policy = 'everyone'
             and u.last_seen_at > now() - interval '30 days' and (u.suspended_until is null or u.suspended_until < now())
+            and ${IN_MY_LANGUAGE('u.locale', 'u.id')}
             and not exists (select 1 from friendships f where f.user_a = least(u.id, $1::uuid) and f.user_b = greatest(u.id, $1::uuid))
             and not exists (select 1 from blocks b where (b.blocker_id = u.id and b.blocked_id = $1) or (b.blocker_id = $1 and b.blocked_id = u.id))
           group by u.id order by (u.locale = $2) desc, count(*) desc, u.last_seen_at desc limit 6`,
