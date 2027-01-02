@@ -1639,7 +1639,7 @@ try {
     assert.equal(await key.getByRole('switch').isChecked(), false);
     await key.locator('label').click();
     await key.getByText('Mostrando só').waitFor();
-    assert.equal(await alice.evaluate(() => scrollY), 0, 'ligar a chave não rola a página');
+    assert.equal(await alice.evaluate(() => window.scrollY), 0, 'ligar a chave não rola a página');
     await alice.waitForTimeout(700);
     await alice.screenshot({ path: `${SHOTS}/idioma-perfil-1440.png` });
     await alice.setViewportSize({ width: 390, height: 844 });
