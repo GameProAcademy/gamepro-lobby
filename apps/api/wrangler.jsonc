@@ -23,6 +23,7 @@
       "/health",
       "/ready",
       "/human",
+      "/measure",
     ],
   },
   // Ao lado do Neon: cada requisição faz várias consultas; de São Paulo, cada uma custava ~120 ms.

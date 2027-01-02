@@ -41,6 +41,7 @@ import {
 import { api, openSocket, queryClient, useApi, useMe, type Me } from './api';
 import { Logo } from './brand';
 import { Celebrations } from './celebrate';
+import { CookieNotice } from './cookie-notice';
 import { OwnLanguageNote } from './own-language';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
 import { openGameProApp, useGameProApp } from './gameproApp';
@@ -515,6 +516,7 @@ function Root() {
             <Route path="*" element={<Missing />} />
           </Route>
         </Routes>
+        <CookieNotice />
       </Toasts>
     </LocaleContext>
   );

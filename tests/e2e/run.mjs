@@ -90,6 +90,8 @@ async function person(name, viewport, reducedMotion = 'no-preference') {
     reducedMotion,
     permissions: ['clipboard-read', 'clipboard-write'],
   });
+  // A escolha de cookies já feita: o aviso tem um passo só dele.
+  await ctx.addCookies([{ name: 'gp_consent', value: 'denied', url: ORIGIN }]);
   // O App GamePro vem do GamePro ID: fora deste teste, e o convite não pode cobrir botões no meio de um passo.
   await ctx.route('https://id.gamepro.gg/**', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
   const page = await ctx.newPage();
@@ -2048,6 +2050,58 @@ try {
     await alice.goto(ORIGIN);
     await alice.getByRole('button', { name: 'Sair', exact: true }).click();
     await alice.getByRole('button', { name: 'Entrar', exact: true }).first().waitFor();
+  });
+  await it('cookies: pergunta na Europa, avisa no Brasil e nada privado sai', async () => {
+    for (const [country, ask] of [
+      ['PT', true],
+      ['BR', false],
+    ]) {
+      const ctx = await browser.newContext({ locale: 'pt-BR', viewport: { width: 390, height: 844 } });
+      const google = [];
+      await ctx.route('https://id.gamepro.gg/**', (r) => r.fulfill({ status: 404, body: '' }));
+      await ctx.route('**/cdn-cgi/trace', (r) => r.fulfill({ body: `loc=${country}\n` }));
+      await ctx.route('https://www.googletagmanager.com/**', (r) => {
+        google.push(r.request().url());
+        return r.fulfill({ contentType: 'text/javascript', body: '' });
+      });
+      const page = await ctx.newPage();
+      await page.goto(`${ORIGIN}/discussions?q=segredo`);
+      const notice = page.getByRole('region', { name: 'Preferências de cookies' });
+      await notice.waitFor();
+      assert.equal(await notice.getByRole('button', { name: 'Recusar opcionais' }).count(), ask ? 1 : 0);
+      await page.screenshot({ path: `${SHOTS}/cookies-${country}-390.png` });
+      if (ask) {
+        assert.equal(google.length, 0);
+        await notice.getByRole('button', { name: 'Aceitar todos' }).click();
+      }
+      await page.locator('iframe[src="/measure"]').waitFor({ state: 'attached' });
+      const views = () =>
+        page
+          .frames()
+          .find((f) => f.url().endsWith('/measure'))
+          ?.evaluate(() => (window.dataLayer ?? []).map((a) => JSON.stringify([...a])).join('\n'));
+      const sent = async (text) => {
+        for (let i = 0; i < 50; i++) {
+          if ((await views())?.includes(text)) return;
+          await page.waitForTimeout(100);
+        }
+        assert.fail(`medição não recebeu ${text}`);
+      };
+      await sent(`${ORIGIN}/discussions"`);
+      await page.goto(`${ORIGIN}/u/alice`);
+      await sent(`${ORIGIN}/u/:id`);
+      assert.ok(!/segredo|alice/.test(await views()), 'dado privado na medição');
+      await page.goto(`${ORIGIN}/rules`);
+      await page.getByRole('button', { name: 'Preferências de cookies' }).click();
+      const box = page.getByRole('dialog');
+      await box.getByText('Medição (Google Analytics)').click();
+      await page.screenshot({ path: `${SHOTS}/cookies-janela-${country}-390.png` });
+      await box.getByRole('button', { name: 'Salvar preferências' }).click();
+      await page.locator('iframe[src="/measure"]').waitFor({ state: 'detached' });
+      const kept = (await ctx.cookies()).find((c) => c.name === 'gp_consent');
+      assert.equal(kept?.value, 'denied');
+      await ctx.close();
+    }
   });
   await it('contas automáticas: usam o Lobby, não leem conversa particular, aparecem com aviso e desligam juntas', async () => {
     const model = await startModel(9922);

@@ -2139,6 +2139,12 @@ describe('verificação contra robôs', () => {
       expect(await csp('/api/topics')).toContain("script-src 'self' https://id.gamepro.gg;");
       expect(await csp('/human')).not.toContain("script-src 'self' https://id.gamepro.gg");
       expect(await csp('/api/topics')).toContain("frame-ancestors 'none'");
+      // O Google Analytics também só existe na página dele, que só o Lobby embute.
+      expect((await call('', 'GET', '/measure')).status).toBe(200);
+      expect(await csp('/measure')).toMatch(
+        /script-src 'self' https:\/\/www\.googletagmanager\.com;.*frame-ancestors 'self'/,
+      );
+      for (const p of ['/api/topics', '/human']) expect(await csp(p)).not.toContain('google');
     } finally {
       delete env.TURNSTILE_SECRET;
     }
