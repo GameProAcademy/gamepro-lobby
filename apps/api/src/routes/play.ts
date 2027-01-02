@@ -23,6 +23,7 @@ import {
   ApiError,
   body,
   forbidden,
+  IN_MY_LANGUAGE,
   me,
   notFound,
   USER_CARD,
@@ -85,6 +86,8 @@ export const listLfg = (
              else s.status = 'open' and s.starts_at > now() - interval '1 hour' end)
         and ($2::text is null or s.game_id = $2) and ($3::text is null or s.region = $3) and ($4::text is null or s.language = $4)
         and ($5::text is null or s.mode = $5)
+        -- Quem escolheu um idioma no filtro da tela quer ver aquele.
+        and ($6 or $4 is not null or ${IN_MY_LANGUAGE('s.language', 's.host_id')})
         and not exists (select 1 from blocks b where (b.blocker_id = $1 and b.blocked_id = s.host_id) or (b.blocker_id = s.host_id and b.blocked_id = $1))
       order by s.starts_at limit ${limit}`,
     [
@@ -108,6 +111,7 @@ export const listEvents = (
        from events e join users u on u.id = e.host_id left join communities c on c.id = e.community_id
       where e.canceled_at is null and e.ends_at > now() and ($2::text is null or e.game_id = $2) and ($3::text is null or c.slug = $3)
         and (c.id is null or (c.deleted_at is null and (c.visibility = 'public' or exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'active'))))
+        and (${IN_MY_LANGUAGE('e.lang', 'e.host_id')} or exists (select 1 from event_participants p where p.event_id = e.id and p.user_id = $1))
       order by e.starts_at limit ${limit}`,
     [user?.id ?? null, f.game ?? null, f.community ?? null],
   );

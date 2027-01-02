@@ -36,6 +36,8 @@ export interface Me extends Card {
   is_private: boolean;
   dm_policy: string;
   ai_enabled: boolean;
+  /** Ver só publicações no próprio idioma. */
+  own_language: boolean;
   /** Ligada pela pessoa e pela administração: só então os botões de IA aparecem. */
   ai: boolean;
   /** Chave dos GIFs; nula quando o recurso está desligado. */
@@ -167,7 +169,8 @@ export interface Message {
   images: Picture[];
   gif: Gif | null;
   reactions: { emoji: string; users: string[] }[];
-  parent: { body: string; name: string } | null;
+  parent: { body: string; name: string; by?: string } | null;
+  lang?: string | null;
 }
 export interface ChatPage {
   conversation: {

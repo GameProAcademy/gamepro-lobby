@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { notFound, USER_CARD, type App } from '../http';
+import { IN_MY_LANGUAGE, notFound, USER_CARD, type App } from '../http';
 import { listCommunities } from './communities';
 import { listTopics } from './forum';
 import { listEvents, listLfg } from './play';
@@ -42,14 +42,14 @@ export function homeRoutes(app: Hono<App>) {
             `with f as (select case when user_a = $1 then user_b else user_a end as id from friendships where $1 in (user_a, user_b) and status = 'accepted')
              select x.kind, x.ref, x.title, x.at, ${USER_CARD('u')} as card from (
                (select 'topic' as kind, t.id::text as ref, t.title, t.created_at as at, t.author_id as who from topics t join communities c on c.id = t.community_id
-                 where t.author_id in (select id from f) and t.deleted_at is null and c.deleted_at is null and c.visibility = 'public' order by t.id desc limit 6)
+                 where t.author_id in (select id from f) and t.deleted_at is null and c.deleted_at is null and c.visibility = 'public' and ${IN_MY_LANGUAGE('t.lang', 't.author_id')} order by t.id desc limit 6)
                union all
                (select 'event', e.id::text, e.title, e.created_at, e.host_id from events e left join communities c on c.id = e.community_id
                  where e.host_id in (select id from f) and e.canceled_at is null and e.ends_at > now() and (c.id is null or (c.visibility = 'public' and c.deleted_at is null))
-                 order by e.created_at desc limit 6)
+                   and ${IN_MY_LANGUAGE('e.lang', 'e.host_id')} order by e.created_at desc limit 6)
                union all
                (select 'lfg', s.id::text, s.title, s.created_at, s.host_id from lfg_sessions s
-                 where s.host_id in (select id from f) and s.status = 'open' and s.starts_at > now() - interval '1 hour' order by s.created_at desc limit 6)
+                 where s.host_id in (select id from f) and s.status = 'open' and s.starts_at > now() - interval '1 hour' and ${IN_MY_LANGUAGE('s.language', 's.host_id')} order by s.created_at desc limit 6)
              ) x join users u on u.id = x.who where x.at > now() - interval '14 days' and not u.is_private order by x.at desc limit 6`,
             [user.id],
           )

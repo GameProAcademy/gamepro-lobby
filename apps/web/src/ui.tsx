@@ -527,7 +527,7 @@ export function Toggle({
   disabled?: boolean;
 }) {
   return (
-    <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 px-4 py-2">
+    <label className="relative flex min-h-12 cursor-pointer items-center justify-between gap-4 px-4 py-2">
       {label}
       <input
         type="checkbox"

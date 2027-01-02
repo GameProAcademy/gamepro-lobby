@@ -1619,6 +1619,79 @@ try {
         [r.handle, r.level, r.xp],
       );
   });
+  await it('só no meu idioma: a chave do perfil esconde outros idiomas, ao vivo também, e acompanha a troca', async () => {
+    const field = (p) => p.getByRole('textbox', { name: 'Escreva uma mensagem' });
+    const title = 'Raids en español esta noche';
+    await sql.query(
+      `update users set locale = case handle when 'alice' then 'pt-BR' else 'es' end where handle in ('alice', 'bruno')`,
+    );
+    await sql.query(
+      `insert into topics (community_id, author_id, title, body, category)
+       select c.id, u.id, $2, 'Un tema de prueba en otro idioma.', 'general' from communities c, users u where c.slug = $1 and u.handle = 'bruno'`,
+      [slug, title],
+    );
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await alice.goto(`${ORIGIN}/discussions`);
+    await alice.getByText(title).first().waitFor();
+    await alice.goto(`${ORIGIN}/u/alice`);
+    const key = alice.getByTestId('own-language');
+    await key.getByText('Mostrando todos os idiomas').waitFor();
+    assert.equal(await key.getByRole('switch').isChecked(), false);
+    await key.locator('label').click();
+    await key.getByText('Mostrando só').waitFor();
+    assert.equal(await alice.evaluate(() => window.scrollY), 0, 'ligar a chave não rola a página');
+    await alice.waitForTimeout(700);
+    await alice.screenshot({ path: `${SHOTS}/idioma-perfil-1440.png` });
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await alice.waitForTimeout(400);
+    await alice.screenshot({ path: `${SHOTS}/idioma-perfil-390.png` });
+    await alice.setViewportSize({ width: 1440, height: 900 });
+    await alice.goto(`${ORIGIN}/discussions`);
+    const note = alice.getByRole('note');
+    await note.getByText('Português (Brasil)').waitFor();
+    await alice.locator('#main a[href^="/t/"]').first().waitFor();
+    assert.equal(await alice.getByText(title).count(), 0);
+    await alice.screenshot({ path: `${SHOTS}/idioma-discussoes-1440.png` });
+    // Ao vivo no canal: a de outro idioma não aparece, a que me chama aparece.
+    for (const p of [alice, bruno]) {
+      await p.goto(`${ORIGIN}/c/${slug}`);
+      await p.getByRole('link', { name: 'general' }).click();
+      await field(p).or(p.locator('#msg')).first().waitFor();
+    }
+    await alice
+      .getByText(/aqui agora|Conectado/)
+      .first()
+      .waitFor();
+    for (const text of ['mensaje cualquiera en vivo', 'hola @alice, mira esto']) {
+      await bruno.locator('#msg').fill(text);
+      await bruno.keyboard.press('Enter');
+      await bruno.getByRole('log').getByText(text).waitFor();
+    }
+    await alice.getByRole('log').getByText('mira esto').waitFor();
+    assert.equal(await alice.getByRole('log').getByText('mensaje cualquiera en vivo').count(), 0);
+    await alice.screenshot({ path: `${SHOTS}/idioma-canal-1440.png` });
+    // Troca para espanhol: passa a ver o espanhol, sem recarregar.
+    await alice.goto(`${ORIGIN}/discussions`);
+    await alice
+      .locator('header')
+      .getByRole('button', { name: /^Idioma:/ })
+      .click();
+    await alice.getByRole('menuitemradio', { name: 'Español' }).click();
+    await alice.getByText(title).first().waitFor();
+    await alice.getByRole('note').getByText('Español').waitFor();
+    await alice
+      .locator('header')
+      .getByRole('button', { name: /^Idioma:/ })
+      .click();
+    await alice.getByRole('menuitemradio', { name: 'Português (Brasil)' }).click();
+    await alice.getByText(title).first().waitFor({ state: 'detached' });
+    // E volta a ver tudo por ali mesmo.
+    await alice.getByRole('note').getByRole('button', { name: 'Ver todos os idiomas' }).click();
+    await alice.getByText(title).first().waitFor();
+    assert.equal(await alice.getByRole('note').count(), 0);
+    await sql.query(`update users set locale = 'pt-BR' where handle = 'bruno'`);
+    await sql.query('update topics set deleted_at = now() where title = $1', [title]);
+  });
   await it('acessibilidade: nenhuma falha WCAG A ou AA nas telas principais, em mesa e celular', async () => {
     const guest = await person('visitante', { width: 390, height: 900 }, 'reduce');
     const found = [];

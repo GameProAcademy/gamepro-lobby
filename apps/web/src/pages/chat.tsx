@@ -34,6 +34,7 @@ import {
 } from '../api';
 import { EmoteButton, EmotePicker, EmotePreview, insertEmote, Reaction } from '../emotes';
 import { GifPicker, GifView, useGifKey } from '../gif';
+import { OwnLanguageNote } from '../own-language';
 import { useDates, useT, type Key } from '../i18n';
 import { Gallery, Picked, PickButton, useImages } from '../images';
 import {
@@ -404,6 +405,8 @@ export function Room({
   const sock = useRef<ReturnType<typeof openSocket>>(undefined);
   const last = useRef(0);
   const typedAt = useRef(0);
+  /** "Só no meu idioma": a mesma regra do servidor, para o que chega ao vivo num canal. */
+  const foreign = useRef<(m: Message) => boolean>(() => false);
 
   const merge = useCallback(
     /** `live`: acabou de ser escrita, então a contagem da conversa ainda não a inclui. */
@@ -430,6 +433,15 @@ export function Room({
   }, [list]);
   const loaded = Boolean(first.data);
   const conv = first.data?.conversation;
+  const open = conv?.kind !== 'dm' && conv?.kind !== 'group';
+  useEffect(() => {
+    foreign.current = (m) =>
+      Boolean(me?.own_language && open && m.lang) &&
+      m.lang !== me?.locale &&
+      m.author.id !== me?.id &&
+      m.parent?.by !== me?.id &&
+      !m.body.toLowerCase().includes(`@${me?.handle}`);
+  }, [me?.own_language, me?.locale, me?.id, me?.handle, open]);
   useEffect(() => {
     if (conv && !embedded)
       document.title = `${conv.name ?? conv.others.map((o) => o.name).join(', ')} · GamePro Lobby`;
@@ -456,6 +468,7 @@ export function Room({
         onEvent?.(e);
         if (e.t === 'message' || e.t === 'update') {
           const m = e.message as Message;
+          if (foreign.current(m)) return;
           merge([m], e.t === 'message');
           setPending((p) => p.filter((x) => x.clientId !== m.client_id));
           setTyping((x) => ({ ...x, [m.author.id]: { name: '', at: 0 } }));
@@ -656,6 +669,7 @@ export function Room({
                 {find === null ? <Search size={19} /> : <X size={19} />}
               </button>
             </header>
+            {open && !embedded && <OwnLanguageNote className="border-b border-line px-4 py-1.5" />}
             {find !== null && (
               <div className="border-b border-line p-3">
                 <input

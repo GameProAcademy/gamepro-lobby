@@ -20,8 +20,10 @@ import {
   ApiError,
   body,
   forbidden,
+  IN_MY_LANGUAGE,
   int,
   me,
+  NAMES_ME,
   notFound,
   USER_CARD,
   uuid,
@@ -33,12 +35,12 @@ import { attach, IMAGES_OF } from './images';
 import { handOver } from './teams';
 
 const MESSAGE = `select m.id, m.conversation_id, m.client_id, case when m.deleted_at is null then m.body else '' end as body, m.deleted_at is not null as deleted,
-    m.reply_to, m.thread_id, (select count(*) from messages x where x.thread_id = m.id and x.deleted_at is null)::int as replies, m.pinned, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
+    m.reply_to, m.thread_id, (select count(*) from messages x where x.thread_id = m.id and x.deleted_at is null)::int as replies, m.pinned, m.lang, m.created_at, m.edited_at, ${USER_CARD('u')} as author,
     case when m.deleted_at is null then ${IMAGES_OF('message', 'm.id')} else '[]' end as images,
     case when m.deleted_at is null then m.gif end as gif,
     (select coalesce(json_agg(json_build_object('emoji', emoji, 'users', users)), '[]') from
       (select emoji, array_agg(user_id) as users from reactions where target_type = 'message' and target_id = m.id group by emoji) r) as reactions,
-    (select json_build_object('body', case when p.deleted_at is not null then '' when p.body = '' and p.gif is not null then 'GIF' else left(p.body, 120) end, 'name', pu.display_name)
+    (select json_build_object('body', case when p.deleted_at is not null then '' when p.body = '' and p.gif is not null then 'GIF' else left(p.body, 120) end, 'name', pu.display_name, 'by', p.author_id)
        from messages p join users pu on pu.id = p.author_id where p.id = m.reply_to) as parent
   from messages m join users u on u.id = m.author_id`;
 
@@ -74,7 +76,8 @@ export function chatRoutes(app: Hono<App>) {
       channels: await db.q(
         `select v.id, v.name, v.last_message_at, c.slug, c.name as community, c.game_id,
                 (select count(*) from (select 1 from messages x where x.conversation_id = v.id and x.id > coalesce(rs.last_read_id, 0)
-                   and x.author_id <> $1 and x.deleted_at is null and (rs.last_read_id is not null or x.created_at > m.joined_at) limit 99) n) as unread
+                   and x.author_id <> $1 and x.deleted_at is null and (rs.last_read_id is not null or x.created_at > m.joined_at)
+                   and (${IN_MY_LANGUAGE('x.lang', 'x.author_id')} or ${NAMES_ME('x.body')}) limit 99) n) as unread
            from memberships m join communities c on c.id = m.community_id and c.deleted_at is null
            join conversations v on v.community_id = c.id and v.deleted_at is null
            left join read_states rs on rs.conversation_id = v.id and rs.user_id = $1
@@ -182,6 +185,9 @@ export function chatRoutes(app: Hono<App>) {
          and ($5 = '' or (m.deleted_at is null and m.body ilike '%' || $5 || '%')) and (not $6 or m.pinned)
          and not exists (select 1 from blocks b where b.blocker_id = $4 and b.blocked_id = m.author_id)
          and ($7::bigint is null or m.id = $7 or m.thread_id = $7)
+         -- Direta, grupo e equipe nunca são filtrados: ali cada um escolheu com quem fala.
+         and ($8 or m.id = $7 or ${IN_MY_LANGUAGE('m.lang', 'm.author_id', '$4')} or ${NAMES_ME('m.body', '$4')}
+              or m.reply_to in (select id from messages where conversation_id = $1 and author_id = $4))
        order by m.id ${since ? 'asc' : 'desc'} limit 51`,
       [
         conv.id,
@@ -191,6 +197,7 @@ export function chatRoutes(app: Hono<App>) {
         q,
         c.req.query('pinned') === '1',
         Number(c.req.query('thread')) || null,
+        conv.kind === 'dm' || conv.kind === 'group',
       ],
     );
     const page = rows.slice(0, 50);

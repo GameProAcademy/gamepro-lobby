@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { aiUser, generate, languageOf, NO_NAMES, sha256, wrap } from '../ai';
 import { audit, communityAccess, mustCan, mustRead, mustStaff } from '../access';
 import { achievements, metrics, rules } from '../xp';
-import { body, forbidden, int, me, notFound, writer, type App } from '../http';
+import { IN_MY_LANGUAGE, body, forbidden, int, me, notFound, writer, type App } from '../http';
 
 /** Texto do modelo: aparado, nunca confiado. */
 const line = (max: number) =>
@@ -193,6 +193,7 @@ export function aiRoutes(app: Hono<App>) {
         where t.deleted_at is null and c.deleted_at is null and case when $3::uuid is null then c.visibility = 'public' else c.id = $3 end and t.search @@ q
           and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = t.author_id)
           and not exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned')
+          and ${IN_MY_LANGUAGE('t.lang', 't.author_id')}
         order by ts_rank(t.search, q) desc, t.id desc limit 6`,
       [user.id, words.map((w) => `${w}:*`).join(' | '), only],
     );
@@ -205,7 +206,8 @@ export function aiRoutes(app: Hono<App>) {
                   where strpos(lower(concat_ws(' ', c.name, c.description, g.name, g.id)), w) > 0) as hits
            from communities c left join games g on g.id = c.game_id
           where c.deleted_at is null and c.visibility = 'public'
-            and not exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned')) x
+            and not exists (select 1 from memberships m where m.community_id = c.id and m.user_id = $1 and m.status = 'banned')
+            and ${IN_MY_LANGUAGE('c.lang', 'c.owner_id')}) x
         where hits > 0 order by hits desc, member_count desc limit 6`,
           [user.id, words],
         );

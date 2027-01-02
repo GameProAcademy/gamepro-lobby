@@ -3,6 +3,7 @@ import { Check, ChevronDown, Globe } from 'lucide-react';
 import { use, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api, type Me } from './api';
 import { LocaleContext, useT } from './i18n';
+import { useQueryClient } from '@tanstack/react-query';
 
 /** Mesma ordem, bandeiras e desenho do seletor de id.gamepro.gg, gamepro.academy e gamepro.network. */
 const OPTIONS: [Locale, string, string][] = [
@@ -136,10 +137,15 @@ export function Language({ me }: { me: Me | null }) {
   const { locale, setLocale } = use(LocaleContext);
   const t = useT();
   const { open, setOpen, box, trigger, close, onKey } = useMenu();
+  const qc = useQueryClient();
   const current = OPTIONS.find(([l]) => l === locale) ?? OPTIONS[0];
   const choose = (l: Locale) => {
     setLocale(l);
-    if (me) void api('/api/me', 'PATCH', { locale: l }).catch(() => {});
+    if (me)
+      void api('/api/me', 'PATCH', { locale: l })
+        // Vendo só no próprio idioma, trocar de idioma troca o que aparece.
+        .then(() => (me.own_language ? qc.invalidateQueries() : undefined))
+        .catch(() => {});
     close();
   };
 
