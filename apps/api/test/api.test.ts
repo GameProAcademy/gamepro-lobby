@@ -24,6 +24,8 @@ let oidc: Awaited<ReturnType<typeof startOidc>>;
 let env: Env;
 const events: { room: string; event: { t: string } }[] = [];
 const kicks: string[] = [];
+const board = new Map<string, { presence: string; hidden: boolean }>();
+const marks: unknown[][] = [];
 const reauths: string[] = [];
 const alarms = new Map<string, number>();
 const files = new Map<string, Uint8Array>();
@@ -100,6 +102,7 @@ beforeAll(async () => {
     online: async () => true,
     count: async () => 1,
     entered: async () => {},
+    mark: async (...a: unknown[]) => void marks.push([room, ...a]),
     reauth: async (u: string) => void reauths.push(u),
   });
   env = {
@@ -122,6 +125,14 @@ beforeAll(async () => {
       delete: async (ks: string[]) => ks.forEach((k) => files.delete(k)),
     } as unknown as NonNullable<Env['IMAGES']>,
     HUBS: { getByName: stub } as unknown as NonNullable<Env['HUBS']>,
+    BOARD: {
+      getByName: () => ({
+        beat: async (id: string, presence: string, hidden: boolean) =>
+          void (presence === 'invisible' ? board.delete(id) : board.set(id, { presence, hidden })),
+        of: async (ids: string[]) =>
+          Object.fromEntries(ids.flatMap((id) => (board.has(id) ? [[id, board.get(id)?.presence]] : []))),
+      }),
+    } as unknown as NonNullable<Env['BOARD']>,
   };
   [alice, bruno, carla] = [
     (await login('alice')).cookie,
@@ -1359,6 +1370,31 @@ describe('central de chat, avisos, progresso e jogos', () => {
     expect((await call('', 'GET', '/api/home')).body.ready).toBe(h.ready + 1);
     expect((await call(carla, 'GET', '/api/home')).body.ready).toBe(h.ready);
     await call(carla, 'DELETE', '/api/play/availability', {});
+  });
+});
+
+describe('online e offline', () => {
+  const status = async (cookie: string, handle: string) =>
+    (await call(cookie, 'GET', `/api/users/${handle}`)).body.user;
+  it('quem entrou vê o status; visitante não; invisível aparece offline para os outros', async () => {
+    const who = await login('zeno');
+    const Z = (await call(who.cookie, 'GET', '/api/me')).body.user as Json;
+    board.clear();
+    expect((await status(alice, Z.handle)).status).toBe('offline');
+    await call(who.cookie, 'PATCH', '/api/me', { presence: 'busy' });
+    expect(board.get(Z.id)).toEqual({ presence: 'busy', hidden: false });
+    expect(marks.at(-1)).toEqual([Z.id, 'busy', false]);
+    expect((await status(alice, Z.handle)).status).toBe('busy');
+    expect(await status('', Z.handle)).not.toHaveProperty('status');
+    await call(who.cookie, 'PATCH', '/api/me', { presence: 'invisible' });
+    expect(board.has(Z.id)).toBe(false);
+    expect((await status(alice, Z.handle)).status).toBe('offline');
+    expect((await status(who.cookie, Z.handle)).status).toBe('invisible');
+    // Perfil privado: quem não é amigo não recebe o status.
+    await call(who.cookie, 'PATCH', '/api/me', { presence: 'online', isPrivate: true });
+    expect(board.get(Z.id)).toEqual({ presence: 'online', hidden: true });
+    expect(await status(alice, Z.handle)).not.toHaveProperty('status');
+    await sql.query('update users set is_private = false where id = $1', [Z.id]);
   });
 });
 

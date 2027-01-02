@@ -1062,6 +1062,13 @@ const M = {
     'À propos (20 caractères ou plus complètent le profil)',
   ],
   myGames: ['Jogos que você joga', 'Jogos que jogas', 'Games you play', 'Juegos que juegas', 'Vos jeux'],
+  statusHelp: [
+    'Quem entrou no Lobby vê se você está online. Em Invisível, você aparece offline. Com perfil privado, só amigos veem.',
+    'Quem entrou no Lobby vê se estás online. Em Invisível, apareces offline. Com perfil privado, só amigos veem.',
+    'Anyone signed in to the Lobby sees whether you’re online. Invisible shows you as offline. With a private profile, only friends see it.',
+    'Quien haya entrado en el Lobby ve si estás en línea. En Invisible, apareces desconectado. Con perfil privado, solo lo ven tus amigos.',
+    'Toute personne connectée au Lobby voit si vous êtes en ligne. En Invisible, vous apparaissez hors ligne. Avec un profil privé, seuls vos amis le voient.',
+  ],
   status: ['Status', 'Estado', 'Status', 'Estado', 'Statut'],
   dmPolicy: [
     'Quem pode mandar mensagem',

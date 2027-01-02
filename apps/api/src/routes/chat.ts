@@ -423,6 +423,8 @@ export function chatRoutes(app: Hono<App>) {
           'x-lobby-user': user.id,
           'x-lobby-name': encodeURIComponent(user.display_name),
           'x-lobby-level': String(level),
+          'x-lobby-presence': user.presence,
+          'x-lobby-hidden': user.is_private ? '1' : '0',
         },
       }),
     };

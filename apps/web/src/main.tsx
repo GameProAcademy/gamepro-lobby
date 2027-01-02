@@ -42,6 +42,7 @@ import { api, openSocket, queryClient, useApi, useMe, type Me } from './api';
 import { Logo } from './brand';
 import { Celebrations } from './celebrate';
 import { CookieNotice } from './cookie-notice';
+import { setOnline } from './online';
 import { OwnLanguageNote } from './own-language';
 import { initialLocale, LocaleContext, useDates, useT, type Key } from './i18n';
 import { openGameProApp, useGameProApp } from './gameproApp';
@@ -196,7 +197,11 @@ function Shell() {
     const refresh = (prefix: string) =>
       void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(prefix) });
     const s = openSocket('/ws/me', {
+      state: (open) => {
+        if (open) ask();
+      },
       event: (e) => {
+        if (e.t === 'online') setOnline(e.users as Record<string, string>);
         if (e.t === 'celebrate') {
           refresh('/api/celebrations');
           refresh('/api/me');
@@ -224,7 +229,19 @@ function Shell() {
         }
       },
     });
-    return () => s.close();
+    // Pergunta quem está online e, com isso, diz que continua aqui. Não passa pelo banco.
+    const ask = () => void s.send('online');
+    const back = () => {
+      if (!document.hidden) ask();
+    };
+    const every = setInterval(ask, 120_000);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(every);
+      document.removeEventListener('visibilitychange', back);
+      setOnline(null);
+      s.close();
+    };
   }, [id, qc]);
   useKeepPush(id);
   // Ctrl+K ou ⌘K, de qualquer tela.
