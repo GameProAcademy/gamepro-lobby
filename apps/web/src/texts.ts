@@ -1036,6 +1036,57 @@ export const TEXTS = {
     'desactivó los agentes',
     'a désactivé les agents',
   ],
+  // Passe GamePro: medalha e pacote
+  passMedal: [
+    'Assinante do Passe GamePro',
+    'Subscritor do Passe GamePro',
+    'GamePro Pass subscriber',
+    'Suscriptor del Pase GamePro',
+    'Abonné au Pass GamePro',
+  ],
+  passMedalHow: [
+    'Com o Passe ativo',
+    'Com o Passe ativo',
+    'With an active Pass',
+    'Con el Pase activo',
+    'Avec un Pass actif',
+  ],
+  passOnly: [
+    'Só para assinantes do Passe',
+    'Só para subscritores do Passe',
+    'Pass subscribers only',
+    'Solo para suscriptores del Pase',
+    'Réservé aux abonnés du Pass',
+  ],
+  passPackHelp: [
+    '6 emojis e 4 figurinhas que ninguém abre com XP. Chegam junto com a medalha quando você assina o Passe GamePro.',
+    '6 emojis e 4 autocolantes que ninguém abre com XP. Chegam com a medalha quando subscreves o Passe GamePro.',
+    '6 emojis and 4 stickers no one can unlock with XP. They come with the medal when you subscribe to the GamePro Pass.',
+    '6 emojis y 4 stickers que nadie abre con XP. Llegan con la medalla al suscribirte al Pase GamePro.',
+    '6 émojis et 4 stickers que personne ne débloque avec l’XP. Ils arrivent avec la médaille quand vous prenez le Pass GamePro.',
+  ],
+  passPackMine: [
+    'Seu enquanto o Passe estiver ativo, junto com a medalha.',
+    'Teu enquanto o Passe estiver ativo, junto com a medalha.',
+    'Yours while your Pass is active, along with the medal.',
+    'Tuyo mientras el Pase esté activo, junto con la medalla.',
+    'À vous tant que votre Pass est actif, avec la médaille.',
+  ],
+  passSee: ['Ver o Passe', 'Ver o Passe', 'See the Pass', 'Ver el Pase', 'Voir le Pass'],
+  passPrize: [
+    'Pacote Lobo Neon e medalha do Passe',
+    'Pacote Lobo Neon e medalha do Passe',
+    'Neon Wolf pack and Pass medal',
+    'Paquete Lobo Neón y medalla del Pase',
+    'Pack Loup néon et médaille du Pass',
+  ],
+  passPrizeBody: [
+    'Obrigado por assinar. São seus enquanto o Passe estiver ativo.',
+    'Obrigado por subscreveres. São teus enquanto o Passe estiver ativo.',
+    'Thanks for subscribing. They’re yours while your Pass is active.',
+    'Gracias por suscribirte. Son tuyos mientras el Pase esté activo.',
+    'Merci pour votre abonnement. Ils sont à vous tant que le Pass est actif.',
+  ],
   // Indicações do Passe GamePro
   passBot: ['Robô da GamePro', 'Robô da GamePro', 'GamePro Bot', 'Robot de GamePro', 'Robot GamePro'],
   passTag: [

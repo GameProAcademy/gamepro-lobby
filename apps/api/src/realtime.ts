@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { emoteOf, REACTIONS } from '@lobby/shared';
+import { emoteOf, ownsEmote, REACTIONS } from '@lobby/shared';
 import type { Env } from './env';
 import { remind } from './reminders';
 
@@ -10,8 +10,9 @@ import { remind } from './reminders';
 interface Who {
   id: string;
   name: string;
-  /** Nível ao entrar: decide quais emojis de pacote a pessoa manda ao vivo. */
+  /** Nível e Passe ao entrar: decidem quais emojis de pacote a pessoa manda ao vivo. */
   level?: number;
+  pass?: boolean;
   /** Como a pessoa escolheu aparecer, e se só amigos podem saber. */
   presence?: string;
   hidden?: boolean;
@@ -41,6 +42,7 @@ abstract class Sockets extends DurableObject<Env> {
       id,
       name: decodeURIComponent(req.headers.get('x-lobby-name') ?? ''),
       level: Number(req.headers.get('x-lobby-level')) || 1,
+      pass: req.headers.get('x-lobby-pass') === '1',
       presence: req.headers.get('x-lobby-presence') ?? 'online',
       hidden: req.headers.get('x-lobby-hidden') === '1',
       exp: Date.now() + TTL,
@@ -117,7 +119,7 @@ export class Room extends Sockets {
     const who = ws.deserializeAttachment() as Who;
     if (who.exp < Date.now()) return ws.close(4001, 'reauth');
     if (emoji) {
-      if (special && (who.level ?? 1) < special.level) return;
+      if (special && !ownsEmote(special, { level: who.level ?? 1, pass: who.pass === true })) return;
       if (who.reactedAt && Date.now() - who.reactedAt < 700) return;
       ws.serializeAttachment({ ...who, reactedAt: Date.now() });
       return this.send({ t: 'cheer', emoji });

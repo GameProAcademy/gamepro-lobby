@@ -102,7 +102,19 @@ const HEADS = {
       <path d="M40 32L36 8l16 11L64 2l12 17L92 8l-4 24q-24-9-48 0z" fill="#a4ee65" ${line}/><circle cx="64" cy="20" r="4" fill="#fff"/>`,
   },
 };
+HEADS.wolf = {
+  c: '#3a4440',
+  d: (c, k) => `
+      <path d="M20 58L12 6l34 24zM108 58l8-52-34 24z" fill="${c}" ${line}/>
+      <path class="glow" d="M25 40l-5-21 16 12zM103 40l5-21-16 12z" fill="${k}"/>
+      <path d="M64 24c22 0 38 8 46 24l10 14-9 4 8 15-11 2 2 14-12-1c-8 14-20 22-34 22s-26-8-34-22l-12 1 2-14-11-2 8-15-9-4 10-14c8-16 24-24 46-24z" fill="${c}" ${line}/>
+      <path d="M64 74c14 0 27 6 30 18-6 14-17 22-30 22s-24-8-30-22c3-12 16-18 30-18z" fill="#dfe9e2"/>
+      <path class="glow" d="M68 24L55 41h8l-4 13 14-18h-8z" fill="${k}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>
+      <path class="glow" d="M17 66l13 4M111 66l-13 4M21 80l11 0M107 80l-11 0" stroke="${k}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M56 75h16l-8 8z" fill="${INK}"/>`,
+};
 const SECOND = {
+  wolf: '#a4ee65',
   slime: '#5fae42',
   fox: '#7a3a1a',
   robot: '#3b7f9f',
@@ -114,7 +126,7 @@ const SECOND = {
   lion: '#e0762f',
 };
 /** Caveira e panda têm a órbita escura: os olhos precisam ser claros. */
-const DARK_EYES = new Set(['panda', 'skull']);
+const DARK_EYES = new Set(['panda', 'skull', 'wolf']);
 
 // ───────────── Expressões
 const heart = (x, y, s, cls = '', fill = '#ff4d6d') =>
@@ -153,6 +165,15 @@ const BODY = { laugh: 'jig', rage: 'shake', cry: 'sob', love: 'sway', wow: 'pop'
 
 // ───────────── Efeitos que crescem com o nível
 const AURA = {
+  wolf: (c) =>
+    `<g class="spin" opacity=".55">${rays(64, 66, 63, 10, c)}</g><circle class="ring" cx="64" cy="66" r="52" fill="none" stroke="#ffd166" stroke-width="5"/><circle class="ring late" cx="64" cy="66" r="52" fill="none" stroke="${c}" stroke-width="4"/><g fill="#fff8d6">${[
+      [10, 24],
+      [118, 26],
+      [12, 112],
+      [116, 110],
+    ]
+      .map(([x, y], i) => star(x, y, 8, `twinkle t${i}`))
+      .join('')}</g>`,
   ninja: (c) =>
     `<g class="slash" stroke="${c}" stroke-width="5" stroke-linecap="round"><path d="M4 100l22-22M102 26l22-22"/></g>`,
   panda: (c) => `<circle class="ring" cx="64" cy="66" r="54" fill="none" stroke="${c}" stroke-width="5"/>`,
@@ -218,6 +239,7 @@ const CSS = `
 .spark{animation:spark 1.8s ease-out infinite}@keyframes spark{0%,10%{opacity:0}25%,50%{opacity:1}70%,to{opacity:0}}
 .shades{animation:shades 2.4s cubic-bezier(.3,1.4,.5,1) infinite}@keyframes shades{0%{transform:translateY(-58px)}22%,92%{transform:none}to{transform:translateY(-58px)}}
 .glint{animation:glint 2.4s ease-in-out infinite}@keyframes glint{0%,30%,60%,to{opacity:0}45%{opacity:.95}}
+.glow{animation:glow 1.8s ease-in-out infinite}@keyframes glow{50%{opacity:.5}}
 .blink{animation:blink 1.6s steps(1) infinite}@keyframes blink{50%{opacity:.35}}
 .wave{animation:wave 1.1s ease-in-out infinite;transform-origin:82% 34%}@keyframes wave{50%{transform:rotate(12deg)}}
 .slash{animation:slash 1.4s ease-out infinite}@keyframes slash{0%{transform:translate(-14px,14px);opacity:0}30%{opacity:1}60%,to{transform:translate(12px,-12px);opacity:0}}
@@ -291,7 +313,28 @@ const burst = (c, n = 14, r1 = 150, r2 = 96, y = 118) => {
   }
   return `<path class="boom" d="M${p.join('L')}z" fill="${c}" ${line}/>`;
 };
+const CROWN = (x, y, s) =>
+  `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-30 14L-36-16l18 13L0-24l18 21 18-13-6 30z" fill="#ffd166" ${line}/><circle cx="0" cy="2" r="4" fill="#fff"/></g>`;
 const STICKERS = {
+  wolf: {
+    vip: () =>
+      `<g class="spin">${rays(160, 108, 190, 16, '#2f4a1c')}</g>${mascot('wolf', 'cool', 88, 22, 1.1)}<g class="drift">${CROWN(160, 32, 0.95)}</g>${word('VIP', { y: 230, size: 1.12, fill: '#ffd166', motion: 'slam' })}<g fill="#f3ffd9">${star(40, 54, 18, 'twinkle')}${star(284, 60, 22, 'twinkle t1')}${star(276, 150, 13, 'twinkle t2')}${star(42, 148, 15, 'twinkle t3')}</g>`,
+    hype: () =>
+      `${burst('#a4ee65', 16)}${burst('#ffd166', 12, 116, 78)}${mascot('wolf', 'wow', 94, 20, 1.02)}${word('HYPE!', { y: 228, size: 0.95, fill: '#a4ee65' })}${embers(['#a4ee65', '#fff8d6'])}`,
+    carry: () =>
+      `<g class="drift">${at(108, -2, 0.62, head('slime', 'laugh'))}</g>${mascot('wolf', 'rage', 88, 54, 1.1)}<g stroke="#a4ee65" stroke-width="8" stroke-linecap="round">${[
+        [14, 70, 60],
+        [6, 110, 74],
+        [238, 84, 66],
+        [246, 124, 60],
+      ]
+        .map(
+          ([x, y, w], i) => `<path class="dash" style="animation-delay:${-i * 0.2}s" d="M${x} ${y}h${w}"/>`,
+        )
+        .join('')}</g>${word('CARRY', { y: 230, size: 0.84, fill: '#dfffc4', motion: 'slam' })}`,
+    legend: () =>
+      `${flames(160, 200, 1.5).replaceAll('#ff5d3b', '#4b8f2c').replaceAll('#ff9b3d', '#a4ee65').replaceAll('#ffd166', '#f3ffd9')}${mascot('wolf', 'rage', 92, 28, 1.04)}${CROWN(160, 30, 0.8)}${word('LEGEND', { y: 228, size: 0.72, fill: '#ffd166' })}${embers(['#ffd166', '#a4ee65'])}`,
+  },
   slime: {
     hello: () =>
       `<path d="M30 20h150q20 0 20 20v60q0 20-20 20H92l-28 26 4-26H30q-20 0-20-20V40q0-20 20-20z" fill="#eef8e8" ${line}/>${word('HEY!', { x: 105, y: 96, size: 0.72, fill: '#4f9c34', edge: '#eef8e8' })}${mascot('slime', 'love', 176, 92, 1.1)}`,
@@ -398,6 +441,13 @@ for (const who of Object.keys(HEADS)) {
   for (const [name, art] of Object.entries(STICKERS[who])) save(`${who}-${name}`, svg(320, 240, art()));
 }
 function AURA_COLOR(who) {
-  return { ninja: '#aab2ff', panda: '#a98bff', shark: '#ff9fdc', skull: '#ffd166', lion: '#a4ee65' }[who];
+  return {
+    ninja: '#aab2ff',
+    panda: '#a98bff',
+    shark: '#ff9fdc',
+    skull: '#ffd166',
+    lion: '#a4ee65',
+    wolf: '#a4ee65',
+  }[who];
 }
 console.log(`${readdirSync(OUT).length} arquivos, ${Math.round(bytes / 1024)} KB`);

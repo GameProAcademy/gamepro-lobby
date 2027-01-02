@@ -1,4 +1,4 @@
-import { BOOKS_URL, booksPrize, countsForMedal, medalsFor, xpForLevel } from '@lobby/shared';
+import { BOOKS_URL, countsForMedal, medalsFor, xpForLevel } from '@lobby/shared';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -311,6 +311,34 @@ describe('identidade', () => {
     // Avisos que não são de conta passam sem efeito; pessoa sem conta não derruba nada.
     expect(await event('gamepro-core', 'commercial.mode', { payment_mode: 'paid' })).toBe('ignored');
     expect(await event('sub-ninguem', 'account.delete')).toBe('not_found');
+
+    // Passe: vale o aviso mais novo; assinar dá medalha e pacote, com um anúncio só; liberação dá só o acesso.
+    const pass = (value: unknown, version: number) =>
+      event('sub-eva', 'entitlements.update', { pass: value, version: String(version) });
+    const eve = async () => {
+      const u = (await call(cookie, 'GET', '/api/me')).body.user;
+      return [u.pass, u.covered];
+    };
+    expect(await event('sub-eva', 'entitlements.update', { version: '9' })).toBe('ignored');
+    expect(await event('sub-eva', 'entitlements.update', { pass: 'subscriber' })).toBe('invalid');
+    expect(await event('sub-ninguem', 'entitlements.update', { pass: null, version: '9' })).toBe('not_found');
+    expect(await eve()).toEqual([false, false]);
+    expect(await pass('access', 10)).toBe('updated');
+    expect(await eve()).toEqual([false, true]);
+    expect(await pass('subscriber', 12)).toBe('updated');
+    expect(await pass(null, 11)).toBe('unchanged');
+    expect(await eve()).toEqual([true, true]);
+    expect((await call(alice, 'GET', '/api/users/eva')).body.user.pass).toBe(true);
+    expect(await pass('inventado', 13)).toBe('updated');
+    expect(await eve()).toEqual([false, false]);
+    expect(await pass('subscriber', 14)).toBe('updated');
+    expect(
+      (
+        await sql.query(`select count(*)::int as n from celebrations where user_id = $1 and kind = 'prize'`, [
+          eva.id,
+        ])
+      ).rows[0],
+    ).toEqual({ n: 1 });
 
     reauths.length = 0;
     expect(await event('sub-eva', 'account.deactivate')).toBe('inactive');
@@ -1339,7 +1367,7 @@ describe('central de chat, avisos, progresso e jogos', () => {
   it('conquista também fica nos avisos, uma vez', async () => {
     const r = await sql.query(
       `select n.user_id, count(*)::int as n, (select count(*)::int from achievement_unlocks a where a.user_id = n.user_id) as un
-         from notifications n where category = 'achievement' group by 1`,
+         from notifications n where category = 'achievement' and data ? 'achievement' group by 1`,
     );
     expect(r.rowCount).toBeGreaterThan(0);
     for (const x of r.rows) expect(x.n).toBe(x.un);
@@ -1533,6 +1561,20 @@ describe('pacotes de emojis por nível', () => {
     call(alice, 'POST', '/api/topics', { communityId, title, body, category: 'general' });
   const rest = () => sql.query(`update topics set created_at = created_at - interval '1 hour'`);
 
+  it('pacote do Passe: nem o nível mais alto abre; a assinatura abre, e acaba com ela', async () => {
+    const pass = (v: string | null) => sql.query('update users set pass = $2 where id = $1', [A.id, v]);
+    await at(A.id, 99, async () => {
+      expect((await say(':wolf-vip:')).body.error).toBe('emote_locked');
+      await pass('access');
+      expect((await say(':wolf-vip:')).body.error).toBe('emote_locked');
+    });
+    await pass('subscriber');
+    const ok = await say(':wolf-vip: :wolf-cool:');
+    expect(ok.status).toBe(201);
+    expect(ok.body.message.author.pass).toBe(true);
+    await pass(null);
+    expect((await say(':wolf-cool:')).body.error).toBe('emote_locked');
+  });
   it('sem o nível, o servidor recusa em mensagem, tópico, resposta, edição e reação', async () => {
     await rest();
     await at(A.id, 4, async () => {
@@ -1653,7 +1695,7 @@ describe('ranking geral, medalhas e foto', () => {
       D.id,
     ]);
     expect(pops.rows).toEqual([{ payload: { medal: 1 } }]);
-    // Metade das conquistas também abre o prêmio, anunciado uma vez só.
+    // Qualquer conquista abre o prêmio, anunciado uma vez só.
     const prize = async () =>
       (
         await sql.query(
@@ -1663,31 +1705,17 @@ describe('ranking geral, medalhas e foto', () => {
         )
       ).rows[0];
     expect(await prize()).toEqual({ pop: 1, note: 1 });
-    expect((await call(cookie, 'GET', '/api/progress')).body.books).toEqual({
-      won: 6,
-      need: 6,
-      url: BOOKS_URL,
-    });
-    await sql.query(`delete from achievement_unlocks where user_id = $1 and achievement_id = 'first_step'`, [
+    const books = async () => (await call(cookie, 'GET', '/api/progress')).body.books;
+    expect(await books()).toEqual({ url: BOOKS_URL });
+    await sql.query(`delete from achievement_unlocks where user_id = $1 and achievement_id <> 'talker'`, [
       D.id,
     ]);
-    // Sem a metade, o servidor não entrega o endereço.
-    expect((await call(cookie, 'GET', '/api/progress')).body.books).toEqual({ won: 5, need: 6, url: null });
+    expect(await books()).toEqual({ url: BOOKS_URL });
     await call(cookie, 'PATCH', '/api/me', { bio: 'Outra biografia longa o bastante.' });
     expect(await prize()).toEqual({ pop: 1, note: 1 });
-  });
-  it('prêmio: metade exata já vale, com Membro Fundador só para quem o tem', () => {
-    const list = [
-      ...Array.from({ length: 10 }, (_, i) => ({ id: `c${i}`, active: true })),
-      { id: 'founding_member', active: true },
-      { id: 'desligada', active: false },
-    ];
-    const has = (n: number, ...more: string[]) =>
-      booksPrize(list, new Set([...Array.from({ length: n }, (_, i) => `c${i}`), ...more]));
-    expect(has(4, 'desligada')).toEqual({ won: 4, need: 5, open: false });
-    expect(has(5)).toEqual({ won: 5, need: 5, open: true });
-    expect(has(4, 'founding_member')).toEqual({ won: 5, need: 6, open: false });
-    expect(has(5, 'founding_member').open).toBe(true);
+    // Sem nenhuma conquista, o servidor não entrega o endereço.
+    await sql.query('delete from achievement_unlocks where user_id = $1', [D.id]);
+    expect(await books()).toEqual({ url: null });
   });
   it('foto: busca no GamePro ID, acompanha troca e remoção, e aviso falso não muda nada', async () => {
     const id = (await call(alice, 'GET', '/api/me')).body.user.gamepro_id as string;

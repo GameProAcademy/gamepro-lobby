@@ -20,6 +20,8 @@ export interface Card {
   level: number;
   /** Quantas medalhas, de 0 a 4 (MEDALS). */
   medal: number;
+  /** Assina o Passe GamePro: medalha e pacote próprios. */
+  pass?: boolean;
 }
 /** Imagem publicada; o arquivo sai por /media/:id, que confere o acesso. */
 export interface Picture {
@@ -38,6 +40,8 @@ export interface Me extends Card {
   ai_enabled: boolean;
   /** Ver só publicações no próprio idioma. */
   own_language: boolean;
+  /** Já usa tudo do Passe, assinando ou por liberação da GamePro: não vê indicação dele. */
+  covered: boolean;
   /** Ligada pela pessoa e pela administração: só então os botões de IA aparecem. */
   ai: boolean;
   /** Chave dos GIFs; nula quando o recurso está desligado. */
@@ -298,6 +302,7 @@ export interface Celebration {
     rarity?: Rarity;
     goal?: number;
     medal?: number;
+    prize?: string;
   };
 }
 
