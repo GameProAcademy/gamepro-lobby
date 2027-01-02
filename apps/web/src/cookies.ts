@@ -1,29 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
-/**
- * Escolha de cookies, a mesma do gamepro.gg (cookie `gp_consent` em .gamepro.gg, 6 meses).
- * Onde a lei pede permissão antes (UE, EEE, Reino Unido, Suíça), a medição só liga com o aceite. Nos demais países
- * começa ligada e pode ser desligada. País desconhecido pergunta antes.
- */
-const ASK = new Set(
-  (
-    'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH ' +
-    'GP MQ GF RE YT MF AX GI GG JE IM'
-  ).split(' '),
-);
+/** O mesmo aviso do gamepro.gg: a medição fica desligada até a pessoa permitir, em qualquer país. */
 export type Choice = 'granted' | 'denied';
-export type Region = 'ask' | 'open';
-export interface Cookies {
-  choice: Choice | null;
-  region: Region | null;
-}
-export const regionOf = (trace: string): Region => {
-  const country = /^loc=([A-Z]{2})$/m.exec(trace)?.[1];
-  return country && country !== 'XX' && !ASK.has(country) ? 'open' : 'ask';
+const KEY = 'gp_hub_consent';
+
+/**
+ * Vale a resposta guardada neste aparelho. O cookie `gp_consent` é da manhã de 02/01/2027, quando a medição começava
+ * ligada em alguns países: dele só se aproveita a recusa.
+ */
+export const readChoice = (kept: string | null, cookie: string): Choice | null => {
+  if (kept === 'granted' || kept === 'denied') return kept;
+  return /(?:^|; )gp_consent=denied/.test(cookie) ? 'denied' : null;
 };
-export const readChoice = (cookie: string): Choice | null =>
-  (/(?:^|; )gp_consent=(granted|denied)/.exec(cookie)?.[1] as Choice | undefined) ?? null;
-export const measures = ({ choice, region }: Cookies) => (choice ? choice === 'granted' : region === 'open');
 
 /** Nome genérico da tela. Ids, perfis, convites, buscas e conversas nunca saem do Lobby. */
 const KNOWN = new Set(
@@ -48,49 +36,26 @@ export function campaign(search: string): string {
   return q.size ? `?${q}` : '';
 }
 
-let state: Cookies = { choice: null, region: null };
-let open = false;
+const saved = () => {
+  try {
+    return readChoice(localStorage.getItem(KEY), document.cookie);
+  } catch {
+    return null;
+  }
+};
+let choice: Choice | null = saved();
 const heard = new Set<() => void>();
-const tell = () => heard.forEach((f) => f());
 const listen = (f: () => void) => {
   heard.add(f);
   return () => void heard.delete(f);
 };
-const put = (next: Partial<Cookies>) => {
-  state = { ...state, ...next };
-  tell();
-};
-export const useCookies = () => useSyncExternalStore(listen, () => state);
-export const useCookieWindow = () => useSyncExternalStore(listen, () => open);
-export const cookieWindow = (v: boolean) => {
-  open = v;
-  tell();
-};
-
-const shared = () => (/(^|\.)gamepro\.gg$/.test(location.hostname) ? '; domain=.gamepro.gg' : '');
-export function choose(choice: Choice) {
-  const secure = location.protocol === 'https:' ? '; secure' : '';
-  document.cookie = `gp_consent=${choice}; path=/; max-age=15552000; samesite=lax${shared()}${secure}`;
-  if (choice === 'denied')
-    for (const c of document.cookie.split('; ')) {
-      const name = c.split('=')[0] ?? '';
-      if (!name.startsWith('_ga')) continue;
-      for (const where of ['', shared(), `; domain=${location.hostname}`])
-        document.cookie = `${name}=; path=/; max-age=0${where}`;
-    }
-  open = false;
-  put({ choice });
-}
-/** O país vem da própria Cloudflare, no mesmo endereço do Lobby. */
-export async function startCookies() {
-  state = { ...state, choice: readChoice(document.cookie) };
-  tell();
-  let trace = '';
+export const useChoice = () => useSyncExternalStore(listen, () => choice);
+export function choose(next: Choice) {
+  choice = next;
   try {
-    const r = await fetch('/cdn-cgi/trace', { signal: AbortSignal.timeout(4000) });
-    if (r.ok) trace = await r.text();
+    localStorage.setItem(KEY, next);
   } catch {
-    // Sem resposta, vale a regra mais cuidadosa.
+    // Sem armazenamento, a resposta vale até fechar a página.
   }
-  put({ region: regionOf(trace) });
+  heard.forEach((f) => f());
 }

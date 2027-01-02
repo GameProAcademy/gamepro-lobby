@@ -74,6 +74,6 @@ A pessoa informa só o nome; o endereço sai de `linkUrl`, com domínio fixo por
 
 ## Cookies e medição
 
-- Um cookie próprio de sessão e a escolha de cookies (`gp_consent`, em `.gamepro.gg`, a mesma do site).
-- UE, EEE, Reino Unido, Suíça e país desconhecido: o Google Analytics só carrega com o aceite. Demais países: ligado por padrão, com botão de desligar (decisão do dono, 02/01/2027). Regra em `apps/web/src/cookies.ts`.
+- Um cookie próprio de sessão. A resposta ao aviso de cookies fica no aparelho (`gp_hub_consent`), como no gamepro.gg.
+- O Google Analytics só carrega depois do aceite, em qualquer país (decisão do dono, 02/01/2027). Regra em `apps/web/src/cookies.ts`.
 - O script do Google roda só em `/measure`, num iframe. A propriedade do GA capta cliques, formulários e e-mails na página em que está; isolado, ele recebe apenas o nome genérico da tela (`screenOf`). Não mover para o documento do app.
