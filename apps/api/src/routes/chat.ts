@@ -1,4 +1,4 @@
-import { input } from '@lobby/shared';
+import { input, type Owner } from '@lobby/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -13,7 +13,7 @@ import {
   push,
 } from '../access';
 import type { Db } from '../db';
-import { levelOf, mustOwnEmotes } from '../emotes';
+import { mustOwnEmotes, ownerOf } from '../emotes';
 import { publisher } from '../human';
 import {
   after,
@@ -412,7 +412,7 @@ export function chatRoutes(app: Hono<App>) {
   });
 
   // ───────────── WebSockets: autenticados pelo cookie, com checagem de Origin (contra sequestro entre sites)
-  const upgrade = (c: Parameters<typeof me>[0], level = 1) => {
+  const upgrade = (c: Parameters<typeof me>[0], owner: Owner = { level: 1, pass: false }) => {
     if (c.req.header('upgrade') !== 'websocket') throw new ApiError(426, 'upgrade_required');
     if (c.req.header('origin') !== c.env.APP_ORIGIN) throw forbidden('origin');
     const user = me(c);
@@ -423,7 +423,8 @@ export function chatRoutes(app: Hono<App>) {
           upgrade: 'websocket',
           'x-lobby-user': user.id,
           'x-lobby-name': encodeURIComponent(user.display_name),
-          'x-lobby-level': String(level),
+          'x-lobby-level': String(owner.level),
+          'x-lobby-pass': owner.pass ? '1' : '0',
           'x-lobby-presence': user.presence,
           'x-lobby-hidden': user.is_private ? '1' : '0',
         },
@@ -441,7 +442,7 @@ export function chatRoutes(app: Hono<App>) {
     if (user.suspended_until && user.suspended_until > new Date()) throw forbidden('suspended');
     const db = c.get('db');
     const { conv } = await conversationAccess(db, uuid(c.req.param('id')), user);
-    const { req } = upgrade(c, await levelOf(db, user.id));
+    const { req } = upgrade(c, await ownerOf(db, user.id));
     if (!c.env.ROOMS) throw new ApiError(503, 'realtime_unavailable');
     await c.env.HUBS?.getByName(user.id).entered(conv.id);
     return c.env.ROOMS.getByName(conv.id).fetch(req);

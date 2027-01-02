@@ -81,6 +81,7 @@ export function peopleRoutes(app: Hono<App>) {
       `select u.last_seen_at < now() - interval '1 hour' as stale, u.last_seen_at < now() - interval '12 hours' as away, u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.locale, u.presence, u.gamepro_id,
               u.is_private, u.dm_policy, u.ai_enabled, u.own_language, u.ai_enabled and (select ai_enabled from platform) as ai, u.staff_role, u.suspended_until,
               coalesce(p.xp, 0) as xp, coalesce(p.level, 1) as level, coalesce(p.medal, 0) as medal,
+              u.pass is not distinct from 'subscriber' as pass, u.pass is not null as covered,
               (select count(*) from notifications n where n.user_id = u.id and n.read_at is null) as unread,
               (select count(*) from conversation_members cm join conversations v on v.id = cm.conversation_id and v.kind in ('dm','group') and v.deleted_at is null
                  left join read_states rs on rs.conversation_id = v.id and rs.user_id = u.id
@@ -281,7 +282,8 @@ export function peopleRoutes(app: Hono<App>) {
     const viewer = c.get('user');
     const u = await db.one<{ id: string; is_private: boolean; presence: string; xp: number; level: number }>(
       `select u.id, u.handle, u.display_name as name, u.avatar_url as avatar, u.bio, u.links, u.country, u.locale, u.gamepro_id, u.is_private,
-              u.presence, u.created_at, coalesce(p.xp,0) as xp, coalesce(p.level,1) as level, coalesce(p.medal,0) as medal
+              u.presence, u.created_at, coalesce(p.xp,0) as xp, coalesce(p.level,1) as level, coalesce(p.medal,0) as medal,
+              u.pass is not distinct from 'subscriber' as pass
          from users u left join user_progress p on p.user_id = u.id where u.handle = $1 and u.iss <> 'deleted'`,
       [c.req.param('handle')],
     );
@@ -578,10 +580,9 @@ export function peopleRoutes(app: Hono<App>) {
       [user.id],
     );
     const list = await achievements(db);
-    const { open, ...books } = booksPrize(list, new Set(unlocks.map((u) => u.id)));
     return c.json({
       // O endereço só vai para quem ganhou.
-      books: { ...books, url: open ? BOOKS_URL : null },
+      books: { url: booksPrize(new Set(unlocks.map((u) => u.id))) ? BOOKS_URL : null },
       stats: {
         ...place,
         communities: m.communities,

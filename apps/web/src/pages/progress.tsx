@@ -20,7 +20,7 @@ interface ProgressData {
     matches: number;
     events: number;
   };
-  books: { won: number; need: number; url: string | null };
+  books: { url: string | null };
   rules: Record<string, { xp: number; daily: number }>;
   achievements: AchievementRow[];
   history: { id: number; action: string; amount: number; created_at: string }[];
@@ -163,7 +163,7 @@ function Overview({ d, level }: { d: ProgressData; level: number }) {
       <section>
         <Head title={t('medals')} />
         <p className="text-dim">{t('medalsHelp')}</p>
-        <MedalGuide won={me?.medal ?? 0} />
+        <MedalGuide won={me?.medal ?? 0} pass={me?.pass === true} />
       </section>
       {won.length > 0 && (
         <section>

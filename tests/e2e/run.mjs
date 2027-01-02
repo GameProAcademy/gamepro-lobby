@@ -1666,20 +1666,20 @@ try {
     // Galeria
     await alice.goto(`${ORIGIN}/progress/emotes`);
     await alice.getByText('Abre no nível 60').waitFor();
-    // Prêmio de livros: fechado mostra quanto falta e não tem link; com metade das conquistas, o link aparece.
+    // Prêmio de livros: fechado diz como ganhar e não tem link; com a primeira conquista, o link aparece.
     const books = (p) => p.locator('[data-prize=books]');
     const go = (p) => books(p).getByRole('link', { name: 'Ativar meus 30 dias' });
-    const ids = `select x from unnest(array['social_player','first_topic','talker','game_explorer','veteran','event_hunter']) x`;
+    const ids = `select x from unnest(array['social_player']) x`;
     const own = (
       await sql.query(
         `select achievement_id as id from achievement_unlocks where user_id = (select id from users where handle = 'alice')`,
       )
     ).rows.map((r) => r.id);
     await sql.query(
-      `delete from achievement_unlocks where user_id = (select id from users where handle = 'alice') and achievement_id <> 'founding_member'`,
+      `delete from achievement_unlocks where user_id = (select id from users where handle = 'alice') `,
     );
     await alice.reload();
-    await books(alice).getByText('Complete metade das conquistas para ganhar').waitFor();
+    await books(alice).getByText('Desbloqueie sua primeira conquista para ganhar').waitFor();
     assert.equal(await go(alice).count(), 0);
     await alice.screenshot({ path: `${SHOTS}/premio-fechado-1440.png` });
     await sql.query(
@@ -1710,7 +1710,35 @@ try {
       `insert into achievement_unlocks select (select id from users where handle = 'alice'), unnest($1::text[])`,
       [own],
     );
-    assert.equal(await alice.locator('[data-pack]').count(), 9);
+    assert.equal(await alice.locator('[data-pack]').count(), 10);
+    // Pacote do Passe: fechado com o convite; com a assinatura, abre, a medalha aparece e o convite some.
+    const wolf = alice.locator('[data-pack=wolf]');
+    assert.equal(await wolf.getAttribute('data-open'), 'false');
+    assert.match(
+      await wolf.getByRole('link', { name: 'Ver o Passe' }).getAttribute('href'),
+      /^https:\/\/id\.gamepro\.gg\/subscribe\?lang=pt-BR&utm_source=gamepro_lobby/,
+    );
+    await alice.screenshot({ path: `${SHOTS}/passe-pacote-fechado-1440.png` });
+    await sql.query(`update users set pass = 'subscriber' where handle = 'alice'`);
+    await sql.query(
+      `insert into celebrations (user_id, kind, payload) select id, 'prize', '{"prize":"pass"}' from users where handle = 'alice'`,
+    );
+    await alice.reload();
+    await alice.getByTestId('celebration').getByText('Pacote Lobo Neon').waitFor();
+    assert.equal(await wolf.getAttribute('data-open'), 'true');
+    assert.equal(await wolf.getByRole('link').count(), 0);
+    await alice.getByRole('img', { name: 'Assinante do Passe GamePro' }).first().waitFor();
+    await alice.waitForTimeout(900);
+    await alice.screenshot({ path: `${SHOTS}/passe-pacote-aberto-1440.png` });
+    await alice.goto(`${ORIGIN}/games/cs2`);
+    await alice.getByRole('heading', { name: 'Partidas abertas' }).waitFor();
+    assert.equal(await alice.locator('[data-pass]').count(), 0);
+    await bruno.goto(`${ORIGIN}/u/alice`);
+    await bruno.getByRole('img', { name: 'Assinante do Passe GamePro' }).first().waitFor();
+    await bruno.screenshot({ path: `${SHOTS}/passe-perfil-390.png` });
+    await sql.query(`update users set pass = null where handle = 'alice'`);
+    await alice.goto(`${ORIGIN}/progress/emotes`);
+    await wolf.waitFor();
     await alice.screenshot({ path: `${SHOTS}/emojis-galeria-1440.png`, fullPage: true });
     for (const r of was)
       await sql.query(

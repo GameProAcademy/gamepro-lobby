@@ -119,6 +119,18 @@ export function Medal({ n, size = 20 }: { n: number; size?: number }) {
     </svg>
   );
 }
+/** Medalha de quem assina o Passe GamePro: hexágono com coroa, diferente das medalhas de conquista até no contorno. */
+export function PassMedal({ size = 20 }: { size?: number }) {
+  const label = useT()('passMedal');
+  return (
+    <svg viewBox="0 0 28 30" width={size} height={(size * 30) / 28} role="img" aria-label={label}>
+      <title>{label}</title>
+      <path d="M14 1l12 7v14l-12 7-12-7V8z" fill="#ffd166" stroke="var(--color-ink)" strokeWidth="2" />
+      <path d="M14 5l8.6 5v10L14 25l-8.6-5V10z" fill="#1c2a14" stroke="#a4ee65" strokeWidth="1.5" />
+      <path d="M8.5 11.5l3 2.5L14 9.5l2.5 4.5 3-2.5-1 7.5h-9z" fill="#a4ee65" />
+    </svg>
+  );
+}
 /** Todas as medalhas ganhas, da primeira à mais alta. */
 export function Medals({ n, size = 22 }: { n: number; size?: number }) {
   return (
@@ -134,7 +146,7 @@ export function Avatar({
   size = 40,
   presence,
 }: {
-  user: Pick<Card, 'name' | 'avatar' | 'level'> & { id?: string; medal?: number };
+  user: Pick<Card, 'name' | 'avatar' | 'level'> & { id?: string; medal?: number; pass?: boolean };
   size?: number;
   /** Status já conhecido pela tela (amigo de perfil privado); nulo não mostra nada. */
   presence?: string | null | undefined;
@@ -169,6 +181,11 @@ export function Avatar({
       {/* Do lado oposto ao da medalha. */}
       {status && (
         <Dot presence={status} size={dot} className="absolute bottom-[14%] -left-[3%] ring-2 ring-panel" />
+      )}
+      {user.pass && (
+        <span className="absolute -top-1 -right-1.5">
+          <PassMedal size={Math.round(Math.max(14, Math.min(32, size * 0.36)))} />
+        </span>
       )}
       {!!user.medal && (
         <span className="absolute -right-1.5 -bottom-1">

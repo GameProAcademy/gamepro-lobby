@@ -156,8 +156,11 @@ async function unlock(db: Db, env: Env, userId: string): Promise<void> {
   if (medal > (before?.medal ?? 0)) await celebrate(db, userId, 'medal', { medal });
   // Uma vez só: a comemoração gravada é a prova de que o prêmio já foi anunciado.
   if (
-    booksPrize(all, have).open &&
-    !(await db.one(`select 1 as ok from celebrations where user_id = $1 and kind = 'prize'`, [userId]))
+    booksPrize(have) &&
+    !(await db.one(
+      `select 1 as ok from celebrations where user_id = $1 and kind = 'prize' and payload->>'prize' = 'books'`,
+      [userId],
+    ))
   ) {
     await celebrate(db, userId, 'prize', { prize: 'books' });
     await notice(db, userId, '/progress/emotes', { prize: 'books' }, 'prize:books');
@@ -219,3 +222,29 @@ export async function reverse(db: Db, action: XpAction, ref: string): Promise<vo
     ]);
   }
 }
+
+/**
+ * O GamePro ID avisou a situação do Passe. Vale o aviso mais novo. Na primeira vez que vira assinante, comemora e avisa.
+ * Devolve se mudou alguma coisa para a pessoa.
+ */
+export async function setPass(db: Db, userId: string, pass: PassState, version: number): Promise<boolean> {
+  const was = await db.one<{ pass: PassState; pass_version: string }>(
+    'select pass, pass_version from users where id = $1 for update',
+    [userId],
+  );
+  if (!was || Number(was.pass_version) >= version) return false;
+  await db.q('update users set pass = $2, pass_version = $3 where id = $1', [userId, pass, version]);
+  if (was.pass === pass) return false;
+  if (
+    pass === 'subscriber' &&
+    !(await db.one(
+      `select 1 as ok from celebrations where user_id = $1 and kind = 'prize' and payload->>'prize' = 'pass'`,
+      [userId],
+    ))
+  ) {
+    await celebrate(db, userId, 'prize', { prize: 'pass' });
+    await notice(db, userId, '/progress/emotes', { prize: 'pass' }, 'prize:pass');
+  }
+  return true;
+}
+export type PassState = 'access' | 'subscriber' | null;

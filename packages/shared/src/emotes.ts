@@ -12,6 +12,13 @@ const PLAIN: Record<Face, string> = {
   wow: '😮',
   cool: '😎',
 };
+/** Pacote de quem assina o Passe GamePro: não depende de nível. */
+const PASS_PACK = {
+  id: 'wolf',
+  level: 0,
+  color: '#a4ee65',
+  stickers: { vip: 'VIP', hype: 'HYPE!', carry: 'CARRY', legend: 'LEGEND' },
+} as const;
 /** Um pacote por patente. O primeiro vem cedo, para dar vontade; os outros acompanham cada subida. */
 export const PACKS = [
   { id: 'slime', level: 3, color: '#8fdc6a', stickers: { glhf: 'GLHF', hello: 'HEY!' } },
@@ -23,6 +30,7 @@ export const PACKS = [
   { id: 'dragon', level: 40, color: '#ff7a45', stickers: { fire: 'ON FIRE', ace: 'ACE' } },
   { id: 'skull', level: 50, color: '#ffe9a8', stickers: { rip: 'RIP', '1hp': '1 HP' } },
   { id: 'lion', level: 60, color: '#ffd166', stickers: { mvp: 'MVP', goat: 'GOAT' } },
+  PASS_PACK,
 ] as const satisfies { id: string; level: number; color: string; stickers: Record<string, string> }[];
 export type PackId = (typeof PACKS)[number]['id'];
 
@@ -31,6 +39,8 @@ export interface Emote {
   id: string;
   pack: PackId;
   level: number;
+  /** Só para quem assina o Passe. */
+  pass: boolean;
   /** Expressão, nos emojis. Figurinha não tem. */
   face: Face | null;
   /** O que aparece onde não cabe desenho: avisos do aparelho, busca, leitor de tela. */
@@ -43,11 +53,20 @@ export const EMOTES: ReadonlyMap<string, Emote> = new Map(
       ...Object.entries(p.stickers).map(([name, plain]) => ({ name, face: null, plain })),
     ].map(({ name, face, plain }) => {
       const id = `${p.id}-${name}`;
-      return [id, { id, pack: p.id, level: p.level, face, plain }] as const;
+      return [id, { id, pack: p.id, level: p.level, pass: p.id === PASS_PACK.id, face, plain }] as const;
     }),
   ),
 );
 const CODE = new RegExp(`:((?:${PACKS.map((p) => p.id).join('|')})-[a-z0-9]{2,6}):`, 'g');
+
+/** O que decide os pacotes de uma pessoa. */
+export interface Owner {
+  level: number;
+  pass: boolean;
+}
+export const ownsPack = (p: { id: PackId; level: number }, who: Owner) =>
+  p.id === PASS_PACK.id ? who.pass : who.level >= p.level;
+export const ownsEmote = (e: Emote, who: Owner) => (e.pass ? who.pass : who.level >= e.level);
 
 export const codeOf = (id: string) => `:${id}:`;
 /** O emoji de um código inteiro; nada se for outro texto. */

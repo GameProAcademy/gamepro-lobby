@@ -22,6 +22,7 @@ import { PhotoEditor } from '../photo';
 import {
   Avatar,
   Medals,
+  PassMedal,
   Confirm,
   Empty,
   Field,
@@ -115,8 +116,9 @@ export function Profile() {
                       <Lang code={u.locale} />
                     </p>
                   )}
-                  {!!u.medal && (
+                  {(u.pass || !!u.medal) && (
                     <p className="mt-2 flex items-center gap-2">
+                      {u.pass && <PassMedal size={28} />}
                       <Medals n={u.medal} size={26} />
                     </p>
                   )}
@@ -474,6 +476,7 @@ export function Notifications() {
     if (n.category === 'achievement' && typeof n.data.achievement === 'string')
       return words(n.data.achievement)[0];
     if (n.data.prize === 'books') return t('booksTitle');
+    if (n.data.prize === 'pass') return t('passPrize');
     return [n.data.title, n.data.reason, n.data.community].find((x) => typeof x === 'string') ?? '';
   };
   return (

@@ -144,3 +144,13 @@ export function passUrl(subject: PassSubject, locale: Locale, place: string): st
   });
   return `https://gamepro.gg/${PAGES[product][locale]}/?${q}`;
 }
+
+/** Tela de planos, para o que é do Passe inteiro e não de um produto. */
+export const passPlans = (locale: Locale, place: string) =>
+  `https://id.gamepro.gg/subscribe?${new URLSearchParams({
+    lang: locale,
+    utm_source: 'gamepro_lobby',
+    utm_medium: 'app',
+    utm_campaign: 'passe',
+    utm_content: `${place}_${locale.toLowerCase()}`,
+  })}`;

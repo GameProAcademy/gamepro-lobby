@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { codeOf, EMOTES, emoteOf, emotesIn, packsBetween, PACKS, plainEmotes, splitEmotes } from './emotes';
+import {
+  codeOf,
+  EMOTES,
+  ownsEmote,
+  emoteOf,
+  emotesIn,
+  packsBetween,
+  PACKS,
+  plainEmotes,
+  splitEmotes,
+} from './emotes';
 import { input, TIERS } from './index';
 
 describe('pacotes de emojis', () => {
@@ -7,7 +17,7 @@ describe('pacotes de emojis', () => {
     for (const id of EMOTES.keys()) expect(codeOf(id).length).toBeLessThanOrEqual(16);
   });
   it('níveis sempre sobem; do segundo em diante, um por patente', () => {
-    const levels = PACKS.map((p) => p.level);
+    const levels = PACKS.filter((p) => p.level > 0).map((p) => p.level);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));
     expect(levels.slice(1)).toEqual(TIERS.slice(1).map((t) => t.from));
   });
@@ -24,6 +34,17 @@ describe('pacotes de emojis', () => {
   it('sem desenho, vira emoji comum ou palavra; código cortado some', () => {
     expect(plainEmotes('boa :fox-laugh: :robot-gg:')).toBe('boa 😂 GG');
     expect(plainEmotes('boa :fox-la')).toBe('boa ');
+  });
+  it('pacote do Passe: nível nenhum abre, só a assinatura', () => {
+    const e = emoteOf(':wolf-vip:');
+    const fox = emoteOf(':fox-laugh:');
+    if (!e || !fox) throw new Error('faltou o desenho');
+    expect([ownsEmote(e, { level: 99, pass: false }), ownsEmote(e, { level: 1, pass: true })]).toEqual([
+      false,
+      true,
+    ]);
+    expect(ownsEmote(fox, { level: 1, pass: true })).toBe(false);
+    expect(PACKS.filter((p) => p.level === 0)).toHaveLength(1);
   });
   it('pular níveis abre todos os pacotes do caminho', () => {
     expect(packsBetween(2, 10).map((p) => p.id)).toEqual(['slime', 'fox', 'robot']);
